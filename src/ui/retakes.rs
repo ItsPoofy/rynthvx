@@ -32,19 +32,27 @@ fn unavailable_at(
     if matches!(target, Target::Selection)
         && (app.editor.selected.is_empty() || app.editor.active_ref().is_none())
     {
-        return Some(crate::i18n::t("Select notes in the piano roll to generate retakes"));
+        return Some(crate::i18n::t(
+            "Select notes in the piano roll to generate retakes",
+        ));
     }
     if app.editor.is_editing() {
         return Some(crate::i18n::t("Finish the current edit first"));
     }
-    if app.editor.current_track().is_instrument(){return (component==RetakeComponent::Duration).then(||crate::i18n::t("Unavailable"));}
+    if app.editor.current_track().is_instrument() {
+        return (component == RetakeComponent::Duration).then(|| crate::i18n::t("Unavailable"));
+    }
     let reason = match voice_family(app, target) {
-        Some(VoiceFamily::R1Std | VoiceFamily::R2Std) => Some(crate::i18n::t("This voice does not support AI retakes")),
+        Some(VoiceFamily::R1Std | VoiceFamily::R2Std) => {
+            Some(crate::i18n::t("This voice does not support AI retakes"))
+        }
         Some(VoiceFamily::Sv2) => None,
         Some(VoiceFamily::Sv2Compatible | VoiceFamily::Sv1)
             if component == RetakeComponent::Duration =>
         {
-            Some(crate::i18n::t("First-generation voices support pitch and timbre retakes"))
+            Some(crate::i18n::t(
+                "First-generation voices support pitch and timbre retakes",
+            ))
         }
         Some(VoiceFamily::Sv2Compatible | VoiceFamily::Sv1) => None,
         None => Some(crate::i18n::t("Select a voice for the current track first")),
@@ -54,7 +62,9 @@ fn unavailable_at(
         match app.synthesis.voice_state(&key) {
             VoiceState::Loaded(_) => None,
             VoiceState::Loading => Some(crate::i18n::t("Voice loading; please wait")),
-            VoiceState::Failed(_) => Some(crate::i18n::t("Failed to load voice; retry in the Voice panel")),
+            VoiceState::Failed(_) => Some(crate::i18n::t(
+                "Failed to load voice; retry in the Voice panel",
+            )),
             VoiceState::Unloaded => Some(crate::i18n::t("Load the current track's voice first")),
         }
     })
@@ -90,7 +100,12 @@ fn create_at(app: &mut App, component: RetakeComponent, target: Target<'_>) {
         app.status = reason.into();
         return;
     }
-    let component=if app.editor.current_track().is_instrument()&&component==RetakeComponent::All{RetakeComponent::PitchAndTimbre}else{component};
+    let component =
+        if app.editor.current_track().is_instrument() && component == RetakeComponent::All {
+            RetakeComponent::PitchAndTimbre
+        } else {
+            component
+        };
     let component = if component == RetakeComponent::All
         && matches!(
             voice_family(app, target),
@@ -118,24 +133,14 @@ pub fn step(app: &mut App, direction: i32) {
 }
 
 pub fn prune(app: &mut App) {
-    prune_at(app, Target::Selection, false);
+    prune_at(app, Target::Selection);
 }
 
-pub fn prune_liked(app: &mut App) {
-    prune_at(app, Target::Selection, true);
-}
-
-fn prune_at(app: &mut App, target: Target<'_>, keep_liked: bool) {
+fn prune_at(app: &mut App, target: Target<'_>) {
     app.commit_lyric();
-    let result = match (target, keep_liked) {
-        (Target::Selection, false) => app.editor.prune_retakes(),
-        (Target::Selection, true) => app.editor.prune_liked_retakes(),
-        (Target::Note { reference, id }, false) => {
-            app.editor.prune_note_retakes(&reference.group_id, id)
-        }
-        (Target::Note { reference, id }, true) => {
-            app.editor.prune_note_liked_retakes(&reference.group_id, id)
-        }
+    let result = match target {
+        Target::Selection => app.editor.prune_retakes(),
+        Target::Note { reference, id } => app.editor.prune_note_retakes(&reference.group_id, id),
     };
     report(app, result);
 }
@@ -152,20 +157,6 @@ fn select_at(app: &mut App, id: u32, target: Target<'_>) {
     report(app, result);
 }
 
-fn toggle_liked_at(app: &mut App, id: u32, target: Target<'_>) {
-    app.commit_lyric();
-    let result = match target {
-        Target::Selection => app.editor.toggle_take_liked(id),
-        Target::Note {
-            reference,
-            id: note,
-        } => app
-            .editor
-            .toggle_note_take_liked(&reference.group_id, note, id),
-    };
-    report(app, result);
-}
-
 fn report(app: &mut App, result: Result<usize, String>) {
     match result {
         Ok(count) if count > 0 => app.status.clear(),
@@ -178,7 +169,8 @@ pub fn commands(app: &mut App, ui: &mut Ui) {
     let reason = unavailable(app, RetakeComponent::All);
     let response = ui.add_enabled(
         reason.is_none(),
-        Button::new(crate::i18n::t("Generate a New Take")).shortcut_text(crate::ui::chrome::shortcut_text("Alt+T")),
+        Button::new(crate::i18n::t("Generate a New Take"))
+            .shortcut_text(crate::ui::chrome::shortcut_text("Alt+T")),
     );
     if response.clicked() {
         create(app, RetakeComponent::All);
@@ -188,7 +180,10 @@ pub fn commands(app: &mut App, ui: &mut Ui) {
     }
     let selection = app.editor.retake_selection().ok().flatten();
     let can_next = selection.as_ref().is_some_and(|s| s.can_step(1));
-    let next_resp = ui.add_enabled(can_next, Button::new(crate::i18n::t("Select the Next Take")));
+    let next_resp = ui.add_enabled(
+        can_next,
+        Button::new(crate::i18n::t("Select the Next Take")),
+    );
     if next_resp.clicked() {
         step(app, 1);
         ui.close();
@@ -210,6 +205,7 @@ pub fn commands(app: &mut App, ui: &mut Ui) {
     let prune_resp = ui.add_enabled(
         can_prune,
         Button::new(crate::i18n::t("Crop to Active Takes"))
+            .frame(false)
             .shortcut_text(crate::ui::chrome::shortcut_text("Shift+Alt+T")),
     );
     if prune_resp.clicked() {
@@ -217,17 +213,6 @@ pub fn commands(app: &mut App, ui: &mut Ui) {
         ui.close();
     } else if !can_prune {
         prune_resp.on_disabled_hover_text(crate::i18n::t("No inactive retakes to crop"));
-    }
-    let can_prune_liked = selection.as_ref().is_some_and(|s| s.can_prune_liked);
-    let prune_liked_resp = ui.add_enabled(
-        can_prune_liked,
-        Button::new(crate::i18n::t("Crop to Active/Liked Takes")),
-    );
-    if prune_liked_resp.clicked() {
-        prune_liked(app);
-        ui.close();
-    } else if !can_prune_liked {
-        prune_liked_resp.on_disabled_hover_text(crate::i18n::t("No inactive or unliked retakes to crop"));
     }
 }
 
@@ -238,7 +223,10 @@ pub fn choices(app: &mut App, ui: &mut Ui, selection: &RetakeSelection) {
 pub fn choices_at(app: &mut App, ui: &mut Ui, selection: &RetakeSelection, target: Target<'_>) {
     if matches!(target, Target::Note { .. }) {
         let reason = unavailable_at(app, RetakeComponent::All, target);
-        let response = ui.add_enabled(reason.is_none(), Button::new(crate::i18n::t("Generate a New Take")));
+        let response = ui.add_enabled(
+            reason.is_none(),
+            Button::new(crate::i18n::t("Generate a New Take")).frame(false),
+        );
         if response.clicked() {
             create_at(app, RetakeComponent::All, target);
             ui.close();
@@ -246,47 +234,24 @@ pub fn choices_at(app: &mut App, ui: &mut Ui, selection: &RetakeSelection, targe
             response.on_disabled_hover_text(crate::i18n::message(reason));
         }
     }
-    if ui
-        .add_enabled(
-            selection.can_prune,
-            Button::new(crate::i18n::t("Crop to Active Takes"))
-                .shortcut_text(crate::ui::chrome::shortcut_text("Shift+Alt+T")),
-        )
-        .clicked()
-    {
-        prune_at(app, target, false);
-        ui.close();
-    }
-    if ui
-        .add_enabled(
-            selection.can_prune_liked,
-            Button::new(crate::i18n::t("Crop to Active/Liked Takes")),
-        )
-        .clicked()
-    {
-        prune_at(app, target, true);
+    let crop = ui.add_enabled(
+        selection.can_prune,
+        Button::new(crate::i18n::t("Crop to Active Takes"))
+            .frame(false)
+            .shortcut_text(crate::ui::chrome::shortcut_text("Shift+Alt+T")),
+    );
+    if crop.clicked() {
+        prune_at(app, target);
         ui.close();
     }
     ui.separator();
     for take in &selection.takes {
-        ui.horizontal(|ui| {
-            let star = if take.liked { "★" } else { "☆" };
-            let tip = if take.liked {
-                crate::i18n::t("Unlike Take")
-            } else {
-                crate::i18n::t("Like Take")
-            };
-            if ui.small_button(star).on_hover_text(tip).clicked() {
-                toggle_liked_at(app, take.id, target);
-            }
-            if ui
-                .selectable_label(selection.active_take_id == Some(take.id), label(take.id))
-                .clicked()
-            {
-                select_at(app, take.id, target);
-                ui.close();
-            }
-        });
+        let active = selection.active_take_id == Some(take.id);
+        let text = format!("{} {}", if active { "✓" } else { "  " }, label(take.id));
+        if ui.selectable_label(active, text).clicked() {
+            select_at(app, take.id, target);
+            ui.close();
+        }
     }
 }
 
@@ -294,7 +259,7 @@ pub fn selector(app: &mut App, ui: &mut Ui, selection: &RetakeSelection) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
         crate::ui::theme::dropdown("retake-choice")
-            .width((ui.available_width() - 80.0).max(30.0))
+            .width((ui.available_width() - 50.0).max(30.0))
             .selected_text(
                 selection
                     .active_take_id
@@ -302,27 +267,14 @@ pub fn selector(app: &mut App, ui: &mut Ui, selection: &RetakeSelection) {
             )
             .show_ui(ui, |ui| choices(app, ui, selection))
             .response
-            .on_hover_text(crate::lformat!("Switch takes for {} selected notes", selection.note_count));
-        if let Some(active_id) = selection.active_take_id {
-            let liked = selection.active_liked().unwrap_or(false);
-            let star = if liked { "★" } else { "☆" };
-            let tip = if liked {
-                crate::i18n::t("Unlike Take")
-            } else {
-                crate::i18n::t("Like Take")
-            };
-            if ui
-                .add(Button::new(star).min_size(vec2(22.0, 28.0)))
-                .on_hover_text(tip)
-                .clicked()
-            {
-                toggle_liked_at(app, active_id, Target::Selection);
-            }
-        } else {
-            ui.add_enabled(false, Button::new("☆").min_size(vec2(22.0, 28.0)));
-        }
-        for (direction, text, tip) in [(-1, "‹", crate::i18n::t("Previous Take")), (1, "›", crate::i18n::t("Next Take"))]
-        {
+            .on_hover_text(crate::lformat!(
+                "Switch takes for {} selected notes",
+                selection.note_count
+            ));
+        for (direction, text, tip) in [
+            (-1, "‹", crate::i18n::t("Previous Take")),
+            (1, "›", crate::i18n::t("Next Take")),
+        ] {
             if ui
                 .add_enabled(
                     selection.can_step(direction),
@@ -331,9 +283,7 @@ pub fn selector(app: &mut App, ui: &mut Ui, selection: &RetakeSelection) {
                 .on_hover_text(tip)
                 .clicked()
             {
-                app.commit_lyric();
-                let result = app.editor.step_retake(direction);
-                report(app, result);
+                step(app, direction);
             }
         }
     });

@@ -4,7 +4,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub struct RetakeChoice {
     pub id: u32,
-    pub liked: bool,
 }
 
 pub struct RetakeSelection {
@@ -12,7 +11,6 @@ pub struct RetakeSelection {
     pub active_take_id: Option<u32>,
     pub takes: Vec<RetakeChoice>,
     pub can_prune: bool,
-    pub can_prune_liked: bool,
     pub previous_take_id: Option<u32>,
     pub next_take_id: Option<u32>,
     pub can_step_previous: bool,
@@ -46,14 +44,7 @@ impl RetakeSelection {
         }
     }
 
-    /// Returns whether all selected notes mark the active take as liked.
-    pub fn active_liked(&self) -> Option<bool> {
-        let id = self.active_take_id?;
-        self.takes
-            .iter()
-            .find(|choice| choice.id == id)
-            .map(|choice| choice.liked)
-    }
+
 
     fn from_sets(sets: &[&TakeSet]) -> Self {
         let first = sets[0];
@@ -85,15 +76,7 @@ impl RetakeSelection {
             next_take_id.is_some() || sets.iter().any(|set| set.adjacent_id(1).is_some());
         let takes = common_ids
             .into_iter()
-            .map(|id| RetakeChoice {
-                id,
-                liked: sets.iter().all(|set| {
-                    set.takes
-                        .iter()
-                        .find(|take| take.id == id)
-                        .is_some_and(|take| take.liked)
-                }),
-            })
+            .map(|id| RetakeChoice { id })
             .collect();
         Self {
             note_count: sets.len(),
@@ -106,11 +89,6 @@ impl RetakeSelection {
                 set.takes
                     .iter()
                     .any(|take| take.id != 0 && take.id != set.active_take_id)
-            }),
-            can_prune_liked: sets.iter().any(|set| {
-                set.takes
-                    .iter()
-                    .any(|take| take.id != 0 && take.id != set.active_take_id && !take.liked)
             }),
             previous_take_id,
             next_take_id,
@@ -205,39 +183,9 @@ impl Editor {
         })
     }
 
-    /// Toggles the `liked` flag for take `id` across all selected notes.
-    pub fn toggle_take_liked(&mut self, id: u32) -> Result<usize, String> {
-        let Some(selection) = self.retake_selection()? else {
-            return Ok(0);
-        };
-        let next_liked = !selection
-            .takes
-            .iter()
-            .find(|choice| choice.id == id)
-            .is_some_and(|choice| choice.liked);
-        self.edit_retakes("Like Take", |set| {
-            if set.takes.iter().any(|take| take.id == id) {
-                set.set_liked(id, next_liked)?;
-            }
-            Ok(())
-        })
-    }
 
-    /// Toggles the `liked` flag for take `id` on a specific note.
-    pub fn toggle_note_take_liked(
-        &mut self,
-        group_id: &str,
-        note_id: EntityId,
-        id: u32,
-    ) -> Result<usize, String> {
-        let sets = self.note_take_set(group_id, note_id)?;
-        let next_liked = sets
-            .as_ref()
-            .and_then(|s| s.sets.first())
-            .and_then(|(_, set)| set.takes.iter().find(|take| take.id == id))
-            .is_some_and(|take| !take.liked);
-        self.edit_take_sets("Like Take", sets, |set| set.set_liked(id, next_liked))
-    }
+
+
 
     pub fn prune_retakes(&mut self) -> Result<usize, String> {
         self.edit_retakes("Trim to Active Takes", |set| {
@@ -246,12 +194,7 @@ impl Editor {
         })
     }
 
-    pub fn prune_liked_retakes(&mut self) -> Result<usize, String> {
-        self.edit_retakes("Crop to Active/Liked Takes", |set| {
-            set.retain_active_or_liked();
-            Ok(())
-        })
-    }
+
 
     pub fn prune_note_retakes(
         &mut self,
@@ -265,17 +208,7 @@ impl Editor {
         })
     }
 
-    pub fn prune_note_liked_retakes(
-        &mut self,
-        group_id: &str,
-        note_id: EntityId,
-    ) -> Result<usize, String> {
-        let sets = self.note_take_set(group_id, note_id)?;
-        self.edit_take_sets("Crop to Active/Liked Takes", sets, |set| {
-            set.retain_active_or_liked();
-            Ok(())
-        })
-    }
+
 
     fn edit_retakes(
         &mut self,
@@ -376,7 +309,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn step_retake_and_prune_liked_behave_cleanly() {
+    fn step_retake_and_prune_behave_cleanly() {
         let mut project = Project::default();
         let n1 = Note::new(0, QUARTER, 60);
         let id = n1.id;
@@ -397,22 +330,15 @@ mod tests {
         assert_eq!(editor.step_retake(1).unwrap(), 1);
         assert_eq!(editor.retake_selection().unwrap().unwrap().active_take_id, Some(2));
 
-        // Mark take 0 as liked, keep active take 2, prune unliked take 1.
-        let mut set = TakeSet::from_extra(&editor.notes()[0].extra).unwrap();
-        set.takes[0].liked = true;
-        editor.project.tracks[0].main_group.notes[0]
-            .extra
-            .insert("takes".into(), set.to_value());
-        assert!(editor.retake_selection().unwrap().unwrap().can_prune_liked);
-
-        assert_eq!(editor.prune_liked_retakes().unwrap(), 1);
+        assert!(editor.retake_selection().unwrap().unwrap().can_prune);
+        assert_eq!(editor.prune_retakes().unwrap(), 1);
         let pruned = TakeSet::from_extra(&editor.notes()[0].extra).unwrap();
         let remaining: Vec<u32> = pruned.takes.iter().map(|t| t.id).collect();
         assert_eq!(remaining, vec![0, 2]);
     }
 
     #[test]
-    fn toggle_take_liked_and_heterogeneous_step_retake_work() {
+    fn heterogeneous_step_retake_works() {
         let mut project = Project::default();
         let n1 = Note::new(0, QUARTER, 60);
         let n2 = Note::new(QUARTER, QUARTER, 62);
@@ -430,24 +356,7 @@ mod tests {
         let sel = editor.retake_selection().unwrap().unwrap();
         assert!(sel.can_step(-1));
         assert!(!sel.can_step(1));
-        assert_eq!(sel.active_liked(), Some(false));
-
-        let active_id = sel.active_take_id.unwrap();
-        assert_eq!(editor.toggle_take_liked(active_id).unwrap(), 2);
-        assert_eq!(
-            editor.retake_selection().unwrap().unwrap().active_liked(),
-            Some(true)
-        );
-
         assert_eq!(editor.step_retake(-1).unwrap(), 2);
-        assert_eq!(
-            editor.retake_selection().unwrap().unwrap().active_liked(),
-            Some(false)
-        );
-
-        let group_id = editor.active_ref().unwrap().group_id.clone();
-        assert_eq!(editor.toggle_note_take_liked(&group_id, id2, 0).unwrap(), 1);
-        let set2 = TakeSet::from_extra(&editor.notes()[1].extra).unwrap();
-        assert!(set2.takes.iter().find(|t| t.id == 0).unwrap().liked);
+        assert!(!editor.retake_selection().unwrap().unwrap().can_step(-1));
     }
 }

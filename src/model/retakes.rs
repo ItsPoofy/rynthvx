@@ -152,14 +152,7 @@ impl TakeSet {
         self.takes.get(target).map(|take| take.id)
     }
 
-    /// Sets the `liked` flag for take `id`.
-    pub fn set_liked(&mut self, id: u32, liked: bool) -> Result<(), String> {
-        let Some(take) = self.takes.iter_mut().find(|take| take.id == id) else {
-            return Err(format!("Take {id} does not exist"));
-        };
-        take.liked = liked;
-        Ok(())
-    }
+
 
     pub fn append(&mut self, id: u32, component: RetakeComponent) -> Result<(), String> {
         if id > i32::MAX as u32 {
@@ -179,10 +172,7 @@ impl TakeSet {
             .retain(|take| take.id == 0 || take.id == self.active_take_id);
     }
 
-    pub fn retain_active_or_liked(&mut self) {
-        self.takes
-            .retain(|take| take.id == 0 || take.id == self.active_take_id || take.liked);
-    }
+
 }
 
 fn fresh_seed(previous: u32) -> u32 {
