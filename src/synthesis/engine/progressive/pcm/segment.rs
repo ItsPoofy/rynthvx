@@ -13,6 +13,17 @@ pub struct Segment {
 }
 
 impl Segment {
+    pub(in crate::synthesis::engine::progressive) fn diagnostics(&self) -> serde_json::Value {
+        serde_json::json!({
+            "requested_seconds": self.plan.requested_seconds,
+            "first_sample": self.plan.first_sample, "next_sample": self.next_sample,
+            "received_end_sample": self.buffer.received_end(),
+            "splice_shift_samples": self.shift, "has_head": self.plan.has_head,
+            "tail": self.plan.tail, "natural_guard": self.plan.natural_guard,
+            "finished": self.finished,
+        })
+    }
+
     pub(super) fn new(plan: SegmentPlan) -> Self {
         Self {
             next_sample: plan.first_sample,

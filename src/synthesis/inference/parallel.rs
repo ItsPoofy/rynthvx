@@ -1,7 +1,7 @@
+mod cpu;
+
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use std::sync::{Arc, Mutex};
-
-const DEFAULT_AUTO_MAX_THREADS: usize = 8;
 
 static POOL: Mutex<Option<(usize, Arc<ThreadPool>)>> = Mutex::new(None);
 
@@ -10,10 +10,7 @@ pub(super) fn target_thread_count() -> Result<usize, String> {
     if configured > 0 {
         return Ok(configured.clamp(1, crate::synthesis::disk_cache::MAX_RENDER_THREADS));
     }
-    Ok(std::thread::available_parallelism()
-        .map_err(|error| format!("Cannot determine synthesis concurrency: {error}"))?
-        .get()
-        .min(DEFAULT_AUTO_MAX_THREADS))
+    cpu::auto_threads()
 }
 
 pub(super) fn pool() -> Result<Arc<ThreadPool>, String> {
@@ -30,6 +27,7 @@ pub(super) fn pool() -> Result<Arc<ThreadPool>, String> {
         ThreadPoolBuilder::new()
             .num_threads(desired)
             .thread_name(|index| format!("synthesis-compute-{index}"))
+            .start_handler(|_| crate::synthesis::execution::FloatingPointScope::initialize_worker())
             .build()
             .map_err(|error| format!("Cannot prepare synthesis compute pool: {error}"))?,
     );

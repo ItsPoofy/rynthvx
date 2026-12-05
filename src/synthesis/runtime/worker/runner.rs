@@ -252,7 +252,7 @@ fn advance<'network, 'tree>(
             && session
                 .cursor
                 .as_ref()
-                .is_some_and(|cursor| !cursor.covers_demand(target))
+                .is_some_and(|cursor| !cursor.covers_demand(&session.prepared, target))
         {
 
             session.cursor = None;

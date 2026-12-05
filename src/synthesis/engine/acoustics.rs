@@ -58,6 +58,7 @@ pub(super) fn synthesize_acoustics_with_host(
     checkpoint: impl FnMut(RenderStage) -> Result<()>,
     host_pitch: Option<&mut super::pitch::HostPitchSampler<'_>>,
 ) -> Result<AcousticRender> {
+    let _floating_point = crate::synthesis::execution::FloatingPointScope::new();
     let mut render = prepare::prepare_acoustics_with_host(voice, duration_identity, phrase, checkpoint, host_pitch)?;
     let started = Instant::now();
     #[cfg(feature = "synth-profile")]

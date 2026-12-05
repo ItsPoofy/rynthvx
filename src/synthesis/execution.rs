@@ -1,3 +1,6 @@
+mod floating_point;
+pub(crate) use floating_point::FloatingPointScope;
+
 use super::voice::{Result, VoiceError};
 use std::{
     cell::{Cell, RefCell},
@@ -63,6 +66,7 @@ pub(crate) fn render_scope<T>(
     zero_gru_weights: bool,
     run: impl FnOnce() -> T,
 ) -> T {
+    let _floating_point = FloatingPointScope::new();
     scope_gru_weights(zero_gru_weights, || scope(cancellation, run))
 }
 

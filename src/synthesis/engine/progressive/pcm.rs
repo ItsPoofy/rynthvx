@@ -25,6 +25,8 @@ pub struct PcmStore {
     first_block: i64,
     ready: Vec<bool>,
     samples: [Vec<f32>; 2],
+    updated_range: Option<Range<i64>>,
+    reused_blocks: usize,
 }
 
 impl PcmStore {
@@ -51,6 +53,8 @@ impl PcmStore {
             first_block,
             ready: vec![false; count],
             samples: std::array::from_fn(|_| vec![0.0; total_samples]),
+            updated_range: None,
+            reused_blocks: 0,
         })
     }
 
@@ -71,11 +75,28 @@ impl PcmStore {
                 *ready = false;
             }
         }
+        store.reused_blocks = store.ready.iter().filter(|&&ready| ready).count();
         Ok(store)
     }
 
     pub fn is_complete(&self) -> bool {
         self.ready.iter().all(|ready| *ready)
+    }
+
+    pub(super) fn take_updated_range(&mut self) -> Option<Range<i64>> {
+        self.updated_range.take()
+    }
+
+    pub(super) fn diagnostics(&self, seconds: f64) -> serde_json::Value {
+        let ready = self.ready.iter().filter(|&&ready| ready).count();
+        let first_missing = self.ready.iter().position(|ready| !ready)
+            .map(|index| ((self.first_block + index as i64) * BLOCK).max(self.clock.origin));
+        serde_json::json!({
+            "origin_sample": self.clock.origin, "end_sample": self.clock.end,
+            "ready_blocks": ready, "total_blocks": self.ready.len(),
+            "reused_blocks": self.reused_blocks,
+            "first_missing_sample": first_missing, "needs_target": self.needs(seconds),
+        })
     }
 
     pub fn model_samples(&self) -> Range<i64> {
@@ -170,6 +191,10 @@ impl PcmStore {
             output[destination.clone()].copy_from_slice(input);
         }
         self.mark_ready(range.clone())?;
+        self.updated_range = Some(match self.updated_range.take() {
+            Some(previous) => previous.start.min(range.start)..previous.end.max(range.end),
+            None => range.clone(),
+        });
         self.audio(range)
     }
 

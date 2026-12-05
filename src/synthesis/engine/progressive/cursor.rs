@@ -20,6 +20,18 @@ pub struct SingleCursor<'network, 'tree> {
 }
 
 impl SingleCursor<'_, '_> {
+    pub(super) fn diagnostics(&self) -> serde_json::Value {
+        serde_json::json!({
+            "segment": self.segment.diagnostics(),
+            "vocoder": self.vocoder.diagnostics(),
+            "produced_samples": self.produced_samples,
+            "pcm_origin_seconds": self.pcm_origin,
+            "timbre_finished": self.timbre.is_finished(),
+            "pending_timbre_frames": self.pending.as_ref()
+                .map_or(0, |pending| pending.acoustics.frames - self.pending_offset),
+        })
+    }
+
     pub fn is_finished(&self) -> bool {
         self.segment.is_finished()
     }
@@ -37,6 +49,7 @@ impl SingleRender {
         voice: &'tree PreparedVoice,
         seconds: f64,
     ) -> Result<Option<SingleCursor<'network, 'tree>>> {
+        let _floating_point = crate::synthesis::execution::FloatingPointScope::new();
         let Some(plan) = self.pcm.start_plan(seconds) else {
             return Ok(None);
         };
@@ -91,6 +104,25 @@ impl SingleRender {
         max_frames: usize,
         mut checkpoint: impl FnMut(RenderStage) -> Result<()>,
     ) -> Result<Vec<RenderedAudio>> {
+        self.advance_with_wait(cursor, max_frames, true, &mut checkpoint)
+    }
+
+    pub(super) fn advance_nonblocking(
+        &mut self, cursor: &mut SingleCursor<'_, '_>, max_frames: usize,
+        checkpoint: impl FnMut(RenderStage) -> Result<()>,
+    ) -> Result<Vec<RenderedAudio>> {
+        self.advance_with_wait(cursor, max_frames, false, checkpoint)
+    }
+
+    pub(super) fn wait_for_output(&mut self, cursor: &mut SingleCursor<'_, '_>) -> Result<Vec<RenderedAudio>> {
+        cursor.vocoder.wait()?.map_or_else(|| Ok(Vec::new()), |output| self.publish_output(cursor, output))
+    }
+
+    fn advance_with_wait(
+        &mut self, cursor: &mut SingleCursor<'_, '_>, max_frames: usize, wait: bool,
+        mut checkpoint: impl FnMut(RenderStage) -> Result<()>,
+    ) -> Result<Vec<RenderedAudio>> {
+        let _floating_point = crate::synthesis::execution::FloatingPointScope::new();
         if cursor.is_finished() {
             return Err(VoiceError::new("Progressive cursor has already finished"));
         }
@@ -103,6 +135,7 @@ impl SingleRender {
             return self.publish_output(cursor, output);
         }
         if !cursor.vocoder.can_submit() {
+            if !wait { return Ok(Vec::new()); }
             let output = cursor.vocoder.wait()?;
             checkpoint(RenderStage::Vocoder)?;
             return output.map_or_else(

@@ -65,6 +65,7 @@ fn synthesize_member_with_host(
 
 pub(super) fn publish_acoustic(voice:&PreparedVoice,phrase:&PreparedPhrase,acoustic:super::AcousticRender,
     mut checkpoint:impl FnMut(RenderStage)->Result<()>)->Result<RenderResult> {
+    let _floating_point = crate::synthesis::execution::FloatingPointScope::new();
     checkpoint(RenderStage::Vocoder)?;
     let started = Instant::now();
     #[cfg(feature = "synth-profile")]
@@ -117,6 +118,7 @@ pub(super) fn publish_acoustic(voice:&PreparedVoice,phrase:&PreparedPhrase,acous
             duration: acoustic.duration,
             pitch: acoustic.pitch,
             components,
+            ensemble: None,
         },
     })
 }

@@ -28,6 +28,7 @@ pub(super) fn prepare_acoustics_with_host(
     mut checkpoint: impl FnMut(RenderStage) -> Result<()>,
     host_pitch: Option<&mut crate::synthesis::engine::pitch::HostPitchSampler<'_>>,
 ) -> Result<PreparedRenderAcoustics> {
+    let _floating_point = crate::synthesis::execution::FloatingPointScope::new();
     if phrase.records.is_empty()
         || phrase.records.len() != phrase.notes.len()
         || phrase.retake_seeds.len() != phrase.notes.len()

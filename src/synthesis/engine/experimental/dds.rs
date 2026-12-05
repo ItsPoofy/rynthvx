@@ -144,9 +144,16 @@ fn signature(tree:&PreparedTree)->Result<[u8;32]> {
 
 pub(super) fn synthesize(voice:&PreparedVoice,identity:Option<u64>,input:&OwnerInput,phrase:&PreparedPhrase,c:&DdsControls,mut checkpoint:&mut dyn FnMut(super::super::RenderStage)->Result<()>)->Result<super::RenderResult> {
     if !voice.speakers.is_empty() || phrase.unison.requires_members() {
-        return super::super::ensemble::synthesize_with(voice,identity,phrase,checkpoint,|v,i,p,stage|synthesize(v,i,input,p,c,stage));
+        return super::super::ensemble::synthesize_with(voice,identity,phrase,checkpoint,|v,i,p,stage|synthesize_member(v,i,input,p,c,stage));
     }
+    synthesize_member(voice, identity, input, phrase, c, &mut checkpoint)
+}
+
+fn synthesize_member(voice:&PreparedVoice,identity:Option<u64>,input:&OwnerInput,phrase:&PreparedPhrase,
+    controls:&DdsControls,mut checkpoint:&mut dyn FnMut(super::super::RenderStage)->Result<()>)
+    ->Result<super::RenderResult>
+{
     let mut acoustic=super::super::acoustics::synthesize_acoustics(voice,identity,phrase,&mut checkpoint)?;
-    prepare(voice,input,c,&mut acoustic)?;
+    prepare(voice,input,controls,&mut acoustic)?;
     super::super::render::publish_acoustic(voice,phrase,acoustic,checkpoint)
 }

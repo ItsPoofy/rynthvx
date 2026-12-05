@@ -15,6 +15,7 @@ use std::{
 
 const MAX_OUTSTANDING: usize = 2;
 const WAIT: Duration = Duration::from_millis(10);
+mod diagnostics;
 
 struct Input {
     sequence: usize,
@@ -38,12 +39,25 @@ pub(super) struct Pipeline {
     submitted: usize,
     received: usize,
     final_submitted: bool,
+    progress: diagnostics::Progress,
 }
 
 impl Pipeline {
+    pub(super) fn diagnostics(&self) -> serde_json::Value {
+        serde_json::json!({
+            "submitted_batches": self.submitted, "received_batches": self.received,
+            "outstanding_batches": self.submitted - self.received,
+            "final_submitted": self.final_submitted,
+            "worker_exited": self.worker.as_ref().is_none_or(|worker| worker.is_finished()),
+            "worker": self.progress.snapshot(),
+        })
+    }
+
     pub fn new(tree: Arc<PreparedTree>,effects:Option<crate::synthesis::stages::vocoder::effects::EffectTimeline>,compatible_dispatch:bool,native_dds:bool,seeds:Option<Arc<[u64]>>) -> Result<Self> {
         let cancellation = Cancellation::child(execution::current());
         let worker_cancellation = cancellation.clone();
+        let progress = diagnostics::Progress::default();
+        let worker_progress = progress.clone();
         let zero = execution::zero_gru_weights();
         let (input, inputs) = mpsc::sync_channel(MAX_OUTSTANDING);
 
@@ -62,10 +76,12 @@ impl Pipeline {
                         compatible_dispatch,
                         native_dds,
                         seeds,
+                        &worker_progress,
                         #[cfg(feature = "synth-profile")]
                         profile,
                     );
                     if let Err(error) = result {
+                        worker_progress.failed(&error.to_string());
                         let _ = outputs.send(Err(error));
                     }
                 });
@@ -78,6 +94,7 @@ impl Pipeline {
             submitted: 0,
             received: 0,
             final_submitted: false,
+            progress,
         })
     }
 
@@ -181,6 +198,7 @@ fn worker_stopped() -> VoiceError {
     VoiceError::new("Progressive vocoder worker exited before completing its output")
 }
 
+#[expect(clippy::too_many_arguments, reason = "Vocoder worker owns model, channels, controls, and its live progress reporter")]
 fn run(
     tree: &PreparedTree,
     inputs: &Receiver<Input>,
@@ -189,6 +207,7 @@ fn run(
     compatible_dispatch:bool,
     native_dds:bool,
     seeds:Option<Arc<[u64]>>,
+    progress: &diagnostics::Progress,
     #[cfg(feature = "synth-profile")] profile: crate::synthesis::profiling::ParallelWork,
 ) -> Result<()> {
     execution::checkpoint()?;
@@ -200,6 +219,7 @@ fn run(
     if let Some(seeds)=seeds {stage.set_editor_seed_source(seeds);}
     let mut vocoder = stage.into_stream()?;
     let mut setup_ms = started.elapsed().as_secs_f64() * 1000.0;
+    progress.phase("Waiting for acoustic frames");
     loop {
         execution::checkpoint()?;
         let input = match inputs.recv_timeout(WAIT) {
@@ -209,6 +229,7 @@ fn run(
         };
         execution::checkpoint()?;
         let started = Instant::now();
+        progress.phase("Generating PCM");
         #[cfg(feature = "synth-profile")]
         let pcm = profile.measure(|| {
             vocoder.process(
@@ -224,6 +245,7 @@ fn run(
             input.natural_final,
         )?;
         let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0 + std::mem::take(&mut setup_ms);
+        progress.completed(input.physical.frames, pcm.primary.values.len(), input.natural_final);
         execution::checkpoint()?;
         let output = Output {
             sequence: input.sequence,

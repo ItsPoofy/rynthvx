@@ -1,5 +1,6 @@
 mod seating;
 mod augmentation;
+mod seeds;
 pub(crate) use augmentation::prepare_members;
 
 #[cfg(feature = "acoustic-diagnostic")]

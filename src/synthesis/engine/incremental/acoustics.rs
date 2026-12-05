@@ -17,6 +17,13 @@ pub struct RecomputedAcoustics {
     pub timings: StageTimings,
 }
 
+pub(in crate::synthesis::engine) fn can_recompute(
+    phrase: &PreparedPhrase, base: &OwnerSynthesis, edit: &super::IncrementalEdit,
+) -> bool {
+    phrase.vocal_modes == base.prepared.phrase.vocal_modes
+        && topology::validate(phrase, &base.prepared.phrase, edit).is_ok()
+}
+
 pub fn recompute(
     voice: &PreparedVoice,
     duration_identity: u64,
@@ -154,6 +161,7 @@ pub fn recompute(
             duration,
             pitch,
             components: base.components.clone(),
+            ensemble: None,
         },
         timings: StageTimings {
             duration_ms,

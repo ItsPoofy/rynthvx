@@ -126,4 +126,121 @@ mod host_pitch_tests {
         assert!(apply_host_values(&mut pitch, &[Some(62.0), Some(f32::INFINITY)]).is_err());
         assert_eq!(pitch, before);
     }
+    #[test]
+    fn ranged_deviation_and_growl_match_full_range_output() {
+        let mut phrase = PreparedPhrase {
+            sv1_controls: None,
+            sv1_features: Default::default(),
+            provider_source: Vec::new(),
+            experimental_dds_expression: false,
+            experimental_style_range: None,
+            unison_notes: Vec::new(),
+            unison: Default::default(),
+            note_errors: Default::default(),
+            phone_labels: Default::default(),
+            vocoder_phone_labels: Default::default(),
+            automation: None,
+            voice_parameters: Default::default(),
+            vocal_modes: None,
+            mode_coefficients: None,
+            pitch_controls: None,
+            performance_controls: None,
+            records: Vec::new(),
+            notes: Vec::new(),
+            f0_short_rests: Vec::new(),
+            f0_post_rest_splits: Vec::new(),
+            source_note_ids: Vec::new(),
+            phone_sources: Vec::new(),
+            phoneme_controls: Default::default(),
+            retake_seeds: Vec::new(),
+            start_seconds: 0.0,
+            visible_begin_seconds: 0.0,
+            visible_end_seconds: None,
+        };
+        let mut automation = std::collections::BTreeMap::new();
+        automation.insert(
+            "pitchDelta".into(),
+            crate::model::Automation {
+                mode: "linear".into(),
+                points: vec![(0, 50.0), (crate::model::QUARTER, -25.0)],
+                extra: Default::default(),
+            },
+        );
+        automation.insert(
+            "growl_amplitude".into(),
+            crate::model::Automation {
+                mode: "linear".into(),
+                points: vec![(0, 0.8), (crate::model::QUARTER, 0.4)],
+                extra: Default::default(),
+            },
+        );
+        automation.insert(
+            "growl_frequency".into(),
+            crate::model::Automation {
+                mode: "linear".into(),
+                points: vec![(0, 55.0), (crate::model::QUARTER, 75.0)],
+                extra: Default::default(),
+            },
+        );
+        let input = crate::synthesis::plan::OwnerInput {
+            experiments: Default::default(),
+            group_id: String::new(),
+            content_offset: crate::synthesis::plan::GlobalBlick(0),
+            visible_begin: crate::synthesis::plan::GlobalBlick(0),
+            visible_end: None,
+            section_bounds: None,
+            pitch_offset: 0,
+            notes: Vec::new(),
+            automation,
+            pitch_controls: Vec::new(),
+            system_pitch_delta: None,
+            group_options: Default::default(),
+            voice: crate::synthesis::plan::VoiceInput {
+                track_default_is_self: true,
+                model_source_identity: None,
+                database: Default::default(),
+                instance_options: Default::default(),
+                track_default_database: Default::default(),
+                track_default_options: Default::default(),
+                track_options: Default::default(),
+                dictionary: None,
+            },
+            tempo: crate::synthesis::plan::TempoMapping {
+                origin_seconds: 0.0,
+                points: vec![crate::synthesis::plan::TempoPoint {
+                    position: crate::synthesis::plan::GlobalBlick(0),
+                    bpm: 120.0,
+                }],
+                extensions: Default::default(),
+                event_extensions: Vec::new(),
+            },
+            sample_rate: crate::synthesis::score::SAMPLE_RATE,
+            output_options: Default::default(),
+            project_options: Default::default(),
+        };
+        phrase.automation = Some(crate::synthesis::score::PreparedAutomation::new(&input).unwrap());
+
+        let base = PitchResult {
+            frame_seconds: crate::synthesis::score::FRAME_SECONDS,
+            pitch: vec![60.0; 120],
+            predicted_controls: crate::synthesis::stages::f0::statistics::SamplerStatistics {
+                slope: Vec::new(),
+                offset: Vec::new(),
+            },
+        };
+        let mut full = base.clone();
+        apply_deviation(&phrase, &mut full, 0..120);
+        apply_growl(&phrase, &mut full, 0..120).unwrap();
+
+        let mut split = base;
+        apply_deviation(&phrase, &mut split, 0..45);
+        apply_growl(&phrase, &mut split, 0..45).unwrap();
+        apply_deviation(&phrase, &mut split, 45..120);
+        apply_growl(&phrase, &mut split, 45..120).unwrap();
+
+        assert_eq!(
+            split.pitch.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            full.pitch.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        );
+    }
 }

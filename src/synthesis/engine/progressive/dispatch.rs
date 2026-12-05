@@ -25,10 +25,15 @@ impl Cursor<'_, '_> {
             Self::Ensemble(c) => c.is_finished(),
         }
     }
-    pub fn covers_demand(&self, seconds: f64) -> bool {
-        match self {
-            Self::Single(c) => c.covers_demand(seconds),
-            Self::Ensemble(c) => c.covers_demand(seconds),
+    pub fn covers_demand(&self, render: &PreparedRender, seconds: f64) -> bool {
+        match (self, render) {
+            (Self::Single(cursor), PreparedRender::Single(render)) => {
+                !render.needs_audio(seconds) || cursor.covers_demand(seconds)
+            }
+            (Self::Ensemble(cursor), PreparedRender::Ensemble(render)) => {
+                cursor.covers_demand(render, seconds)
+            }
+            _ => false,
         }
     }
 }

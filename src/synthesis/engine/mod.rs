@@ -7,6 +7,7 @@ pub mod incremental;
 mod models;
 mod pitch;
 mod prepared;
+mod parallel;
 pub mod progressive;
 mod render;
 pub mod experimental;

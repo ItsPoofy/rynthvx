@@ -4,14 +4,15 @@ impl PcmStore {
     pub(in crate::synthesis::engine::progressive) fn mix_ready(
         &mut self,
         members: &[(&Self, f32)],
+        changed: std::ops::Range<i64>,
     ) -> Result<Vec<RenderedAudio>> {
         let mut updates = Vec::new();
-        for index in 0..self.ready.len() {
-            if self.ready[index] {
-                continue;
-            }
+        let first = changed.start.max(self.clock.origin).div_euclid(BLOCK);
+        let last = (changed.end.min(self.clock.end) - 1).div_euclid(BLOCK);
+        for block in first..=last {
+            // A seek can splice a member's already-ready head block. Re-mix
+            // that replacement too, so the ensemble retains the same seam.
             crate::synthesis::execution::checkpoint()?;
-            let block = self.first_block + index as i64;
             let begin = (block * BLOCK).max(self.clock.origin);
             let end = ((block + 1) * BLOCK).min(self.clock.end);
             if members.iter().any(|(m, _)| {

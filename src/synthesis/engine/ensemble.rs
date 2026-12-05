@@ -19,7 +19,7 @@ pub(super) fn synthesize(
 pub(super) fn synthesize_with(
     voice:&PreparedVoice,identity:Option<u64>,phrase:&PreparedPhrase,
     mut checkpoint:impl FnMut(RenderStage)->Result<()>,
-    mut render:impl FnMut(&PreparedVoice,Option<u64>,&PreparedPhrase,&mut dyn FnMut(RenderStage)->Result<()>)->Result<RenderResult>,
+    render:impl Fn(&PreparedVoice,Option<u64>,&PreparedPhrase,&mut dyn FnMut(RenderStage)->Result<()>)->Result<RenderResult> + Sync,
 )->Result<RenderResult> {
     let seating=phrase.unison.seating(&voice.speakers)?;
     let mut mixed = Mix::default();
@@ -29,20 +29,25 @@ pub(super) fn synthesize_with(
 
     let normalization = (1.0 / seating.count as f32).sqrt();
     let member_phrases = crate::synthesis::unison::prepare_members(voice, phrase, &seating)?;
-    for (index, member_phrase_entry) in member_phrases.iter().enumerate().take(seating.count) {
-        crate::synthesis::execution::checkpoint()?;
-        let speaker=seating.speakers[seating.first+index].map(|id|voice.speakers.get(id)
-            .ok_or_else(||VoiceError::new("Seating references an undeclared choir member"))).transpose()?;
-        let selected=speaker.map(|speaker|voice.member(speaker)).transpose()?;
+    let mut jobs = member_phrases.iter().enumerate().collect::<Vec<_>>();
+    let results = super::parallel::map(&mut jobs, &mut checkpoint, |(index, member_phrase), progress| {
+        let speaker = seating.speakers[seating.first + *index].map(|id| voice.speakers.get(id)
+            .ok_or_else(|| VoiceError::new("Seating references an undeclared choir member"))).transpose()?;
+        let selected = speaker.map(|speaker| voice.member(speaker)).transpose()?;
         #[cfg(feature="acoustic-diagnostic")]
-        let _member_trace=crate::synthesis::stages::duration::diagnostic::member_scope(index,speaker.map(|s|s.id));
-        let member=selected.as_ref().unwrap_or(voice);
-        let member_phrase = member_phrase_entry;
-        let result = render(member, identity, member_phrase, &mut checkpoint)?;
+        let _member_trace = crate::synthesis::stages::duration::diagnostic::member_scope(*index, speaker.map(|s| s.id));
+        let member = selected.as_ref().unwrap_or(voice);
+        let result = render(member, identity, member_phrase, &mut |stage| progress(stage))?;
+        Ok((speaker.map(|s| s.id), speaker.map_or(0.0, |s| s.gain_db), result))
+    })?;
+    let mut speakers = Vec::with_capacity(results.len());
+    let mut remaining = Vec::with_capacity(results.len().saturating_sub(1));
+    for (speaker, gain_db, result) in results {
+        speakers.push(speaker);
         if seating.count>1 {pitch.add(&result.visuals.pitch)?;}
         mixed.add(
             &result.state.components,
-            normalization * 10.0_f32.powf(speaker.map_or(0.0,|s|s.gain_db) / 20.0),
+            normalization * 10.0_f32.powf(gain_db / 20.0),
         )?;
         timings.duration_ms += result.timings.duration_ms;
         timings.pitch_ms += result.timings.pitch_ms;
@@ -52,10 +57,15 @@ pub(super) fn synthesize_with(
 
         if lead.is_none() {
             lead = Some(result);
+        } else {
+            remaining.push(result.state);
         }
     }
     let mut result = lead.ok_or_else(|| VoiceError::new("Choir produced no members"))?;
     if seating.count>1 {pitch.finish(&mut result.visuals.pitch);}
+    result.state.ensemble = Some(Box::new(super::prepared::EnsembleSynthesis {
+        speakers, first_components: result.state.components.clone(), remaining,
+    }));
     result.state.components = mixed.finish()?;
     result.audio = result
         .state

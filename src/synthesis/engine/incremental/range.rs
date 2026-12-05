@@ -4,7 +4,7 @@ mod records;
 use crate::{
     model::QUARTER,
     synthesis::{
-        plan::{GlobalBlick, OwnerInput},
+        plan::OwnerInput,
         score::PreparedPhrase,
         voice::Result,
     },
@@ -110,12 +110,10 @@ impl IncrementalEdit {
         {
             return Ok(None);
         }
-        let seconds = |blick: i64| {
-            new.tempo
-                .seconds_at(GlobalBlick(blick.saturating_add(new.content_offset.0)))
-        };
-        let first_block = (seconds(core_begin).max(0.0) * 2.0).floor() as usize;
-        let stop_block = (seconds(core_end).max(0.0) * 2.0).ceil() as usize;
+        // Choir members have their own shifted frame clocks. Invalidate the
+        // blocks touched by this member's actual replacement, not central note times.
+        let first_block = (begin_seconds.max(0.0) * 2.0).floor() as usize;
+        let stop_block = (end_seconds.max(0.0) * 2.0).ceil() as usize;
         if work_records.is_empty() || write_frames.is_empty() || first_block >= stop_block {
             return Ok(None);
         }

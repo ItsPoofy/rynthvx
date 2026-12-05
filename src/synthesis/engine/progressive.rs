@@ -5,6 +5,7 @@ mod pipeline;
 mod prepare;
 mod ensemble;
 mod dispatch;
+mod diagnostics;
 
 use cursor::SingleCursor;
 pub use dispatch::{Cursor, PreparedRender};
@@ -74,7 +75,18 @@ impl SingleRender {
                 duration: self.acoustic.duration,
                 pitch: self.acoustic.pitch,
                 components,
+                ensemble: None,
             },
+        })
+    }
+
+    pub(super) fn into_state(self) -> Result<OwnerSynthesis> {
+        Ok(OwnerSynthesis {
+            prepared: self.acoustic.prepared,
+            duration: self.acoustic.duration,
+            pitch: self.acoustic.pitch,
+            components: self.pcm.into_components()?,
+            ensemble: None,
         })
     }
 }

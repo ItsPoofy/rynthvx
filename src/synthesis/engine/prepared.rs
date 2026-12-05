@@ -1,3 +1,6 @@
+mod ensemble;
+pub(crate) use ensemble::EnsembleSynthesis;
+
 use crate::synthesis::{
     score::PreparedPhrase,
     stages::{
@@ -42,6 +45,7 @@ pub struct OwnerSynthesis {
     pub duration: DurationResult,
     pub pitch: PitchResult,
     pub components: super::PcmComponents,
+    pub(crate) ensemble: Option<Box<EnsembleSynthesis>>,
 }
 
 impl OwnerSynthesis {
@@ -95,6 +99,7 @@ impl OwnerSynthesis {
         }
         let prediction = &self.duration.prediction;
         bytes
+            .saturating_add(self.ensemble.as_ref().map_or(0, |ensemble| ensemble.memory_bytes()))
             .saturating_add(self.components.memory_bytes())
             .saturating_add(vector_bytes(&self.duration.durations))
             .saturating_add(vector_bytes(&self.duration.natural_frames))

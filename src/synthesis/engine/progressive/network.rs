@@ -9,10 +9,19 @@ use crate::synthesis::{
     },
     voice::{PreparedVoice, Result, VoiceError, VoiceFamily},
 };
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
+
+pub struct MemberNetwork<'tree> {
+    speaker: usize,
+    network: OnceLock<Box<Network<'tree>>>,
+    initialization: Mutex<()>,
+}
 
 pub enum Network<'tree> {
-    Choir(Vec<(usize, Box<Network<'tree>>)>),
+    Choir {
+        voice: &'tree PreparedVoice,
+        members: Vec<MemberNetwork<'tree>>,
+    },
     Dds(Box<Sv1TimbreNetwork<'tree>>),
     Sv2(Box<TimbreNetwork<'tree>>),
 }
@@ -30,19 +39,33 @@ pub(super) enum Stream<'network, 'tree> {
 impl<'tree> Network<'tree> {
     pub(super) fn member(&self, speaker:Option<usize>)->Result<&Self> {
         match (self,speaker) {
-            (Self::Choir(members),Some(id))=>members.iter().find(|(s,_)|*s==id)
-                .map(|(_,network)|network.as_ref()).ok_or_else(||VoiceError::new("Missing choir acoustic network")),
-            (Self::Choir(_),None)=>Err(VoiceError::new("Choir acoustic network requires a selected member")),
+            (Self::Choir { voice, members }, Some(id)) => {
+                let member = members.iter().find(|member| member.speaker == id)
+                    .ok_or_else(|| VoiceError::new("Missing choir acoustic network"))?;
+                if member.network.get().is_none() {
+                    let _initialization = member.initialization.lock()
+                        .map_err(|_| VoiceError::new("Choir network initialization lock poisoned"))?;
+                    if member.network.get().is_none() {
+                        let prepared = TimbreNetwork::prepare(voice.model("timbre")?, Some(id),
+                            voice.retained_acoustic_noise_only)?;
+                        let _ = member.network.set(Box::new(Self::Sv2(Box::new(prepared))));
+                    }
+                }
+                Ok(member.network.get().expect("member network initialized above").as_ref())
+            }
+            (Self::Choir { .. },None)=>Err(VoiceError::new("Choir acoustic network requires a selected member")),
             (_,None)=>Ok(self),
             _=>Err(VoiceError::new("Ordinary acoustic network cannot select a choir member")),
         }
     }
     pub fn prepare(voice: &'tree PreparedVoice) -> Result<Self> {
         if !voice.speakers.is_empty() {
-            return voice.speakers.iter().map(|speaker| {
-                TimbreNetwork::prepare(voice.model("timbre")?, Some(speaker.id), voice.retained_acoustic_noise_only)
-                    .map(|network|(speaker.id,Box::new(Self::Sv2(Box::new(network)))))
-            }).collect::<Result<Vec<_>>>().map(Self::Choir);
+            return Ok(Self::Choir {
+                voice,
+                members: voice.speakers.iter().map(|speaker| MemberNetwork {
+                    speaker: speaker.id, network: OnceLock::new(), initialization: Mutex::new(()),
+                }).collect(),
+            });
         }
         let tree = voice.model("timbre")?;
         match voice.family {
@@ -64,7 +87,7 @@ impl<'tree> Network<'tree> {
     ) -> Result<PreparedFrames> {
         let prepared = &acoustic.prepared;
         match self {
-            Self::Choir(_) => Err(VoiceError::new(
+            Self::Choir { .. } => Err(VoiceError::new(
                 "Choir PCM is rendered by its member ensemble program",
             )),
             Self::Dds(network) => {

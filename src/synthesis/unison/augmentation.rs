@@ -9,9 +9,14 @@ const ADD:u64=0xda3e_39cb_94b9_5bdb;
 pub(crate) fn prepare_members(voice:&PreparedVoice,phrase:&PreparedPhrase,seating:&SeatingPlan)->Result<Vec<PreparedPhrase>> {
     let settings:&UnisonSettings=&phrase.unison;
     let total = seating.speakers.len();
+    if seating.count == 0 || seating.count > 16
+        || seating.first.checked_add(seating.count).is_none_or(|end| end > total)
+    {
+        return Err(VoiceError::new("Invalid ensemble member subset"));
+    }
     if total<=1 || voice.speakers.is_empty() {
         return (0..seating.count)
-            .map(|member|settings.member_phrase_at(phrase,member,seating.first+member))
+            .map(|member|member_phrase(settings, phrase, member, seating.first+member, !voice.speakers.is_empty()))
             .collect();
     }
     let tree=voice.model("unconfirmed")?;
@@ -21,30 +26,39 @@ pub(crate) fn prepare_members(voice:&PreparedVoice,phrase:&PreparedPhrase,seatin
     }
     let notes=&phrase.unison_notes;
     let n=notes.len();
-    if n!=phrase.notes.len() || !(2..=1_000_000).contains(&n) || seating.count>16 || seating.first+seating.count>total {
+    if n!=phrase.notes.len() || n!=phrase.records.len() || n!=phrase.source_note_ids.len()
+        || n!=phrase.retake_seeds.len() || !(2..=1_000_000).contains(&n) {
         return Err(VoiceError::new("Invalid central ensemble note timeline"));
     }
     let input=features(notes)?;
     let hashes=notes.iter().map(note_hash).collect::<Vec<_>>();
     // Evaluate over the full seating plan so split unison tracks (including 1-singer tracks)
     // keep per-seat ensemble dispersion and Choir Spread normalization.
-    let mut variations=Vec::with_capacity(total);
+    let mut variations=Vec::with_capacity(seating.count);
+    let mut means=vec![[0.;2];n];
+    let mut predictions = std::collections::BTreeMap::new();
     for member in 0..total {
         crate::synthesis::execution::checkpoint()?;
         let speaker=seating.speakers[member].unwrap_or(0);
-        let index=*root.children.get(speaker).ok_or_else(||VoiceError::new("Ensemble model lacks selected member"))?;
-        let affine=tree.affine(index)?;
-        if affine.input_channels()!=36 || affine.output_channels()!=4 {return Err(VoiceError::new("Unsupported ensemble affine shape"));}
-        let mut runtime=ModelRuntime::new(tree);
-        let prediction=runtime.execute(index,&input,true)?;
-        let mut coefficients=prediction.values.as_chunks::<4>().0.iter().map(|r|[r[0],r[1],r[2],r[3]]).collect::<Vec<_>>();
-        if coefficients.len()!=n {return Err(VoiceError::new("Ensemble prediction length differs"));}
-        for i in 0..n {
-            if is_silence(&notes[i]) && is_silence(&notes[i.saturating_sub(1)]) {
-                coefficients[i]=[0.05,0.5,0.07071068,0.70710677];
+        let coefficients = match predictions.entry(speaker) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let index=*root.children.get(speaker).ok_or_else(||VoiceError::new("Ensemble model lacks selected member"))?;
+                let affine=tree.affine(index)?;
+                if affine.input_channels()!=36 || affine.output_channels()!=4 {return Err(VoiceError::new("Unsupported ensemble affine shape"));}
+                let mut runtime=ModelRuntime::new(tree);
+                let prediction=runtime.execute(index,&input,true)?;
+                let mut coefficients=prediction.values.as_chunks::<4>().0.iter().map(|r|[r[0],r[1],r[2],r[3]]).collect::<Vec<_>>();
+                if coefficients.len()!=n {return Err(VoiceError::new("Ensemble prediction length differs"));}
+                for i in 0..n {
+                    if is_silence(&notes[i]) && is_silence(&notes[i.saturating_sub(1)]) {
+                        coefficients[i]=[0.05,0.5,0.07071068,0.70710677];
+                    }
+                }
+                apply_spread(&mut coefficients,notes);
+                entry.insert(coefficients)
             }
-        }
-        apply_spread(&mut coefficients,notes);
+        };
         let mut random=vec![[0.;2];n];
         for i in 0..n {
             if i%128==0 {crate::synthesis::execution::checkpoint()?;}
@@ -52,18 +66,22 @@ pub(crate) fn prepare_members(voice:&PreparedVoice,phrase:&PreparedPhrase,seatin
             random[i]=[normal(hashes[i],member,central_duration_seed(&phrase.retake_seeds,i),0x3415_8ee8_41da_03f4),
                 normal(hashes[i],member,seeds.map(|s|s.pitch),0xb578_a886_de24_5e20)];
         }
-        variations.push(temporal(&coefficients,&random)?);
+        let variation = temporal(coefficients, &random)?;
+        for (mean, value) in means.iter_mut().zip(&variation) {
+            mean[0] += value[0];
+            mean[1] += value[1];
+        }
+        if (seating.first..seating.first + seating.count).contains(&member) {
+            variations.push(variation);
+        }
     }
     let normalization=(1.-1./total as f64).sqrt().recip();
-    let mut means=vec![[0.;2];n];
-    for v in &variations {for (mean,value) in means.iter_mut().zip(v) {mean[0]+=value[0];mean[1]+=value[1];}}
     for mean in &mut means {mean[0]/=total as f64;mean[1]/=total as f64;}
     let mut base=vec![0.];
     for note in notes {base.push(base.last().unwrap()+note.duration_seconds);}
     let mut output=Vec::with_capacity(seating.count);
-    for local in 0..seating.count {
+    for (local, variation) in variations.iter_mut().enumerate() {
         let member = seating.first + local;
-        let variation = &mut variations[member];
         for (v,mean) in variation.iter_mut().zip(&means) {v[0]=(v[0]-mean[0])*normalization;v[1]=(v[1]-mean[1])*normalization;}
         let mut central=base.clone();
         for i in 1..n {
@@ -86,7 +104,7 @@ pub(crate) fn prepare_members(voice:&PreparedVoice,phrase:&PreparedPhrase,seatin
             }
             boundaries[i]=boundaries[i].max(boundaries[i-1]);
         }
-        let mut selected=settings.member_phrase_at(phrase,local,member)?;
+        let mut selected=member_phrase(settings, phrase, local, member, true)?;
         for i in 0..n {
             let duration=boundaries[i+1]-boundaries[i];
             let pitch=if phrase.source_note_ids[i].is_some() && notes[i].kind!=1 {
@@ -112,6 +130,18 @@ pub(crate) fn prepare_members(voice:&PreparedVoice,phrase:&PreparedPhrase,seatin
     Ok(output)
 }
 
+fn member_phrase(settings: &UnisonSettings, phrase: &PreparedPhrase, local: usize,
+    seat: usize, choir: bool) -> Result<PreparedPhrase>
+{
+    let mut selected = settings.member_phrase_at(phrase, local, seat)?;
+    if choir {
+        for (seeds, &original) in selected.retake_seeds.iter_mut().zip(&phrase.retake_seeds) {
+            *seeds = super::seeds::choir_member(original, seat);
+        }
+    }
+    Ok(selected)
+}
+
 fn central_duration_seed(seeds:&[Option<crate::model::RetakeSeeds>],index:usize)->Option<u32> {
     let source=if index+1==seeds.len() {index.checked_sub(1)?}else{index};
     seeds.get(source).copied().flatten().map(|s|s.duration)
@@ -119,8 +149,8 @@ fn central_duration_seed(seeds:&[Option<crate::model::RetakeSeeds>],index:usize)
 
 fn apply_spread(coefficients:&mut [[f32;4]],notes:&[FrontendNote]) {
     for (c,note) in coefficients.iter_mut().zip(notes) {
-        let duration=note.performance.choir_onset.max(0.01);
-        let pitch=note.performance.choir_pitch.max(0.01);
+        let duration=note.performance.choir_onset;
+        let pitch=note.performance.choir_pitch;
         c[0]*=duration;c[2]*=duration;c[1]*=pitch;c[3]*=pitch;
     }
 }
