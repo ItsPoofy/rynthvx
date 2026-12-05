@@ -90,6 +90,7 @@ impl Editor {
             self.insert_group(track, begin, last.saturating_sub(begin).max(1));
         }
         let instrument = self.current_track().is_instrument();
+        let default_mode = self.default_note_mode();
         let reference = self.active_ref().unwrap().clone();
         for note in &mut notes {
             note.onset -= reference.blick_offset;
@@ -98,6 +99,8 @@ impl Editor {
                 note.lyrics.clear();
                 note.attributes
                     .insert("articulationsFixed".into(), false.into());
+            } else if let Some(mode) = default_mode {
+                note.musical_type = mode.id().into();
             }
         }
         let selected = notes.iter().map(|note| note.id).collect();

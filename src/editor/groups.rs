@@ -118,10 +118,10 @@ impl Editor {
         if self.project.tracks[target].is_instrumental() {
             return;
         }
-        let main = self.project.tracks[source].main_ref.id == original.id;
-        if main && source != target {
+        if self.prepare_group_edit(original.id).is_none() {
             return;
         }
+        let mut original = original.clone();
         let end = if original.blick_absolute_end >= 0 {
             original.blick_absolute_end
         } else {
@@ -133,6 +133,7 @@ impl Editor {
                 .max()
                 .unwrap_or(original.blick_absolute_begin.saturating_add(minimum))
         };
+        original.blick_absolute_end = end;
         let mut updated = original.clone();
         match kind {
             GroupEdit::Move => {
@@ -154,9 +155,7 @@ impl Editor {
                     .max(original.blick_absolute_begin.saturating_add(minimum))
             }
         }
-        if main {
-            self.project.tracks[source].main_ref = updated;
-        } else if let Some(index) = self.project.tracks[source]
+        if let Some(index) = self.project.tracks[source]
             .groups
             .iter()
             .position(|reference| reference.id == original.id)
@@ -167,6 +166,11 @@ impl Editor {
                 self.project.tracks[source].groups.remove(index);
                 self.project.tracks[target].groups.push(updated);
             }
+        }
+        let selected = self.selected_groups.iter().any(|(_, id)| *id == original.id);
+        if selected {
+            self.selected_groups.retain(|(_, id)| *id != original.id);
+            self.selected_groups.insert((destination, original.id));
         }
         self.track = destination;
         self.reference = Some(original.id);

@@ -156,14 +156,14 @@ pub(super) fn can_unlink_groups(app: &App) -> bool {
     let targets = focused_group_targets(app);
     targets
         .into_iter()
-        .any(|id| app.editor.is_ordinary_group(id) && app.editor.is_group_linked(id))
+        .any(|id| app.editor.is_editable_group(id) && app.editor.is_group_linked(id))
 }
 
 pub(super) fn unlink_groups(app: &mut App) {
     let targets = focused_group_targets(app);
     if targets
         .iter()
-        .any(|id| app.editor.is_ordinary_group(*id) && app.editor.is_group_linked(*id))
+        .any(|id| app.editor.is_editable_group(*id) && app.editor.is_group_linked(*id))
     {
         app.commit_lyric();
         app.editor.unlink_groups(&targets);

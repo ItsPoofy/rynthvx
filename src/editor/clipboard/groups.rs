@@ -47,6 +47,9 @@ impl Editor {
     pub fn delete_clipboard_groups(&mut self) {
         let selected = self.selected_groups.clone();
         self.begin("Delete Group");
+        for (_, id) in &selected {
+            self.prepare_group_edit(*id);
+        }
         for track in &mut self.project.tracks {
             if selected.contains(&(track.id, track.main_ref.id)) {
                 if let Some(audio) = &mut track.instrumental {

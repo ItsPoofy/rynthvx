@@ -1,4 +1,5 @@
 mod rap;
+mod defaults;
 
 use super::{Editor, SelectionState};
 use crate::model::{EntityId, Note, NoteMode, NotePerformance};

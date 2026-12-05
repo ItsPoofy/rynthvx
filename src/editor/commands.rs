@@ -10,11 +10,16 @@ impl Editor {
         }
         let reference = self.active_ref()?;
 
-        let note = Note::new(
+        let mut note = Note::new(
             global - reference.blick_offset,
             duration.max(1),
             (pitch - reference.pitch_offset).clamp(0, 127),
         );
+        if !self.current_track().is_instrument()
+            && let Some(mode) = self.default_note_mode()
+        {
+            note.musical_type = mode.id().into();
+        }
         let id = note.id;
         self.group_mut()?.notes.push(note);
         self.selected.clear();

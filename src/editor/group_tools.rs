@@ -30,10 +30,13 @@ impl Editor {
             None => &mut track.main_ref,
         })
     }
-    /// Ordinary (non-main) references in vocal tracks can be split, merged and unlinked.
-    pub fn is_ordinary_group(&self, id: EntityId) -> bool {
-        self.locate_reference(id)
-            .is_some_and(|(t, g)| g.is_some() && !self.project.tracks[t].is_instrumental())
+    /// Note clips, including visible track-owned content, support group commands.
+    pub fn is_editable_group(&self, id: EntityId) -> bool {
+        self.reference_by_id(id).is_some_and(|(track, reference)| {
+            !track.is_instrumental()
+                && track.visible_references().any(|visible| visible.id == reference.id)
+                && self.project.group(&reference.group_id).is_some()
+        })
     }
     pub fn is_group_linked(&self, id: EntityId) -> bool {
         let Some((_, reference)) = self.reference_by_id(id) else {
@@ -67,7 +70,7 @@ impl Editor {
     }
     pub fn can_split_group(&self, id: EntityId, at: i64) -> bool {
         let min_edge = QUARTER / 4;
-        self.is_ordinary_group(id)
+        self.is_editable_group(id)
             && self.reference_by_id(id).is_some_and(|(_, r)| {
                 at >= r.blick_absolute_begin.saturating_add(min_edge)
                     && at <= self.reference_end(r).saturating_sub(min_edge)
@@ -81,15 +84,18 @@ impl Editor {
             return;
         }
         let linked = self.is_group_linked(id);
+        self.begin("Split Group");
+        self.prepare_group_edit(id);
         let (t, Some(g)) = self.locate_reference(id).expect("checked reference") else {
+            self.cancel();
             return;
         };
         let original = self.project.tracks[t].groups[g].clone();
         let end = self.reference_end(&original);
         let Some(source) = self.project.group(&original.group_id).cloned() else {
+            self.cancel();
             return;
         };
-        self.begin("Split Group");
         let local = at - original.blick_offset;
         let mut left = source.clone();
         if linked {
@@ -130,7 +136,7 @@ impl Editor {
         self.finish();
     }
 
-    /// Selected ordinary groups that share one track, sorted by start.
+    /// Selected note clips that share one track, sorted by start.
     fn merge_candidates(&self) -> Option<(usize, Vec<GroupRef>)> {
         let mut tracks = self.selected_groups.iter().map(|(t, _)| *t);
         let track_id = tracks.next()?;
@@ -138,9 +144,11 @@ impl Editor {
             return None;
         }
         let t = self.project.tracks.iter().position(|t| t.id == track_id)?;
+        if self.project.tracks[t].is_instrumental() {
+            return None;
+        }
         let mut refs: Vec<GroupRef> = self.project.tracks[t]
-            .groups
-            .iter()
+            .visible_references()
             .filter(|r| self.selected_groups.contains(&(track_id, r.id)))
             .cloned()
             .collect();
@@ -168,6 +176,9 @@ impl Editor {
             return;
         };
         let mut merged = Group::new(&first_group.name);
+        if let Some(mode) = first_group.default_note_mode() {
+            merged.set_default_note_mode(mode);
+        }
         for automation in merged.parameters.values_mut().chain(merged.vocal_modes.values_mut()) {
             automation.points.clear();
         }
@@ -230,6 +241,9 @@ impl Editor {
         merged.notes.sort_by_key(|n| (n.onset, n.pitch));
 
         self.begin("Merge Groups");
+        for reference in &refs {
+            self.prepare_group_edit(reference.id);
+        }
         let mut reference = refs[0].clone();
         reference.renew_identity();
         reference.group_id = merged.uuid.clone();
@@ -257,13 +271,14 @@ impl Editor {
         let ids: Vec<_> = ids
             .iter()
             .copied()
-            .filter(|id| self.is_ordinary_group(*id) && self.is_group_linked(*id))
+            .filter(|id| self.is_editable_group(*id) && self.is_group_linked(*id))
             .collect();
         if ids.is_empty() {
             return;
         }
         self.begin("Unlink Group");
         for id in ids {
+            self.prepare_group_edit(id);
             if !self.is_group_linked(id) {
                 continue;
             }
@@ -296,6 +311,7 @@ impl Editor {
         let mute = !refs.iter().all(|m| *m);
         self.begin(if mute { "Mute Group" } else { "Unmute Group" });
         for id in ids {
+            self.prepare_group_edit(*id);
             if let Some(reference) = self.reference_mut(*id) {
                 reference.mute = mute;
             }
@@ -317,6 +333,7 @@ impl Editor {
     ) {
         self.begin("Set Voice");
         for id in ids {
+            self.prepare_group_edit(*id);
             let Some(reference) = self.reference_mut(*id) else {
                 continue;
             };
@@ -340,6 +357,7 @@ impl Editor {
     pub fn paste_voice_preset(&mut self, ids: &[EntityId], preset: &VoicePreset) {
         self.begin("Paste Voice Preset");
         for id in ids {
+            self.prepare_group_edit(*id);
             if let Some(reference) = self.reference_mut(*id) {
                 for key in VOICE_PRESET_KEYS {
                     match preset.get(key) {

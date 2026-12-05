@@ -26,6 +26,10 @@ pub fn start(
         GroupEdit::Move => crate::i18n::t("Move the group"),
         _ => crate::i18n::t("Adjust Note Group Range"),
     });
+    let Some(original) = app.editor.prepare_group_edit(original.id) else {
+        app.editor.cancel();
+        return;
+    };
     let end = if original.blick_absolute_end >= 0 {
         original.blick_absolute_end
     } else {
@@ -68,9 +72,7 @@ pub fn update(app: &mut App, ctx: &Context, target_track: Option<EntityId>) {
     } else {
         raw
     };
-    let main = drag.baselines.iter()
-        .any(|(id, reference, _)| *id == drag.source_track && reference.id == drag.original.id);
-    let target = if matches!(drag.kind, GroupEdit::Move) && !main {
+    let target = if matches!(drag.kind, GroupEdit::Move) {
         target_track.unwrap_or(app.editor.track)
     } else {
         drag.source_track
@@ -109,13 +111,13 @@ pub fn context_menu(
 ) {
     let menu_item = super::chrome::item;
     let targets = app.editor.group_targets(track_id, reference.id);
-    let ordinary = targets.iter().all(|id| app.editor.is_ordinary_group(*id));
+    let editable = targets.iter().all(|id| app.editor.is_editable_group(*id));
     let can_split =
         targets.len() == 1 && split_at.is_some_and(|at| app.editor.can_split_group(reference.id, at));
     let can_merge = app.editor.can_merge_groups();
     let can_unlink = targets
         .iter()
-        .any(|id| app.editor.is_ordinary_group(*id) && app.editor.is_group_linked(*id));
+        .any(|id| app.editor.is_editable_group(*id) && app.editor.is_group_linked(*id));
     let all_muted = app.editor.groups_muted(&targets);
 
     if menu_item(ui, crate::i18n::t("Split Group"), "", can_split)
@@ -144,7 +146,7 @@ pub fn context_menu(
         app.editor.group_focus = true;
         super::chrome::edit::copy(app, &ctx);
     }
-    if menu_item(ui, crate::i18n::t("Cut"), "Ctrl+X", ordinary) {
+    if menu_item(ui, crate::i18n::t("Cut"), "Ctrl+X", editable) {
         app.editor.group_focus = true;
         super::chrome::edit::cut(app, &ctx);
     }
@@ -153,7 +155,7 @@ pub fn context_menu(
             split_at.unwrap_or(app.editor.transport.position),
             crate::editor::NotePasteTarget::Group(reference.id));
     }
-    if menu_item(ui, crate::i18n::t("Delete Selection"), "Delete", ordinary) {
+    if menu_item(ui, crate::i18n::t("Delete Selection"), "Delete", editable) {
         app.editor.group_focus = true;
         super::chrome::edit::delete(app);
     }

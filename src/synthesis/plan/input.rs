@@ -314,6 +314,7 @@ fn group_extensions(extra: &Extra) -> Extra {
     let mut options = synthesis_extensions(extra);
 
     options.remove("musicalScale");
+    options.remove("rynthvDefaultNoteMode");
     options
 }
 

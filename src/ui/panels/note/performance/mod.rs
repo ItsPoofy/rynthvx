@@ -17,9 +17,18 @@ use eframe::egui::*;
 pub(super) fn mode(app: &mut App, ui: &mut Ui) {
     let selection = app.editor.performance_selection();
     let selected = selection.as_ref().ok().and_then(Option::as_ref);
-    let enabled = editable(app, ui) && selected.is_some();
+    let group_default = app.editor.selected.is_empty();
+    let has_group = app.editor.group().is_some()
+        && !app.editor.current_track().is_instrument()
+        && !app.editor.current_track().is_instrumental();
+    let enabled = editable(app, ui) && has_group && (selected.is_some() || group_default);
     let rap_supported = supports_rap(app);
-    let mode = selected.map_or(Some(NoteMode::Singing), |selection| selection.mode);
+    let default = app.editor.default_note_mode().unwrap_or(if app.preferences.editor.default_rap {
+        NoteMode::Rap
+    } else {
+        NoteMode::Singing
+    });
+    let mode = selected.map_or(Some(default), |selection| selection.mode);
     let clicked = ui
         .add_enabled_ui(enabled, |ui| {
             let (rect, _) =
@@ -80,10 +89,16 @@ pub(super) fn mode(app: &mut App, ui: &mut Ui) {
         .inner;
     if let Some(mode) = clicked {
         app.commit_lyric();
-        app.editor.set_note_mode(mode);
+        if group_default {
+            app.editor.set_default_note_mode(mode);
+        } else {
+            app.editor.set_note_mode(mode);
+        }
     }
     if selected.is_some_and(|selection| selection.mode.is_none()) {
         ui.weak(crate::i18n::t("Multiple Modes"));
+    } else if group_default && has_group {
+        ui.weak(crate::i18n::t("Default for new notes in this group"));
     }
 }
 

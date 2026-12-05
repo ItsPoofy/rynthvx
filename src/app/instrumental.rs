@@ -354,6 +354,11 @@ impl App {
             self.extract_notes = Some(state);
             return;
         };
+        // Leave a completed result in the channel until it can enter its own undo edit.
+        if self.editor.is_editing() {
+            self.extract_notes = Some(state);
+            return;
+        }
         let result = match rx.try_recv() {
             Ok(result) => result,
             Err(mpsc::TryRecvError::Empty) => {
@@ -374,61 +379,8 @@ impl App {
                 self.extract_notes = Some(state);
             }
             Ok(score) => {
-                if self.editor.is_editing() {
-                    self.extract_notes = Some(state);
-                    return;
-                }
                 let count = score.notes.len();
-                self.editor.begin(crate::i18n::t("Extract Notes from Audio"));
-                let mut track = crate::model::Track::new(self.editor.project.tracks.len());
-                track.name = crate::i18n::t("Extracted From Audio").into();
-                track.disp_color = self.editor.project.next_track_color();
-                if let Some(obj) = track.main_ref.database.as_object_mut() {
-                    let lang = score.detected_language.to_project_language();
-                    obj.insert("language".into(), serde_json::json!(lang.id()));
-                    obj.insert("phoneset".into(), serde_json::json!(lang.phone_set()));
-                }
-                for item in &score.notes {
-                    let onset_b = self
-                        .editor
-                        .project
-                        .time
-                        .position_at(item.onset_seconds)
-                        .max(0);
-                    let end_b = self
-                        .editor
-                        .project
-                        .time
-                        .position_at(item.onset_seconds + item.duration_seconds);
-                    let dur_b = (end_b - onset_b).max(crate::model::QUARTER / 16);
-                    let mut note = crate::model::Note::new(onset_b, dur_b, item.midi_pitch);
-                    if item.detune_cents != 0 {
-                        note.attributes
-                            .insert("detune".into(), serde_json::json!(item.detune_cents));
-                    }
-                    note.lyrics = item.lyric.clone();
-                    track.main_group.notes.push(note);
-                }
-                if !score.pitch_curve_cents.is_empty() {
-                    let auto = track
-                        .main_group
-                        .automation_mut(&crate::model::Parameter::Pitch);
-                    let mut last_b: Option<i64> = None;
-                    for &(sec, cents) in &score.pitch_curve_cents {
-                        let b = self.editor.project.time.position_at(sec).max(0);
-                        if last_b.is_none_or(|prev| b > prev) {
-                            auto.points.push((b, cents));
-                            last_b = Some(b);
-                        }
-                    }
-                }
-                self.editor.track = track.id;
-                self.editor.reference = None;
-                self.editor.selected.clear();
-                self.editor.selected_tracks = std::collections::BTreeSet::from([track.id]);
-                self.editor.track_anchor = track.id;
-                self.editor.project.tracks.push(track);
-                self.editor.finish();
+                self.editor.insert_extracted_notes(&score);
                 self.status = crate::lformat!("Extracted {} notes", count);
             }
         }

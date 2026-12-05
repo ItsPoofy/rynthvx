@@ -5,6 +5,7 @@ mod instrument;
 mod language;
 mod phoneme_catalog;
 mod performance;
+mod note_defaults;
 pub mod pitch;
 mod project;
 mod retakes;
