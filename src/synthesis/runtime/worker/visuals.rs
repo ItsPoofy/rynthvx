@@ -32,10 +32,12 @@ pub(super) fn try_load_disk_cache(
 ) -> DiskLookup {
     let key = disk_cache::vocal::cache_key(voice_tag, &job.request.input);
     let Some(cache_key) = key else {
+        events.diagnostics.cache_lookup(job.request.owner, "No stable cache identity");
         return DiskLookup::Continue(None);
     };
     match disk_cache::vocal::load(cache_key, &job.request.input.notes) {
         Some(VocalCacheHit::Full(clip)) => {
+            events.diagnostics.cache_lookup(job.request.owner, "Audio and visuals restored");
             let mirrors = equivalent_owners(&state.plan, job.request.owner);
             let phones = clip.visuals.phonemes.clone();
             match state.cache.finish(job, Ok(clip)) {
@@ -68,6 +70,7 @@ pub(super) fn try_load_disk_cache(
             phonemes,
             waveform,
         }) => {
+            events.diagnostics.cache_lookup(job.request.owner, "Visuals restored; audio requires synthesis");
             let mirrors = equivalent_owners(&state.plan, job.request.owner);
             let range = job.request.input.publication_range();
             let visuals = Arc::new(RenderVisuals {
@@ -104,7 +107,10 @@ pub(super) fn try_load_disk_cache(
             }
             DiskLookup::Continue(Some(cache_key))
         }
-        None => DiskLookup::Continue(Some(cache_key)),
+        None => {
+            events.diagnostics.cache_lookup(job.request.owner, "Miss or cache disabled");
+            DiskLookup::Continue(Some(cache_key))
+        }
     }
 }
 

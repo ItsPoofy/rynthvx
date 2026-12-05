@@ -24,6 +24,7 @@ pub(super) fn morph_input(plan: &crate::synthesis::plan::RenderPlan, events: &Ev
 
 impl<'network, 'tree> WorkState<'network, 'tree> {
     pub fn publish(&mut self, events: &Events) {
+        events.diagnostics.schedule(self);
         let publication = self.cache.publication_revision();
         let changed = publication != self.published_revision;
         let snapshot = if self.rebuild_source || changed {
@@ -91,11 +92,23 @@ impl<'network, 'tree> WorkState<'network, 'tree> {
                 }
             }
         }
+        if let Some(live) = &mut self.live {
+            for &owner in self.plan.requests.keys() {
+                if self.cache.failure(owner).is_some()
+                    && let Err(error) = live.fail(owner)
+                {
+                    let _ = events.send(Event::Error {
+                        revision: Some(self.revision),
+                        error: format!("Failed to silence note group: {error}"),
+                    });
+                }
+            }
+        }
         if self.force_publication || changed {
             self.force_publication = false;
             self.published_revision = publication;
             let stats = self.cache.stats();
-            let complete = stats.queued == 0 && stats.running == 0 && stats.failed == 0;
+            let complete = stats.queued == 0 && stats.running == 0;
             let mut owners = snapshot.unwrap_or_else(|| self.cache.snapshot());
             for owner in &owners {
                 if mixer::has_effects(&owner.controls.mixer) {

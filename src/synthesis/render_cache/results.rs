@@ -39,6 +39,7 @@ impl RenderCache {
             }
             Err(error) => {
                 owner.state = State::Failed(error.clone());
+                self.advance_publication();
                 Completion::Failed(error)
             }
         }

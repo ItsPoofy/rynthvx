@@ -27,6 +27,7 @@ pub mod phonemes;
 mod phoneme_candidates;
 mod phoneme_alphabet;
 pub mod prompt;
+pub(crate) mod pipeline_diagnostics;
 pub(crate) mod popup;
 pub mod presets;
 pub mod resource_manager;

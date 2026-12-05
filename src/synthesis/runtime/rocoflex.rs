@@ -143,6 +143,7 @@ impl Entry {
 
     fn fail(&mut self, error: String) {
         self.clear_audio();
+        self.layer.reset(self.range.end..self.range.end);
         self.status = Status::Failed(error);
     }
 

@@ -40,6 +40,7 @@ pub(super) struct VoiceSlot {
     pub live: Option<BTreeMap<u64, Arc<LiveAudio>>>,
     pub audio: Option<Arc<RenderedAudio>>,
     pub owners: Vec<PublishedOwner>,
+    pub last_worker_diagnostics: Option<serde_json::Value>,
 }
 impl VoiceSlot {
     pub fn new(worker: Result<worker::Worker, String>) -> Self {
@@ -64,6 +65,7 @@ impl VoiceSlot {
             live: None,
             audio: None,
             owners: Vec::new(),
+            last_worker_diagnostics: None,
         }
     }
 }
@@ -102,6 +104,7 @@ impl Runtime {
                     }
                     Some(Err(TryRecvError::Disconnected)) => {
                         let v = self.voices.get_mut(&key).unwrap();
+                        v.last_worker_diagnostics = v.worker.as_ref().map(|worker| worker.diagnostics.snapshot());
                         v.worker = None;
                         v.waiting = false;
                         if matches!(v.state, VoiceState::Loading) {
@@ -112,7 +115,13 @@ impl Runtime {
                         v.stats.queued = 0;
                         v.stats.running = 0;
                         v.progress = None;
+                        v.ready = false;
+                        v.live = None;
+                        v.audio = None;
+                        v.owners.clear();
                         updates.status = true;
+                        updates.owners = true;
+                        updates.playback = true;
                         updates.morph = true;
                         break;
                     }
@@ -137,6 +146,7 @@ impl Runtime {
                 self.last_revision = None;
                 updates.status = true;
                 updates.morph = true;
+                updates.playback = true;
             }
             worker::Event::Ready => {
                 v.ready = true;
@@ -155,7 +165,13 @@ impl Runtime {
                 owner,
                 stage,
             } if revision == v.revision => {
-                v.progress = Some(format!("Note group {} · {stage}", owner.0));
+                // Streaming synthesis alternates both stages for each chunk.
+                // Keep the normal status stable; diagnostics retain raw stages.
+                let display = match stage.as_str() {
+                    "Timbre" | "Vocoder" => crate::i18n::t("Rendering audio"),
+                    _ => stage.as_str(),
+                };
+                v.progress = Some(format!("Note group {} · {display}", owner.0));
                 updates.status = true;
             }
             worker::Event::Publication {
@@ -204,6 +220,7 @@ impl Runtime {
                 v.stats = stats;
                 v.waiting = false;
                 updates.morph |= v.failures != failures;
+                updates.playback |= v.failures != failures;
                 v.failures = failures;
                 if stats.running == 0 {
                     v.progress = None;

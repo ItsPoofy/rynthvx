@@ -52,6 +52,9 @@ pub(crate) fn recordings(
                 mic_gains: None,
             });
         } else {
+            if library.error(&clip.path).is_some() {
+                continue;
+            }
             let begin = start.max(0) as usize;
             if begin < end { mix.pending.push(begin..end); }
         }

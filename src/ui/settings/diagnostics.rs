@@ -3,6 +3,7 @@ use crate::{app::App, i18n::t};
 use eframe::egui::Ui;
 
 pub(super) fn show(app: &mut App, ui: &mut Ui) {
+    crate::ui::pipeline_diagnostics::show(app, ui);
     if let Some(Err(error)) = rynthvx::platform::file_association::status() {
         ui.colored_label(eframe::egui::Color32::LIGHT_RED,
             crate::lformat!("RVP file association: {error}"));

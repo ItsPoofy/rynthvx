@@ -1,9 +1,11 @@
 mod publication;
 mod runner;
+mod preparation;
 mod scheduling;
 mod state;
 mod visuals;
 mod standard;
+pub(super) mod diagnostics;
 #[cfg(feature="acoustic-diagnostic")]
 pub use scheduling::diagnostic as scheduling_diagnostic;
 
@@ -99,6 +101,7 @@ pub(super) struct Worker {
     pub rx: Receiver<Event>,
     alive: Arc<AtomicBool>,
     control: Arc<Control>,
+    pub(super) diagnostics: diagnostics::Diagnostics,
 }
 
 impl Worker {
@@ -119,6 +122,8 @@ impl Worker {
         let running = Arc::clone(&alive);
         let control = Arc::new(Control::default());
         let dispatch = Arc::clone(&control);
+        let diagnostics = diagnostics::Diagnostics::default();
+        let report = diagnostics.clone();
         thread::Builder::new()
             .name("synthesis-worker".into())
             .spawn(move || {
@@ -131,10 +136,11 @@ impl Worker {
                     r2_vocoder_required,
                     r2_vocoder_source,
                     commands,
-                    Events::new(events, wake),
+                    Events::new(events, wake, report.clone()),
                     running,
                     dispatch,
                 );
+                report.phase("Worker stopped");
             })
             .map_err(|error| format!("Could not start the synthesis thread: {error}"))?;
         Ok(Self {
@@ -142,6 +148,7 @@ impl Worker {
             rx,
             alive,
             control,
+            diagnostics,
         })
     }
 

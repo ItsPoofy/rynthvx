@@ -30,6 +30,9 @@ impl Runtime {
                 / coverage.sample_rate as f64)
                 .ceil() as usize;
             end = end.max(last);
+            if self.failures.iter().any(|(failed, _)| *failed == *id || *failed == id.reference()) {
+                continue;
+            }
             let voice = self.routes.get(&id.reference()).and_then(|key| self.voices.get(key));
             if plan.output_controls[id].rocoflex || self.effects.contains(plan.output_controls[id].track_id) || voice.is_some_and(|v| v.live.is_some()) {
                 continue;

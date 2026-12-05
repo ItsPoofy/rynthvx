@@ -22,17 +22,24 @@ impl RenderWake {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Events {
     sender: Sender<Event>,
     wake: RenderWake,
+    pub diagnostics: super::worker::diagnostics::Diagnostics,
 }
 
 impl Events {
-    pub fn new(sender: Sender<Event>, wake: RenderWake) -> Self {
-        Self { sender, wake }
+    pub fn new(sender: Sender<Event>, wake: RenderWake, diagnostics: super::worker::diagnostics::Diagnostics) -> Self {
+        Self { sender, wake, diagnostics }
     }
 
     pub fn send(&self, event: Event) -> Result<(), SendError<Event>> {
+        if let Event::Progress { owner, stage, .. } = &event
+            && !self.diagnostics.progress(*owner, stage)
+        {
+            return Ok(());
+        }
         let urgent = matches!(&event, Event::Voice { .. } | Event::Ready | Event::Error { .. });
         self.sender.send(event)?;
         if urgent { self.wake.repaint.request_repaint_of(egui::ViewportId::ROOT); }

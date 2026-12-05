@@ -19,7 +19,7 @@ const NATIVE_SAMPLE_RATE: u32 = 48_000;
 pub(super) fn append_instruments(mix:&mut RecordingMix,project:&crate::model::Project,instruments:&crate::synthesis::instruments::Instruments,solo:&BTreeSet<u64>)->Result<(),String>{
     for (track_id,output) in &instruments.mixer.tracks{
         let Some(track)=project.tracks.iter().find(|t|t.id==*track_id) else{continue};
-        if let Some(error)=&output.error {return Err(error.clone());}
+        if output.error.is_some() { continue; }
         let controls=Controls::read_instrument(&track.mixer)?;
         if controls.mute||(!solo.is_empty()&&!solo.contains(&track.id)){continue}
         let (left,right)=controls.gains(ChannelLayout::Stereo);

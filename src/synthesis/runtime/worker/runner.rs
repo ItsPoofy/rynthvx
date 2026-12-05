@@ -1,5 +1,5 @@
 use super::{
-    Command, Event,
+    Command, Event, preparation,
     state::{Session, WorkState},
     visuals::{self, DiskLookup},
 };
@@ -36,6 +36,7 @@ pub(super) fn run(
     alive: Arc<AtomicBool>,
     control: Arc<Control>,
 ) {
+    events.diagnostics.phase("Loading voice models");
     if !alive.load(Ordering::Acquire) {
         return;
     }
@@ -83,6 +84,7 @@ pub(super) fn run(
             return;
         }
     };
+    let voice = Arc::new(voice);
     let database_id = inventory.database_id.clone();
     let frontend = inventory
         .configuration
@@ -120,6 +122,7 @@ pub(super) fn run(
             None
         };
         loading_checkpoint()?;
+        events.diagnostics.phase("Preparing acoustic networks");
         let network = progressive::Network::prepare(&voice)?;
         Ok((lexicon, identity, network))
     });
@@ -149,13 +152,33 @@ pub(super) fn run(
         r2_vocoder_source.as_ref().map_or_else(String::new, |s| format!("{s:?}"))
     ));
     let _ = events.send(Event::Ready);
+    events.diagnostics.phase("Idle");
+    let lexicon = Arc::new(lexicon);
+    let preparation_context = preparation::Context {
+        voice: Arc::clone(&voice), lexicon: Arc::clone(&lexicon), identity,
+        control: Arc::clone(&control), events: events.clone(),
+    };
+    let mut pending = preparation::Queue::new();
     let mut state = WorkState::new();
     while alive.load(Ordering::Acquire) {
         state.drain(&commands);
+        for (job, result) in pending.poll() {
+            accept_preparation(&mut state, &events, job, result);
+        }
         state.cache.reuse_queued();
         state.publish(&events);
+        let limit = match pending.limit() {
+            Ok(limit) => limit,
+            Err(error) => {
+                let _ = events.send(Event::Error { revision: Some(state.revision), error: error.to_string() });
+                break;
+            }
+        };
+        state.preparing = pending.owners();
+        state.preparation_limit = limit;
         let Some((owner, target)) = state.next_work() else {
-            match commands.recv_timeout(Duration::from_millis(100)) {
+            let wait = if pending.is_empty() { 100 } else { 5 };
+            match commands.recv_timeout(Duration::from_millis(wait)) {
                 Ok(command) => state.apply(command),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -164,46 +187,20 @@ pub(super) fn run(
         };
         if !state.sessions.contains_key(&owner) {
             if let Some(job) = state.cache.take_owner(owner) {
-                let _active = control.register(&job, state.reset_generation);
-                if matches!(
-                    visuals::try_load_disk_cache(&mut state, &events, &job, voice_tag.as_deref()),
-                    DiskLookup::FullHit
-                ) {
+                events.diagnostics.begin(owner, &job.request.input);
+                let disk_lookup = {
+                    let _active = control.register(&job, state.reset_generation);
+                    visuals::try_load_disk_cache(&mut state, &events, &job, voice_tag.as_deref())
+                };
+                if matches!(disk_lookup, DiskLookup::FullHit) {
+                    events.diagnostics.finished(owner, None);
                     state.publish(&events);
                     continue;
                 }
-                let zero = job.request.input.experiments.settings.zero_gru_weights;
-                let result = execution::render_scope(job.cancellation(), zero, || {
-                    execution::checkpoint()?;
-                    score::validate_voice(&job.request.input, &name, &version, &database_id)?;
-                    progressive::prepare(
-                        &voice,
-                        identity,
-                        &job.request.input,
-                        &lexicon,
-                        job.base.as_deref(),
-                        |stage| checkpoint(&mut state, &commands, &events, owner, stage),
-                    )
-                });
-                state.drain(&commands);
-                if !job.is_cancelled() {
-                    match result {
-                        Ok(prepared) => {
-                            match Session::new(job.clone(), prepared, state.seek_generation) {
-                                Ok(session) => {
-                                    state.sessions.insert(owner, session);
-                                    if let Err(error) = state.publish_prepared(owner, &events) {
-                                        state.sessions.remove(&owner);
-                                        finish_error(&mut state, &events, &job, error);
-                                    }
-                                }
-                                Err(error) => {
-                                    finish_error(&mut state, &events, &job, error.to_string())
-                                }
-                            }
-                        }
-                        Err(error) => finish_error(&mut state, &events, &job, error.to_string()),
-                    }
+                let result = score::validate_voice(&job.request.input, &name, &version, &database_id)
+                    .and_then(|()| pending.start(job.clone(), &preparation_context, state.reset_generation, state.revision));
+                if let Err(error) = result {
+                    finish_error(&mut state, &events, &job, error.to_string());
                 }
             }
         } else {
@@ -220,6 +217,29 @@ pub(super) fn run(
             );
         }
         state.publish(&events);
+    }
+}
+
+fn accept_preparation(
+    state: &mut WorkState<'_, '_>, events: &Events, job: RenderJob,
+    result: voice::Result<progressive::PreparedRender>,
+) {
+    let owner = job.request.owner;
+    if job.is_cancelled() {
+        events.diagnostics.cancelled(owner);
+        return;
+    }
+    let result = result.and_then(|prepared| Session::new(job.clone(), prepared, state.seek_generation));
+    match result {
+        Ok(mut session) => {
+            events.diagnostics.observe(&mut session, state.demand_seconds, true);
+            state.sessions.insert(owner, session);
+            if let Err(error) = state.publish_prepared(owner, events) {
+                state.sessions.remove(&owner);
+                finish_error(state, events, &job, error);
+            }
+        }
+        Err(error) => finish_error(state, events, &job, error.to_string()),
     }
 }
 
@@ -240,11 +260,15 @@ fn advance<'network, 'tree>(
     };
     let _active = control.register(&session.job, state.reset_generation);
     let zero = session.job.request.input.experiments.settings.zero_gru_weights;
+    session.diagnostics.advances += 1;
     let result = execution::render_scope(session.job.cancellation(), zero, || {
         execution::checkpoint()?;
         if session.seek_generation != state.seek_generation {
             session.seek_generation = state.seek_generation;
             if session.prepared.needs_audio(target) {
+                if session.cursor.is_some() {
+                    session.diagnostics.restarted("seek");
+                }
                 session.cursor = None;
             }
         }
@@ -254,7 +278,7 @@ fn advance<'network, 'tree>(
                 .as_ref()
                 .is_some_and(|cursor| !cursor.covers_demand(&session.prepared, target))
         {
-
+            session.diagnostics.restarted("target outside cursor");
             session.cursor = None;
         }
         if session
@@ -265,6 +289,7 @@ fn advance<'network, 'tree>(
             session.cursor = None;
         }
         if session.cursor.is_none() {
+            session.diagnostics.cursor_starts += 1;
             session.cursor = session.prepared.start(network, voice, target)?;
         }
         match session.cursor.as_mut() {
@@ -278,10 +303,13 @@ fn advance<'network, 'tree>(
 
     state.drain(commands);
     if session.job.is_cancelled() {
+        events.diagnostics.cancelled(owner);
         return;
     }
     match result {
         Ok(chunks) => {
+            session.diagnostics.audio(&chunks);
+            events.diagnostics.observe(&mut session, target, false);
             if let Err(error) = state.publish_chunks(&mut session, chunks, events) {
                 finish_error(state, events, &session.job, error);
             } else if session.prepared.is_complete()
@@ -290,12 +318,16 @@ fn advance<'network, 'tree>(
                     .as_ref()
                     .is_none_or(|cursor| cursor.is_finished())
             {
+                events.diagnostics.observe(&mut session, target, true);
                 finish(state, events, &session.job, voice_tag, session.prepared.finish());
             } else {
                 state.sessions.insert(owner, session);
             }
         }
-        Err(error) => finish_error(state, events, &session.job, error.to_string()),
+        Err(error) => {
+            events.diagnostics.observe(&mut session, target, true);
+            finish_error(state, events, &session.job, error.to_string());
+        }
     }
 }
 
@@ -332,6 +364,7 @@ fn finish(
             })
         })
         .map_err(|error| error.to_string());
+    events.diagnostics.finished(job.request.owner, rendered.as_ref().err().map(String::as_str));
     if let Ok(clip) = &rendered {
         let key = crate::synthesis::disk_cache::vocal::cache_key(voice_tag, &job.request.input);
         visuals::persist_disk_cache(key, &job.request.input, clip);
@@ -345,6 +378,7 @@ fn finish(
 }
 
 fn finish_error(state: &mut WorkState<'_, '_>, events: &Events, job: &RenderJob, error: String) {
+    events.diagnostics.finished(job.request.owner, Some(&error));
     if let Completion::Failed(error) = state.cache.finish(job, Err(error)) {
         let _ = events.send(Event::Error {
             revision: Some(state.revision),

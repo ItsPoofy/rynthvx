@@ -1,6 +1,7 @@
 mod processing;
 mod analysis;
 mod live;
+mod failure;
 use super::{Runtime,mixer};
 use crate::synthesis::{audio::{AudioLayer,RenderedAudio},effects::{Configuration,voice::VoiceProcessor},
     plan::{OwnerId,RunEpoch},runtime::mixer::live::spans::ReadySpans};
@@ -8,7 +9,7 @@ use std::{collections::BTreeMap,ops::Range,sync::{Arc,atomic::{AtomicBool,Orderi
 
 #[derive(Clone,PartialEq,Eq)]
 struct Source {epoch:RunEpoch,range:Range<usize>}
-struct Input {spec:Source,ready:ReadySpans,completed:Option<Arc<RenderedAudio>>}
+struct Input {spec:Source,ready:ReadySpans,completed:Option<Arc<RenderedAudio>>,failed:bool}
 struct Track {
     configuration:Configuration,sources:BTreeMap<OwnerId,Source>,range:Range<usize>,cursor:usize,
     processor:Option<VoiceProcessor>,parts:Vec<AudioLayer>,gains:[f32;2],error:Option<String>,
@@ -37,6 +38,12 @@ impl Effects {
     pub fn contains(&self,id:u64)->bool {self.tracks.contains_key(&id)}
     pub fn source(&mut self,id:OwnerId,epoch:RunEpoch,pcm:Option<&Arc<RenderedAudio>>,start:Option<i64>,complete:bool) {
         let Some(input)=self.inputs.get_mut(&id).filter(|i|i.spec.epoch==epoch)else{return};
+        let restarting = input.failed && (pcm.is_some() || start.is_some());
+        if restarting {
+            input.ready = ReadySpans::default();
+            input.completed = None;
+            input.failed = false;
+        }
         if complete && pcm.is_some_and(|p|input.completed.as_ref().is_some_and(|old|Arc::ptr_eq(old,p))){return;}
         if let Some(begin)=start {
             let stop=(begin.max(0)as usize).clamp(input.spec.range.start,input.spec.range.end);
@@ -45,6 +52,9 @@ impl Effects {
         if complete {input.ready.insert_silence(input.spec.range.clone());}
         if let Some(pcm)=pcm {let _=input.ready.insert_audio(Arc::clone(pcm),&input.spec.range);}
         if complete {input.completed=pcm.cloned();}
+        if restarting {
+            self.restart_tracks_for_source(id);
+        }
         for track in self.tracks.values_mut().filter(|track| track.sources.contains_key(&id)) {
             track.input_dirty = true;
         }
@@ -68,8 +78,8 @@ impl Runtime {
             let Ok(range)=mixer::morph_range(request.coverage)else{continue};
             if range.is_empty(){continue;}
             let source=Source {epoch:request.epoch,range};
-            let input=self.effects.inputs.entry(id).or_insert_with(||Input {spec:source.clone(),ready:ReadySpans::default(),completed:None});
-            if input.spec!=source {*input=Input {spec:source.clone(),ready:ReadySpans::default(),completed:None};}
+            let input=self.effects.inputs.entry(id).or_insert_with(||Input {spec:source.clone(),ready:ReadySpans::default(),completed:None,failed:false});
+            if input.spec!=source {*input=Input {spec:source.clone(),ready:ReadySpans::default(),completed:None,failed:false};}
             specifications.entry(out.track_id).or_insert_with(||(configuration,BTreeMap::new(),gains)).1.insert(id,source);
         }
         self.effects.inputs.retain(|id,_|specifications.values().any(|(_,sources,_)|sources.contains_key(id)));
@@ -110,11 +120,8 @@ impl Runtime {
     }
 
     pub(super) fn update_effects(&mut self) {
-        for track in self.effects.tracks.values_mut() {
-            if track.error.is_none()
-                && let Some((_,error))=self.failures.iter().find(|(id,_)|track.sources.contains_key(id)) {
-                    track.error=Some(error.clone());
-                }
+        for (id, _) in &self.failures {
+            self.effects.fail_source(*id);
         }
         if self.effects.job.as_ref().is_some_and(|j|self.effects.tracks[&j.track].error.is_some()){self.effects.job=None;}
         self.effects.poll(&self.repaint);

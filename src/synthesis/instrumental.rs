@@ -29,6 +29,18 @@ pub struct AudioLibrary {
 }
 
 impl AudioLibrary {
+    pub(crate) fn diagnostics(&self) -> serde_json::Value {
+        let entries: Vec<_> = self.entries.iter().map(|(path, entry)| {
+            let (state, error, frames) = match entry {
+                Entry::Loading(_) => ("loading", None, None),
+                Entry::Ready(asset) => ("ready", None, Some(asset.audio.frames())),
+                Entry::Failed(error) => ("failed", Some(error.as_str()), None),
+            };
+            serde_json::json!({"path": path, "state": state, "error": error, "frames": frames})
+        }).collect();
+        serde_json::json!({"generation": self.generation, "import": self.import, "assets": entries})
+    }
+
     pub fn begin_import(&mut self, path: PathBuf, ctx: &eframe::egui::Context) {
         self.import = Some(path.clone());
         self.retry(&path, ctx);

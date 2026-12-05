@@ -577,6 +577,8 @@ impl eframe::App for App {
             self.synthesis.set_rocoflex_provider(provider);
         }
         ui::piano::begin_keyboard_frame(self, &ctx);
+        self.synthesis
+            .configure_pipeline_logging(self.preferences.synthesis_logging);
         self.synthesis.poll();
         self.detect_loaded_voice_languages();
         self.poll_audio_import(&ctx);

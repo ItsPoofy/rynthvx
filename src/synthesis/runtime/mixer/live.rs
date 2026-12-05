@@ -25,6 +25,7 @@ struct Owner {
 pub(crate) struct LiveMixer {
     sources: Option<BTreeMap<u64, Arc<LiveAudio>>>,
     owners: BTreeMap<OwnerId, Owner>,
+    failed: BTreeSet<OwnerId>,
 }
 
 impl LiveMixer {
@@ -85,7 +86,7 @@ impl LiveMixer {
                 })
                 .collect()
         });
-        let mixer = Self { sources, owners };
+        let mixer = Self { sources, owners, failed: BTreeSet::new() };
 
         mixer.publish_blocks(0..total_frames)?;
         Ok(mixer)
@@ -93,6 +94,20 @@ impl LiveMixer {
 
     pub(crate) fn sources(&self) -> Option<BTreeMap<u64, Arc<LiveAudio>>> {
         self.sources.clone()
+    }
+
+    pub(crate) fn fail(&mut self, id: OwnerId) -> Result<(), String> {
+        let Some(owner) = self.owners.get_mut(&id) else {
+            return Ok(());
+        };
+        if !self.failed.insert(id) {
+            return Ok(());
+        }
+        let range = owner.coverage.clone();
+        owner.ready = ReadySpans::default();
+        owner.ready.insert_silence(range.clone());
+        owner.completed = None;
+        self.publish_blocks(range)
     }
 
     pub(crate) fn publish_for(

@@ -16,6 +16,7 @@ pub(super) struct Session<'network, 'tree> {
     pub cursor: Option<Cursor<'network, 'tree>>,
     pub seek_generation: u64,
     pub visuals: SessionVisuals,
+    pub diagnostics: super::diagnostics::SessionDiagnostics,
 }
 
 impl<'network, 'tree> Session<'network, 'tree> {
@@ -31,6 +32,7 @@ impl<'network, 'tree> Session<'network, 'tree> {
             cursor: None,
             seek_generation,
             visuals,
+            diagnostics: Default::default(),
         })
     }
 }
@@ -40,6 +42,8 @@ pub(super) struct WorkState<'network, 'tree> {
     pub plan: RenderPlan,
     pub revision: u64,
     pub sessions: BTreeMap<OwnerId, Session<'network, 'tree>>,
+    pub preparing: Vec<OwnerId>,
+    pub preparation_limit: usize,
     pub live: Option<LiveMixer>,
     pub demand_seconds: f64,
     pub playing: bool,
@@ -60,6 +64,8 @@ impl<'network, 'tree> WorkState<'network, 'tree> {
             plan: RenderPlan::default(),
             revision: 0,
             sessions: BTreeMap::new(),
+            preparing: Vec::new(),
+            preparation_limit: 0,
             live: None,
             demand_seconds: 0.0,
             playing: false,
@@ -113,6 +119,7 @@ impl<'network, 'tree> WorkState<'network, 'tree> {
                 self.force_publication = true;
             }
             Command::Retry => {
+                self.rebuild_source = true;
                 self.force_publication = true;
                 self.last_status_revision = None;
                 for owner in self.plan.requests.keys() {

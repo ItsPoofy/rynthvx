@@ -4,7 +4,11 @@ use crate::synthesis::plan::OwnerId;
 impl WorkState<'_, '_> {
 
     pub fn next_work(&self) -> Option<(OwnerId, f64)> {
-        let mut owners = self.cache.queued_owners();
+        self.next_work_with_preparation(self.preparation_limit == 0 || self.preparing.len() < self.preparation_limit)
+    }
+
+    pub fn next_work_with_preparation(&self, allow_preparation: bool) -> Option<(OwnerId, f64)> {
+        let mut owners = if allow_preparation { self.cache.queued_owners() } else { Vec::new() };
         owners.extend(self.sessions.keys().copied());
         let lookahead = if self.playing { 4 } else { 1 };
         for offset in 0..lookahead {
@@ -21,6 +25,11 @@ impl WorkState<'_, '_> {
                 }) {
                     return Some((owner, target));
                 }
+            }
+            if self.preparation_pending_at(seconds) {
+                // Keep the compute pool available to groups needed at the
+                // playhead before filling it with distant background preparation.
+                return None;
             }
         }
 
@@ -46,6 +55,25 @@ impl WorkState<'_, '_> {
                     .then_with(|| a.cmp(b))
             })
             .map(|(owner,seconds,_)|(owner,seconds))
+    }
+
+    fn preparation_pending_at(&self, seconds: f64) -> bool {
+        self.preparing.iter().any(|owner| {
+            equivalent_owners(&self.plan, *owner).iter().any(|mirror| {
+                let Some(request) = self.plan.requests.get(mirror) else {
+                    return false;
+                };
+                let Some(output) = self.plan.output_controls.get(mirror) else {
+                    return false;
+                };
+                let frame = seconds * f64::from(request.coverage.sample_rate);
+                !output.reference_muted
+                    && output.mixer.get("mute").and_then(serde_json::Value::as_bool) != Some(true)
+                    && (self.solo_tracks.is_empty() || self.solo_tracks.contains(&output.track_id))
+                    && frame >= request.coverage.sample_start.0 as f64
+                    && frame < request.coverage.sample_end.0 as f64
+            })
+        })
     }
 }
 

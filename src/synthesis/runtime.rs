@@ -16,6 +16,7 @@ mod transport;
 mod visuals;
 mod voices;
 mod worker;
+mod diagnostics;
 #[cfg(feature="acoustic-diagnostic")]
 pub use worker::scheduling_diagnostic;
 
@@ -83,6 +84,7 @@ pub struct Runtime {
     render_wake: events::RenderWake,
     last_voice_polled: Option<VoiceSelection>,
     instruments_changed: bool,
+    diagnostics: diagnostics::PipelineDiagnostics,
 }
 
 impl Runtime {
@@ -128,6 +130,7 @@ impl Runtime {
             render_wake: events::RenderWake::new(repaint.clone()),
             last_voice_polled: None,
             instruments_changed: false,
+            diagnostics: Default::default(),
             repaint,
         }
     }
@@ -142,6 +145,7 @@ impl Runtime {
         self.poll_voices();
         self.update_morphs();
         self.update_effects();
+        self.update_pipeline_diagnostics();
         if let Some(rx) = &self.export {
             match rx.try_recv() {
                 Ok(result) => {

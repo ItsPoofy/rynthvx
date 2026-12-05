@@ -21,9 +21,11 @@ pub(super) fn run(mut inventory:VoiceInventory,commands:Receiver<Command>,events
             continue;
         };
         let Some(job)=state.cache.take_owner(owner)else{continue;};
+        events.diagnostics.begin(owner, &job.request.input);
         let _active=control.register(&job,state.reset_generation);
         let disk_key = match visuals::try_load_disk_cache(&mut state, &events, &job, voice_tag.as_deref()) {
             DiskLookup::FullHit => {
+                events.diagnostics.finished(owner, None);
                 state.publish(&events);
                 continue;
             }
@@ -83,6 +85,7 @@ pub(super) fn run(mut inventory:VoiceInventory,commands:Receiver<Command>,events
         });
         state.drain(&commands);
         if !job.is_cancelled() {
+            events.diagnostics.finished(owner, rendered.as_ref().err().map(|error| error.to_string()).as_deref());
             if let Ok(clip) = &rendered {
                 visuals::persist_disk_cache(disk_key, &job.request.input, clip);
             }
@@ -95,7 +98,7 @@ pub(super) fn run(mut inventory:VoiceInventory,commands:Receiver<Command>,events
                 Completion::Discarded=>{},
             }
         }
-        if job.is_cancelled() {state.rebuild_source=true;}
+        if job.is_cancelled() {state.rebuild_source=true;events.diagnostics.cancelled(owner);}
         state.publish(&events);
     }
 }

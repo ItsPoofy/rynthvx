@@ -15,7 +15,7 @@ pub(super) struct Control(Mutex<State>);
 struct State {
     generation: u64,
     requests: BTreeMap<OwnerId, Arc<OwnerRequest>>,
-    active: Option<RenderJob>,
+    active: BTreeMap<usize, RenderJob>,
 }
 
 impl State {
@@ -36,19 +36,15 @@ impl State {
             .filter(|(owner, _)| plan.output_controls.contains_key(owner))
             .map(|(&owner, request)| (owner, Arc::clone(request)))
             .collect();
-        if let Some(job) = &self.active
-            && !self.matches(job)
-        {
-            job.cancellation().cancel();
+        for job in self.active.values() {
+            if !self.matches(job) { job.cancellation().cancel(); }
         }
     }
 
     fn reset(&mut self) {
         self.generation = self.generation.wrapping_add(1);
         self.requests.clear();
-        if let Some(job) = &self.active {
-            job.cancellation().cancel();
-        }
+        for job in self.active.values() { job.cancellation().cancel(); }
     }
 }
 
@@ -69,15 +65,16 @@ impl Control {
         if state.generation != generation || !state.matches(job) {
             job.cancellation().cancel();
         }
-        state.active = Some(job.clone());
-        Active(self)
+        let key = job.cancellation_flag() as *const _ as usize;
+        state.active.insert(key, job.clone());
+        Active { control: self, key }
     }
 }
 
-pub(super) struct Active<'a>(&'a Control);
+pub(super) struct Active<'a> { control: &'a Control, key: usize }
 
 impl Drop for Active<'_> {
     fn drop(&mut self) {
-        self.0.0.lock().expect("synthesis submission lock").active = None;
+        self.control.0.lock().expect("synthesis submission lock").active.remove(&self.key);
     }
 }
