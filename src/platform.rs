@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 mod system;
+pub mod file_association;
 #[cfg(windows)]
 mod windows;
 
