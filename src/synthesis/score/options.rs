@@ -281,8 +281,13 @@ fn validate_voice(
     let Some(object) = value.as_object() else {
         return unsupported(format!("{scope} non-object voice"));
     };
-    let unison=crate::synthesis::unison::UnisonSettings::from_voice(Some(value))?;
+    if family == VoiceFamily::Sv2 {
+        crate::synthesis::unison::UnisonSettings::from_voice(Some(value))?;
+    }
     for (key, value) in object {
+        if super::voice_options::inactive(key, family) {
+            continue;
+        }
         let supported = match key.as_str() {
 
             "paramLoudness" if matches!(family, VoiceFamily::Sv1 | VoiceFamily::Sv2 | VoiceFamily::R1Std) || dds => value.as_f64()
@@ -331,7 +336,7 @@ fn validate_voice(
             "vocalModeParams" => empty_object(value),
             "choirNumStems"|"choirPartName"|"choirSeatingSeed"|"choirSeatingFullSize"
             |"choirSeatingCenterIndex"|"choirSeatingSeparation" => {
-                family!=VoiceFamily::Sv1 || unison==Default::default()
+                true
             },
             _ => false,
         };

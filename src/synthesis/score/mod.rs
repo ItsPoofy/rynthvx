@@ -18,6 +18,7 @@ mod retakes;
 pub(crate) mod vietnamese;
 mod types;
 mod voice_binding;
+mod voice_options;
 
 pub use lyrics::LyricFrontend;
 pub use owner::{prepare_owner, prepare_owner_for_voice};
