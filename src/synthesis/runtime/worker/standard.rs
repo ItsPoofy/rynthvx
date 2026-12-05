@@ -39,7 +39,7 @@ pub(super) fn run(mut inventory:VoiceInventory,commands:Receiver<Command>,events
                 state.drain(&commands);
                 execution::checkpoint()?;
                 use crate::synthesis::engine::standard::StreamEvent as E;
-                let mirrors=super::state::equivalent_owners(&state.plan,owner);
+                let mirrors=super::state::equivalent_owners(&state.cache,owner);
                 match event {
                     E::Stage(stage)=>{let _=events.send(Event::Progress {revision:state.revision,owner,stage:stage.label().into()});},
                     E::Prepared {phones,model}=>{

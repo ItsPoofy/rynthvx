@@ -50,6 +50,7 @@ impl RenderCache {
             && matches!(owner.state, State::Failed(_))
         {
             owner.state = State::Queued;
+            self.reused_revision = None;
             true
         } else {
             false

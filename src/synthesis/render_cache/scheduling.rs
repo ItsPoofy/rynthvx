@@ -2,16 +2,20 @@ use super::{OwnerId, RenderCache, RenderJob, State};
 use std::sync::{Arc, atomic::AtomicBool};
 
 impl RenderCache {
-
     pub fn reuse_queued(&mut self) {
+        // Plan edits and retries invalidate this marker; ordinary cursor advances
+        // cannot introduce a newly reusable completed render.
+        if self.reused_revision == Some(self.publication_revision) {
+            return;
+        }
         let queued: Vec<_> = self
             .owners
             .iter()
             .filter(|(_, owner)| matches!(owner.state, State::Queued))
-            .map(|(&id, owner)| (id, Arc::clone(&owner.request.input)))
+            .map(|(&id, _)| id)
             .collect();
-        for (id, input) in queued {
-            if let Some(rendered) = self.reusable(&input) {
+        for id in queued {
+            if let Some(rendered) = self.reusable(id) {
                 self.owners
                     .get_mut(&id)
                     .expect("queued owner")
@@ -19,16 +23,18 @@ impl RenderCache {
                 self.advance_publication();
             }
         }
+        self.reused_revision = Some(self.publication_revision);
     }
 
     pub fn queued_owners(&self) -> Vec<OwnerId> {
         self.owners
             .iter()
-            .filter(|(_, owner)| {
+            .filter(|(id, owner)| {
                 matches!(owner.state, State::Queued)
-                    && !self.owners.values().any(|other| {
-                        matches!(other.state, State::Running(_))
-                            && *owner.request.input == *other.request.input
+                    && !self.equivalent.get(**id).iter().any(|other| {
+                        self.owners
+                            .get(other)
+                            .is_some_and(|owner| matches!(owner.state, State::Running(_)))
                     })
             })
             .map(|(&id, _)| id)
@@ -36,7 +42,14 @@ impl RenderCache {
     }
 
     pub fn take_owner(&mut self, id: OwnerId) -> Option<RenderJob> {
-        if !self.queued_owners().contains(&id) {
+        let owner = self.owners.get(&id)?;
+        if !matches!(owner.state, State::Queued)
+            || self.equivalent.get(id).iter().any(|other| {
+                self.owners
+                    .get(other)
+                    .is_some_and(|owner| matches!(owner.state, State::Running(_)))
+            })
+        {
             return None;
         }
         self.next_serial = self

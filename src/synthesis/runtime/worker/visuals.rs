@@ -6,7 +6,7 @@ use crate::synthesis::{
     audio::RenderedAudio,
     disk_cache::{self, vocal::VocalCacheHit},
     engine::progressive::PreparedRender,
-    plan::{OwnerId, OwnerInput, RenderPlan},
+    plan::{OwnerId, OwnerInput},
     render_cache::{Completion, RenderJob},
     rendered::{PhonemeSnapshot, PitchTrack, RenderVisuals, RenderedClip, VisualPatch, Waveform},
     runtime::events::Events,
@@ -38,7 +38,7 @@ pub(super) fn try_load_disk_cache(
     match disk_cache::vocal::load(cache_key, &job.request.input.notes) {
         Some(VocalCacheHit::Full(clip)) => {
             events.diagnostics.cache_lookup(job.request.owner, "Audio and visuals restored");
-            let mirrors = equivalent_owners(&state.plan, job.request.owner);
+            let mirrors = equivalent_owners(&state.cache, job.request.owner);
             let phones = clip.visuals.phonemes.clone();
             match state.cache.finish(job, Ok(clip)) {
                 Completion::Published => {
@@ -71,7 +71,7 @@ pub(super) fn try_load_disk_cache(
             waveform,
         }) => {
             events.diagnostics.cache_lookup(job.request.owner, "Visuals restored; audio requires synthesis");
-            let mirrors = equivalent_owners(&state.plan, job.request.owner);
+            let mirrors = equivalent_owners(&state.cache, job.request.owner);
             let range = job.request.input.publication_range();
             let visuals = Arc::new(RenderVisuals {
                 pitch,
@@ -244,7 +244,7 @@ impl SessionVisuals {
 
 pub(super) fn publish(
     events: &Events,
-    plan: &RenderPlan,
+    cache: &crate::synthesis::render_cache::RenderCache,
     revision: u64,
     owner: OwnerId,
     patches: Vec<VisualPatch>,
@@ -253,7 +253,7 @@ pub(super) fn publish(
         return;
     }
     let mut mirrored = Vec::new();
-    for mirror in equivalent_owners(plan, owner) {
+    for mirror in equivalent_owners(cache, owner) {
         mirrored.extend(patches.iter().cloned().map(|patch| (mirror, patch)));
     }
     if !mirrored.is_empty() {

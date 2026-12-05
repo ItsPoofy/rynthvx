@@ -40,7 +40,7 @@ impl<'network, 'tree> WorkState<'network, 'tree> {
                     live.complete(owner.owner, Arc::clone(&owner.audio))?;
                 }
                 for (&owner, session) in &self.sessions {
-                    let mirrors = equivalent_owners(&self.plan, owner);
+                    let mirrors = equivalent_owners(&self.cache, owner);
                     for &mirror in &mirrors {
                         live.prepared(mirror, session.prepared.model_samples())?;
                     }
@@ -76,7 +76,7 @@ impl<'network, 'tree> WorkState<'network, 'tree> {
             for (&owner, session) in &self.sessions {
                 visuals::publish(
                     events,
-                    &self.plan,
+                    &self.cache,
                     self.revision,
                     owner,
                     session.visuals.snapshot(),
@@ -143,7 +143,7 @@ impl<'network, 'tree> WorkState<'network, 'tree> {
 
     pub fn publish_prepared(&mut self, owner: OwnerId, events: &Events) -> Result<(), String> {
         if let Some(session) = self.sessions.get_mut(&owner) {
-            let mirrors = equivalent_owners(&self.plan, owner);
+            let mirrors = equivalent_owners(&self.cache, owner);
             morph_input(&self.plan, events, self.revision, &mirrors, None, Some(session.prepared.model_samples().start));
             let phones=session.prepared.phoneme_track();
             for &mirror in &mirrors {
@@ -177,7 +177,7 @@ impl<'network, 'tree> WorkState<'network, 'tree> {
             }
             visuals::publish(
                 events,
-                &self.plan,
+                &self.cache,
                 self.revision,
                 owner,
                 session.visuals.snapshot(),
@@ -194,7 +194,7 @@ impl<'network, 'tree> WorkState<'network, 'tree> {
     ) -> Result<(), String> {
 
         let owner = session.job.request.owner;
-        let mirrors = equivalent_owners(&self.plan, owner);
+        let mirrors = equivalent_owners(&self.cache, owner);
         let mut patches = Vec::new();
         for audio in chunks {
             if let Some(patch) = session.visuals.audio(&audio, true) {
@@ -208,7 +208,7 @@ impl<'network, 'tree> WorkState<'network, 'tree> {
             }
             morph_input(&self.plan, events, self.revision, &mirrors, Some(audio), None);
         }
-        visuals::publish(events, &self.plan, self.revision, owner, patches);
+        visuals::publish(events, &self.cache, self.revision, owner, patches);
         Ok(())
     }
 

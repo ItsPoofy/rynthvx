@@ -15,7 +15,7 @@ impl WorkState<'_, '_> {
             let seconds = self.demand_seconds + f64::from(offset) * 0.5;
             for &owner in &owners {
                 if let Some(target) = self.live.as_ref().and_then(|live| {
-                    equivalent_owners(&self.plan, owner)
+                    equivalent_owners(&self.cache, owner)
                         .into_iter()
                         .find_map(|mirror| {
                             live.needs(mirror, seconds)
@@ -38,7 +38,7 @@ impl WorkState<'_, '_> {
                     .live
                     .as_ref()
                     .and_then(|live| {
-                        equivalent_owners(&self.plan, owner)
+                        equivalent_owners(&self.cache, owner)
                             .into_iter()
                             .find_map(|mirror| live.next_needed(mirror, self.demand_seconds))
                     });
@@ -59,7 +59,7 @@ impl WorkState<'_, '_> {
 
     fn preparation_pending_at(&self, seconds: f64) -> bool {
         self.preparing.iter().any(|owner| {
-            equivalent_owners(&self.plan, *owner).iter().any(|mirror| {
+            equivalent_owners(&self.cache, *owner).iter().any(|mirror| {
                 let Some(request) = self.plan.requests.get(mirror) else {
                     return false;
                 };

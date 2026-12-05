@@ -36,14 +36,24 @@ impl PcmStore {
                 "Complete PCM components have different lengths",
             ));
         }
-        let mut store = Self::new(components.start_seconds, components.primary.len())?;
-        store.samples = [components.primary.to_vec(), components.secondary.to_vec()];
-        store.ready.fill(true);
-        Ok(store)
+        let clock = Clock::new(components.start_seconds, components.primary.len())?;
+        Self::with_samples(
+            clock,
+            [components.primary.to_vec(), components.secondary.to_vec()],
+            true,
+        )
     }
 
     pub fn new(start_seconds: f64, total_samples: usize) -> Result<Self> {
         let clock = Clock::new(start_seconds, total_samples)?;
+        Self::with_samples(
+            clock,
+            std::array::from_fn(|_| vec![0.0; total_samples]),
+            false,
+        )
+    }
+
+    fn with_samples(clock: Clock, samples: [Vec<f32>; 2], ready: bool) -> Result<Self> {
         let first_block = clock.origin.div_euclid(BLOCK);
         let last_block = (clock.end - 1).div_euclid(BLOCK);
         let count = usize::try_from(last_block - first_block + 1)
@@ -51,8 +61,8 @@ impl PcmStore {
         Ok(Self {
             clock,
             first_block,
-            ready: vec![false; count],
-            samples: std::array::from_fn(|_| vec![0.0; total_samples]),
+            ready: vec![ready; count],
+            samples,
             updated_range: None,
             reused_blocks: 0,
         })
@@ -62,9 +72,7 @@ impl PcmStore {
         if base.primary.len() != base.secondary.len() || dirty.start >= dirty.end {
             return Err(VoiceError::new("Invalid progressive PCM baseline"));
         }
-        let mut store = Self::new(base.start_seconds, base.primary.len())?;
-        store.samples = [base.primary.to_vec(), base.secondary.to_vec()];
-        store.ready.fill(true);
+        let mut store = Self::complete(base)?;
         let first = i64::try_from(dirty.start)
             .map_err(|_| VoiceError::new("Progressive dirty block overflow"))?;
         let stop = i64::try_from(dirty.end)

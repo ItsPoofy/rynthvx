@@ -1,6 +1,7 @@
 mod results;
 mod scheduling;
 mod types;
+mod equivalence;
 
 pub use types::*;
 
@@ -55,6 +56,8 @@ impl Owner {
 #[derive(Default)]
 pub struct RenderCache {
     owners: BTreeMap<OwnerId, Owner>,
+    equivalent: equivalence::EquivalentOwners,
+    reused_revision: Option<u64>,
     generation: u64,
     next_serial: u64,
     publication_revision: u64,
@@ -64,6 +67,8 @@ pub struct RenderCache {
 impl RenderCache {
 
     pub fn reconcile(&mut self, plan: &RenderPlan) -> CacheUpdate {
+        self.equivalent = equivalence::EquivalentOwners::new(plan);
+        self.reused_revision = None;
         let mut update = CacheUpdate::default();
         let mut previous = std::mem::take(&mut self.owners);
         for (&id, request) in &plan.requests {
@@ -130,6 +135,8 @@ impl RenderCache {
             owner.cancel();
         }
         self.owners.clear();
+        self.equivalent = Default::default();
+        self.reused_revision = None;
         self.generation = self
             .generation
             .checked_add(1)
@@ -142,14 +149,6 @@ impl RenderCache {
             .publication_revision
             .checked_add(1)
             .expect("render publication revision exhausted");
-    }
-
-    fn reusable(&self, input: &OwnerInput) -> Option<Arc<RenderedClip>> {
-        self.owners.values().find_map(|owner| {
-            let completed = owner.ready()?;
-            (*owner.request.input == *input && *completed.input == *input)
-                .then(|| Arc::clone(&completed.clip))
-        })
     }
 }
 

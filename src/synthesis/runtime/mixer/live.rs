@@ -1,4 +1,5 @@
 pub(in crate::synthesis::runtime) mod spans;
+mod publication;
 
 use super::{Controls, native_bound};
 use crate::synthesis::{
@@ -25,12 +26,14 @@ struct Owner {
 pub(crate) struct LiveMixer {
     sources: Option<BTreeMap<u64, Arc<LiveAudio>>>,
     owners: BTreeMap<OwnerId, Owner>,
+    owners_by_track: BTreeMap<u64, Vec<OwnerId>>,
     failed: BTreeSet<OwnerId>,
 }
 
 impl LiveMixer {
     pub(crate) fn new(plan: &RenderPlan, solo_tracks: &BTreeSet<u64>) -> Result<Self, String> {
         let mut owners = BTreeMap::new();
+        let mut owners_by_track = BTreeMap::<u64, Vec<OwnerId>>::new();
         let mut track_gains = BTreeMap::new();
         let mut total_frames = 0;
         for (id, request) in &plan.requests {
@@ -71,6 +74,8 @@ impl LiveMixer {
                     completed: None,
                 },
             );
+            // Retain the previous owner order so the float summation is unchanged.
+            owners_by_track.entry(output.track_id).or_default().push(*id);
             let (left, right) = controls.gains(crate::synthesis::audio::ChannelLayout::Mono);
             track_gains.insert(output.track_id, [left as f32, right as f32]);
         }
@@ -86,9 +91,10 @@ impl LiveMixer {
                 })
                 .collect()
         });
-        let mixer = Self { sources, owners, failed: BTreeSet::new() };
-
-        mixer.publish_blocks(0..total_frames)?;
+        let mixer = Self { sources, owners, owners_by_track, failed: BTreeSet::new() };
+        for &track in mixer.owners_by_track.keys() {
+            mixer.publish_track_blocks(track, 0..total_frames)?;
+        }
         Ok(mixer)
     }
 
@@ -107,7 +113,8 @@ impl LiveMixer {
         owner.ready = ReadySpans::default();
         owner.ready.insert_silence(range.clone());
         owner.completed = None;
-        self.publish_blocks(range)
+        let track = owner.track_id;
+        self.publish_track_blocks(track, range)
     }
 
     pub(crate) fn publish_for(
@@ -115,7 +122,7 @@ impl LiveMixer {
         ids: &[OwnerId],
         audio: Arc<RenderedAudio>,
     ) -> Result<(), String> {
-        let mut dirty: Option<Range<usize>> = None;
+        let mut dirty = BTreeMap::<u64, Range<usize>>::new();
         for id in ids {
             let Some(owner) = self.owners.get_mut(id) else {
                 continue;
@@ -125,16 +132,16 @@ impl LiveMixer {
                 .insert_audio(Arc::clone(&audio), &owner.coverage)?;
             if !range.is_empty() {
                 owner.completed = None;
-                dirty = Some(match dirty {
-                    Some(previous) => previous.start.min(range.start)..previous.end.max(range.end),
-                    None => range,
-                });
+                dirty.entry(owner.track_id).and_modify(|previous| {
+                    previous.start = previous.start.min(range.start);
+                    previous.end = previous.end.max(range.end);
+                }).or_insert(range);
             }
         }
-        match dirty {
-            Some(range) => self.publish_blocks(range),
-            None => Ok(()),
+        for (track, range) in dirty {
+            self.publish_track_blocks(track, range)?;
         }
+        Ok(())
     }
 
     pub(crate) fn complete(
@@ -158,7 +165,8 @@ impl LiveMixer {
         ready.insert_audio(Arc::clone(&audio), &range)?;
         owner.ready = ready;
         owner.completed = None;
-        self.publish_blocks(range)?;
+        let track = owner.track_id;
+        self.publish_track_blocks(track, range)?;
         if let Some(owner) = self.owners.get_mut(&id) {
             owner.completed = Some(audio);
         }
@@ -182,8 +190,9 @@ impl LiveMixer {
         }
         owner.ready.insert_silence(before.clone());
         owner.ready.insert_silence(after.clone());
-        self.publish_blocks(before)?;
-        self.publish_blocks(after)
+        let track = owner.track_id;
+        self.publish_track_blocks(track, before)?;
+        self.publish_track_blocks(track, after)
     }
 
     pub(crate) fn needs(&self, id: OwnerId, seconds: f64) -> bool {
@@ -211,53 +220,6 @@ impl LiveMixer {
             .map(|frame| frame as f64 / f64::from(LIVE_SAMPLE_RATE))
     }
 
-    fn publish_blocks(&self, dirty: Range<usize>) -> Result<(), String> {
-        let Some(sources) = &self.sources else {
-            return Ok(());
-        };
-        if dirty.is_empty() {
-            return Ok(());
-        }
-        for (&track_id, source) in sources {
-            let end = dirty.end.min(source.total_frames());
-            for index in dirty.start / LIVE_BLOCK_FRAMES..end.div_ceil(LIVE_BLOCK_FRAMES) {
-                let start = index * LIVE_BLOCK_FRAMES;
-                let frames = source.block_frames(index).ok_or("Mix block is outside the project range")?;
-                let range = start..start + frames;
-                let relevant = self
-                    .owners
-                    .values()
-                    .filter(|owner| {
-                        owner.track_id == track_id
-                            && !intersection(&owner.coverage, &range).is_empty()
-                    })
-                    .collect::<Vec<_>>();
-                if relevant.iter().any(|owner| {
-                    owner
-                        .ready
-                        .first_missing(intersection(&owner.coverage, &range))
-                        .is_some()
-                }) {
-                    continue;
-                }
-                if relevant
-                    .iter()
-                    .all(|owner| !owner.ready.has_audio(range.clone()))
-                {
-                    source.silence(index).map_err(|error| error.to_string())?;
-                    continue;
-                }
-                let mut samples = vec![0.0; frames * LIVE_CHANNELS];
-                for owner in relevant {
-                    owner.ready.mix_into(&range, &mut samples);
-                }
-                source
-                    .publish(index, samples.into())
-                    .map_err(|error| error.to_string())?;
-            }
-        }
-        Ok(())
-    }
 }
 
 fn intersection(left: &Range<usize>, right: &Range<usize>) -> Range<usize> {

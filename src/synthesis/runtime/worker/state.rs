@@ -136,12 +136,6 @@ impl<'network, 'tree> WorkState<'network, 'tree> {
     }
 }
 
-pub(super) fn equivalent_owners(plan: &RenderPlan, owner: OwnerId) -> Vec<OwnerId> {
-    let Some(source) = plan.requests.get(&owner) else {
-        return Vec::new();
-    };
-    plan.requests
-        .iter()
-        .filter_map(|(&id, request)| (*request.input == *source.input).then_some(id))
-        .collect()
+pub(super) fn equivalent_owners(cache: &RenderCache, owner: OwnerId) -> Vec<OwnerId> {
+    cache.equivalent_owners(owner).to_vec()
 }
