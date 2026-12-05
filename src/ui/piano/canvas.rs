@@ -227,6 +227,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         &app.view.piano,
         app.editor.transport.position,
     );
+    // Paint the keyboard divider after scrollbar backdrops, just as in arrangement.
+    ui.painter()
+        .vline(canvas.left(), all.y_range(), Stroke::new(1.0, EDGE()));
 }
 fn interaction(
     app: &mut App,

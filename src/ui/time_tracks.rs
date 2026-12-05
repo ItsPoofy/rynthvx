@@ -10,12 +10,11 @@ pub const ROW_HEIGHT: f32 = 28.0;
 
 pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     for row_index in 0..2 {
-        let row = Rect::from_min_size(
+        let row_band = Rect::from_min_size(
             rect.min + vec2(0.0, row_index as f32 * ROW_HEIGHT),
             vec2(rect.width(), ROW_HEIGHT),
-        )
-        .intersect(rect)
-        .intersect(ui.clip_rect());
+        );
+        let row = row_band.intersect(rect).intersect(ui.clip_rect());
         if !row.is_positive() {
             continue;
         }
@@ -44,7 +43,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 );
                 if let Some(hit) = marker(
                     &painter,
-                    pos2(x + 5.0, rect.top() + ROW_HEIGHT / 2.0),
+                    pos2(x, row_band.center().y),
                     &format!("{}/{}", meter.numerator, meter.denominator),
                     true,
                     hover,
@@ -57,7 +56,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 let x = x_at(rect, &app.view.arrangement, beats(tempo.position));
                 if let Some(hit) = marker(
                     &painter,
-                    pos2(x + 5.0, rect.top() + ROW_HEIGHT * 1.5),
+                    pos2(x, row_band.center().y),
                     &format!("{:.2}", tempo.bpm),
                     false,
                     hover,
@@ -108,6 +107,15 @@ const GHOST_FILL: Color32 = Color32::from_rgba_premultiplied(33, 33, 34, 127);
 const BADGE_HOVER_FILL: Color32 = Color32::from_rgba_premultiplied(54, 54, 55, 205);
 const GHOST_STROKE: Color32 = Color32::from_rgba_premultiplied(51, 51, 51, 51);
 
+fn badge_rect(anchor: Pos2, text_width: f32) -> Rect {
+    let size = vec2(text_width + 10.0, 20.0);
+    Rect::from_center_size(pos2(anchor.x + size.x / 2.0, anchor.y), size)
+}
+
+fn badge_bounds(body: Rect, flag: bool) -> Rect {
+    Rect::from_min_max(body.min, body.max + vec2(if flag { 7.0 } else { 0.0 }, 0.0))
+}
+
 fn paint_badge(painter: &Painter, rect: Rect, flag: bool, fill: Color32, stroke: Stroke) {
     if flag {
         painter.add(Shape::convex_polygon(
@@ -147,15 +155,16 @@ fn ghost(app: &App, painter: &Painter, rect: Rect, row_index: usize, pointer: Po
     );
     let text_color = TEXT().gamma_multiply(0.85);
     let galley = painter.layout_no_wrap(text, FontId::proportional(12.0), text_color);
-    let body = Rect::from_min_size(pos2(x, center - 9.0), vec2(galley.size().x + 9.0, 19.0));
+    let body = badge_rect(pos2(x, center), galley.size().x);
     paint_badge(painter, body, flag, GHOST_FILL, Stroke::new(1.0, GHOST_STROKE));
-    painter.galley(pos2(x + 5.0, center - galley.size().y / 2.0), galley, text_color);
+    let text_origin = badge_bounds(body, flag).center() - galley.mesh_bounds.center().to_vec2();
+    painter.galley(text_origin, galley, text_color);
 }
 
 fn marker(painter: &Painter, pos: Pos2, text: &str, flag: bool, hover: Option<Pos2>) -> Option<Rect> {
     let text = painter.layout_no_wrap(text.into(), FontId::proportional(12.0), TEXT());
-    let rect = Rect::from_min_size(pos - vec2(5.0, 9.0), vec2(text.size().x + 9.0, 19.0));
-    let bounds = Rect::from_min_max(rect.min, rect.max + vec2(if flag { 7.0 } else { 0.0 }, 0.0));
+    let rect = badge_rect(pos, text.size().x);
+    let bounds = badge_bounds(rect, flag);
     let hit = bounds.intersect(painter.clip_rect());
     if !hit.is_positive() {
         return None;
@@ -168,7 +177,8 @@ fn marker(painter: &Painter, pos: Pos2, text: &str, flag: bool, hover: Option<Po
         Stroke::NONE
     };
     paint_badge(painter, rect, flag, fill, stroke);
-    painter.galley(pos2(pos.x, pos.y - text.size().y / 2.0), text, TEXT());
+    let text_origin = bounds.center() - text.mesh_bounds.center().to_vec2();
+    painter.galley(text_origin, text, TEXT());
     Some(hit)
 }
 

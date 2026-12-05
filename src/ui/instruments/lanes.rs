@@ -49,14 +49,15 @@ pub fn tabs(app:&mut App,ui:&mut Ui) {
             if response.clicked(){choice=Some(if active {None}else{Some(kind)});}
             if closed{close=Some(kind);}
         }
-        if app.view.instrument_lanes.open.len()<Kind::ALL.len() {ui.menu_button("+",|ui| {
+        let add = crate::ui::lane_tabs::add_button(ui, app.view.instrument_lanes.open.len() < Kind::ALL.len());
+        Popup::menu(&add).show(|ui| {
             for kind in Kind::ALL {
                 if !app.view.instrument_lanes.open.contains(&kind) && ui.button(kind.label()).clicked() {
                     app.view.instrument_lanes.open.push(kind);
                     choice=Some(Some(kind));ui.close();
                 }
             }
-        });}
+        });
     }));
     if let Some(kind)=close {
         app.view.instrument_lanes.open.retain(|k|*k!=kind);

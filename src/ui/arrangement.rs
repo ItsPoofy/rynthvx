@@ -179,8 +179,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     if app.show_time_tracks {
         let time_rect = Rect::from_min_size(body.min, vec2(body.width(), time_height)).intersect(body);
         for (index, text) in [crate::i18n::t("Signature"), crate::i18n::t("Tempo")].into_iter().enumerate() {
-            let y = header.bottom() + index as f32 * 28.0;
-            let row_band = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), 28.0));
+            let y = header.bottom() + index as f32 * super::time_tracks::ROW_HEIGHT;
+            let row_band = Rect::from_min_size(
+                pos2(rect.left(), y),
+                vec2(rect.width(), super::time_tracks::ROW_HEIGHT),
+            );
             // Layer-aware, so a popup over the row (e.g. a dropdown option) does not highlight it.
             let row_hovered = ui.rect_contains_pointer(row_band)
                 && !app.view_pan.is_active()
@@ -191,13 +194,13 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 PANEL()
             };
             ui.painter().rect_filled(
-                Rect::from_min_size(pos2(rect.left(), y), vec2(gutter, 28.0)),
+                Rect::from_min_size(pos2(rect.left(), y), vec2(gutter, row_band.height())),
                 0,
                 fill,
             );
             label(
                 ui,
-                pos2(rect.left() + 14.0, y + 14.0),
+                pos2(rect.left() + 14.0, row_band.center().y),
                 text,
                 if row_hovered { TEXT() } else { MUTED() },
             );
@@ -220,10 +223,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         divider(ui.painter(), rect.x_range(), header.bottom() + row as f32 * super::time_tracks::ROW_HEIGHT);
     }
     let viewport_hovered = ui.rect_contains_pointer(rect);
-    let scrollbar_area = Rect::from_min_max(
-        pos2(ruler.left() + 1.0, body.top()),
-        rect.max - Vec2::splat(1.0),
-    );
+    let scrollbar_area = body;
     let scrollbar_corner = scrollbar_area.max - Vec2::splat(12.0);
     super::scrollbars::horizontal(
         ui,

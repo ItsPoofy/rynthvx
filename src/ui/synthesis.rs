@@ -1,5 +1,6 @@
 use crate::app::App;
 use eframe::egui::*;
+mod errors;
 
 pub fn status(app: &App) -> &'static str {
     if let Some(failure) = app.synthesis.failure_status() {
@@ -29,6 +30,14 @@ pub fn status(app: &App) -> &'static str {
 }
 
 pub fn render_status(app: &mut App, ui: &mut Ui) {
+    ui.scope(|ui| {
+        ui.style_mut().interaction.selectable_labels = true;
+        errors::copy_button(app, ui);
+        render_status_contents(app, ui);
+    });
+}
+
+fn render_status_contents(app: &mut App, ui: &mut Ui) {
     if app.editor.current_track().is_instrument() {
         ui.label(RichText::new(crate::i18n::t("Voice Synthesis")).strong());
         ui.separator();

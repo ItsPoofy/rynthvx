@@ -61,6 +61,13 @@ fn request(app: &mut App, ctx: &Context, request: Request) {
 }
 
 pub(crate) fn clipboard_events(app: &mut App, ctx: &Context) -> bool {
+    // Label selections do not focus a TextEdit. Leave their clipboard event
+    // for egui's selection plugin instead of copying/cutting editor notes.
+    if ctx.plugin::<eframe::egui::text_selection::LabelSelectionState>().lock().has_selection()
+        && ctx.input(|input| input.events.iter().any(|event| matches!(event, Event::Copy | Event::Cut)))
+    {
+        return true;
+    }
     if super::paste_options::show(app, ctx) {
         return true;
     }
