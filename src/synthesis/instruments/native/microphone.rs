@@ -30,7 +30,7 @@ struct PreparedFilters {
     fft: usize,
     mic_count: usize,
     num_parts: usize,
-    /// Layout: `((m * num_parts + p) * 4 + c) * fft`
+    /// Layout: `((m * 4 + c) * num_parts + p) * fft`
     filters: Vec<Vec<Complex<f64>>>,
     forward: Arc<dyn Fft<f64>>,
     inverse: Arc<dyn Fft<f64>>,
@@ -142,7 +142,8 @@ impl Microphones {
         }
         let archive = Archive::open(&canonical, accept_any_v4_signature)?;
         let response = room_response::prepare(&archive, selected, room, pack)?;
-        let prepared = Arc::new(PreparedFilters::from_response(response));
+        let pool = crate::synthesis::inference::compute_pool()?;
+        let prepared = Arc::new(pool.install(|| PreparedFilters::from_response(response)));
         if let Ok(mut guard) = cache.lock() {
             if guard.len() >= 32 {
                 guard.clear();
@@ -212,20 +213,23 @@ impl Microphones {
             return Ok(());
         }
         self.fdl_head = (self.fdl_head + num_parts - 1) % num_parts;
+        let pool = crate::synthesis::inference::compute_pool()?;
         if consume > 0 {
             let input = &self.input;
             let forward = &self.prepared.forward;
-            let spectra: Vec<Vec<Complex<f64>>> = (0..4)
-                .into_par_iter()
-                .map(|c| {
-                    let mut source = vec![Complex::new(0., 0.); fft];
-                    for j in 0..consume {
-                        source[j].re = input[j * 4 + c] as f64;
-                    }
-                    forward.process(&mut source);
-                    source
-                })
-                .collect();
+            let spectra: Vec<Vec<Complex<f64>>> = pool.install(|| {
+                (0..4)
+                    .into_par_iter()
+                    .map(|c| {
+                        let mut source = vec![Complex::new(0., 0.); fft];
+                        for j in 0..consume {
+                            source[j].re = input[j * 4 + c] as f64;
+                        }
+                        forward.process(&mut source);
+                        source
+                    })
+                    .collect()
+            });
             for (c, spec) in spectra.into_iter().enumerate() {
                 self.fdl[self.fdl_head * 4 + c] = spec;
             }
@@ -240,43 +244,45 @@ impl Microphones {
         let fdl = &self.fdl;
         let fdl_head = self.fdl_head;
         let scale = 1.0 / fft as f64;
-        let stems = self
-            .tails
-            .par_iter_mut()
-            .enumerate()
-            .map(|(m, tail)| {
-                if cancel.load(Ordering::Relaxed) {
-                    return Err(String::from("Instrument render cancelled"));
-                }
-                let mut spectrum = vec![Complex::new(0., 0.); fft];
-                for p in 0..num_parts {
-                    let slot = (fdl_head + p) % num_parts;
-                    for c in 0..4 {
-                        let src = &fdl[slot * 4 + c];
-                        if src.is_empty() {
-                            continue;
-                        }
-                        let filter = &filters[((m * 4 + c) * num_parts) + p];
-                        for ((dst, &x), &h) in spectrum.iter_mut().zip(src).zip(filter) {
-                            *dst += x * h;
+        let stems = pool.install(|| {
+            self.tails
+                .par_iter_mut()
+                .enumerate()
+                .map(|(m, tail)| {
+                    if cancel.load(Ordering::Relaxed) {
+                        return Err(String::from("Instrument render cancelled"));
+                    }
+                    let mut spectrum = vec![Complex::new(0., 0.); fft];
+                    for p in 0..num_parts {
+                        let slot = (fdl_head + p) % num_parts;
+                        for c in 0..4 {
+                            let src = &fdl[slot * 4 + c];
+                            if src.is_empty() {
+                                continue;
+                            }
+                            let filter = &filters[((m * 4 + c) * num_parts) + p];
+                            for ((dst, &x), &h) in spectrum.iter_mut().zip(src).zip(filter) {
+                                *dst += x * h;
+                            }
                         }
                     }
-                }
-                inverse.process(&mut spectrum);
-                let mut mono = Vec::with_capacity(emit_count);
-                for i in 0..emit_count {
-                    let sample = (spectrum[i].re * scale + if i < part { tail[i] } else { 0.0 }) as f32;
-                    if !sample.is_finite() {
-                        return Err("Nonfinite instrument PCM".into());
+                    inverse.process(&mut spectrum);
+                    let mut mono = Vec::with_capacity(emit_count);
+                    for i in 0..emit_count {
+                        let sample =
+                            (spectrum[i].re * scale + if i < part { tail[i] } else { 0.0 }) as f32;
+                        if !sample.is_finite() {
+                            return Err("Nonfinite instrument PCM".into());
+                        }
+                        mono.push(sample);
                     }
-                    mono.push(sample);
-                }
-                for (t, &s) in tail.iter_mut().zip(&spectrum[part..fft]) {
-                    *t = s.re * scale;
-                }
-                Ok(mono)
-            })
-            .collect::<Result<Vec<_>>>()?;
+                    for (t, &s) in tail.iter_mut().zip(&spectrum[part..fft]) {
+                        *t = s.re * scale;
+                    }
+                    Ok(mono)
+                })
+                .collect::<Result<Vec<_>>>()
+        })?;
         emit(self.emitted, stems)?;
         self.emitted += emit_count;
         Ok(())
@@ -301,9 +307,7 @@ mod tests {
             .collect::<Vec<_>>();
         let total_frames = 420usize;
         let input: Vec<[f32; 4]> = (0..total_frames)
-            .map(|t| {
-                std::array::from_fn(|c| (((t * 13 + c * 7) % 19) as f32 - 9.0) * 0.05)
-            })
+            .map(|t| std::array::from_fn(|c| (((t * 13 + c * 7) % 19) as f32 - 9.0) * 0.05))
             .collect();
         let part_size = 64usize;
         let prepared = Arc::new(PreparedFilters::from_response_with_part(
@@ -325,9 +329,12 @@ mod tests {
         };
         let split1 = 37;
         let split2 = 211;
-        proc.feed_mixed(&input[..split1], false, &cancel, &mut emit).unwrap();
-        proc.feed_mixed(&input[split1..split2], false, &cancel, &mut emit).unwrap();
-        proc.feed_mixed(&input[split2..], true, &cancel, &mut emit).unwrap();
+        proc.feed_mixed(&input[..split1], false, &cancel, &mut emit)
+            .unwrap();
+        proc.feed_mixed(&input[split1..split2], false, &cancel, &mut emit)
+            .unwrap();
+        proc.feed_mixed(&input[split2..], true, &cancel, &mut emit)
+            .unwrap();
         assert_eq!(out[0].len(), total_frames + width - 1);
         for m in 0..2 {
             for t in 0..out[m].len() {

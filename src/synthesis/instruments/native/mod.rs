@@ -14,6 +14,7 @@ mod wave_stream;
 mod stream;
 mod wave_replacement;
 mod ensemble;
+mod compute;
 mod conditional;
 mod activation;
 mod linear;

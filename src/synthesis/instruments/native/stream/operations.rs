@@ -22,7 +22,7 @@ impl Graph {
         if self.plan[port].constant {
             self.constants[port].as_ref().and_then(Tensor::imag_slice)
         } else {
-            self.buffers[port].read_imag_slice(frames).map(Cow::Borrowed)
+            self.buffers[port].read_imag_slice(frames)
         }
     }
 
@@ -41,7 +41,7 @@ impl Graph {
         }
         let width = shape.get(2..).map_or(1, |s| s.iter().product());
         let slice = self.buffers[port].read_slice(frames.clone())?;
-        Ok((Cow::Borrowed(slice), [1, frames.len(), width]))
+        Ok((slice, [1, frames.len(), width]))
     }
 
     fn read_tensor_or_const(&self, port: usize, frames: Range<usize>) -> Result<Tensor> {
@@ -55,6 +55,8 @@ impl Graph {
     }
 
     pub(super) fn compute(&mut self, index: usize, range: Range<usize>) -> Result<Tensor> {
+        let width = self.shapes[index].get(2..).map_or(1, |shape| shape.iter().product::<usize>());
+        let planned_elements = self.plan[index].capacity_frames.max(2).next_power_of_two().saturating_mul(width);
         let opcode = self.nodes[index].opcode;
         let module_idx = self.plan[index].module;
         if (0x804..=0x806).contains(&opcode) {
@@ -66,6 +68,8 @@ impl Graph {
             let arg1 = self.plan[index].inputs.get(1).copied();
             let total = self.shapes[index][1];
             let quantum = self.plan[index].quantum;
+            let output_elements = range.len() * self.shapes[index].get(2..).map_or(1, |shape| shape.iter().product::<usize>());
+            let output = self.pool.take(output_elements.max(planned_elements));
             let state = self.conditional[index].get_or_insert_with(Default::default);
             let plan = &self.plan;
             let constants = &self.constants;
@@ -86,7 +90,7 @@ impl Graph {
                 } else {
                     let slice = buffers[port].read_slice(frames)?;
                     dst.clear();
-                    dst.extend_from_slice(slice);
+                    dst.extend_from_slice(&slice);
                 }
                 Ok(())
             };
@@ -95,6 +99,7 @@ impl Graph {
                 range.clone(),
                 total,
                 quantum,
+                output,
                 &mut self.pool,
                 &self.cancel,
                 &mut input_fn,
@@ -145,7 +150,7 @@ impl Graph {
             let source_frames = self.shapes[port][1];
             let channels = self.shapes[port].get(2).copied().unwrap_or(1);
             let out_elems = range.len() * channels;
-            let mut real = self.pool.take(out_elems);
+            let mut real = self.pool.take(out_elems.max(planned_elements));
             real.resize(out_elems, 0.);
             let im = self.read_imag_slice_or_const(port, frames.clone());
             let (re, _) = self.read_slice_or_const(port, frames)?;
@@ -229,7 +234,7 @@ impl Graph {
                     values.len() == expected_len
                 };
                 if src {
-                    let mut out = self.pool.take(expected_len);
+                    let mut out = self.pool.take(expected_len.max(planned_elements));
                     out.resize(expected_len, 0.);
                     let frames = if self.plan[port].constant {
                         0..1
@@ -271,7 +276,7 @@ impl Graph {
                         .map(|(&n, &s)| ((n as isize - 1) * s).max(0))
                         .sum::<isize>();
                     if lo >= 0 && hi < src_elems as isize {
-                        let mut out = self.pool.take(out_len);
+                        let mut out = self.pool.take(out_len.max(planned_elements));
                         let frames = if self.plan[port].constant { 0..1 } else { range.clone() };
                         let (src, _) = self.read_slice_or_const(port, frames)?;
                         if out_shape.len() == 3 && node.strides[1] >= 0 && node.strides[2] == 1 {
@@ -307,10 +312,10 @@ impl Graph {
                 let mut out_shape = self.shapes[index].clone();
                 out_shape[1] = range.len();
                 let out_len: usize = out_shape.iter().product();
-                let mut out = self.pool.take(out_len);
+                let mut out = self.pool.take(out_len.max(planned_elements));
                 out.resize(out_len, 0.);
                 let mut out_im = if complex {
-                    let mut v = self.pool.take(out_len);
+                    let mut v = self.pool.take(out_len.max(planned_elements));
                     v.resize(out_len, 0.);
                     Some(v)
                 } else {
@@ -374,7 +379,7 @@ impl Graph {
                 let rows = range.len();
                 let width = self.shapes[index][2];
                 let out_len = rows * width;
-                let mut out = self.pool.take(out_len);
+                let mut out = self.pool.take(out_len.max(planned_elements));
                 out.resize(out_len, 0.);
                 let mut parts: Vec<(&[f32], usize, bool)> = Vec::with_capacity(inputs.len());
                 for &p in inputs {
@@ -447,8 +452,8 @@ impl Graph {
                     return Err("Instrument recurrence initialization".into());
                 }
             }
-            let out_len = shape.iter().product();
-            let mut result = self.pool.take(out_len);
+            let out_len: usize = shape.iter().product();
+            let mut result = self.pool.take(out_len.max(planned_elements));
             result.resize(out_len, 0.);
             for channel in 0..channels {
                 for frame in 0..shape[1] {

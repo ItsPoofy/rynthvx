@@ -550,7 +550,13 @@ impl Instruments {
                         }
                         Ok(Update::Source(at,audio)) => {
                             if let Some(output)=self.outputs.get_mut(&reference)
-                                && let Err(error)=output.source.append(at,audio) {self.errors.insert(reference,error);self.jobs.remove(&reference);}
+                                && let Err(error)=output.source.append(at,audio) {
+                                    self.errors.insert(reference,error);
+                                    self.outputs.remove(&reference);
+                                    self.pending.remove(&reference);
+                                    self.jobs.remove(&reference);
+                                    self.sync_needed = true;
+                                }
                         }
                         Ok(Update::Yield(request)) => {self.requests.insert(reference,request);self.jobs.remove(&reference);}
                         Ok(Update::Complete { persist, snapshot }) => {
@@ -560,6 +566,7 @@ impl Instruments {
                             self.pending.remove(&reference);self.errors.remove(&reference);self.jobs.remove(&reference);
                         }
                         Err(e) => {
+                            self.sync_needed = true;
                             self.errors.insert(reference, e);
                             self.outputs.remove(&reference);
                             self.previous.remove(&reference);
@@ -679,7 +686,10 @@ impl Instruments {
         let (key, note_ids) = (request.key, request.note_ids.clone());
         let awaiting_prepare = request.previous.is_some();
         super::render_workers::spawn(move || {
-            let result=crate::synthesis::execution::scope_gru_weights(zero, || -> Result<Update,String> {
+            let result=crate::synthesis::execution::render_scope(
+                crate::synthesis::execution::Cancellation::from_flag(stop.clone()),
+                zero,
+                || -> Result<Update,String> {
                 if request.session.is_none()
                     && let Some(path) = request.cached.take()
                     && let Ok(hit) = super::render_cache::load(&path)
@@ -729,21 +739,18 @@ impl Instruments {
                         });
                     }
                 }
-                let compute_pool = crate::synthesis::inference::compute_pool()?;
                 if request.session.is_none() {
                     let waveform_file = request.waveform.as_ref().map_err(Clone::clone)?.as_ref();
                     let waveform_path = waveform_file.map(|source| source.path.as_path());
-                    let prepared_group = Arc::new(compute_pool.install(|| {
-                        backend::prepare_group(
-                            &settings,
-                            &request.entry,
-                            std::mem::take(&mut request.notes),
-                            request.ambient,
-                            request.players,
-                            stop.clone(),
-                            waveform_path,
-                        )
-                    })?);
+                    let prepared_group = Arc::new(backend::prepare_group(
+                        &settings,
+                        &request.entry,
+                        std::mem::take(&mut request.notes),
+                        request.ambient,
+                        request.players,
+                        stop.clone(),
+                        waveform_path,
+                    )?);
                     let frames = prepared_group.frames;
                     let players = prepared_group.players;
                     let controls = prepared_group.controls.clone();
@@ -1079,7 +1086,7 @@ impl Instruments {
                         (s.splice_in_frame, s.splice_out_frame)
                     });
                     let eval_begin_sample = session.splice.as_ref().map_or(0, |s| s.eval_begin_sample);
-                    let finished = compute_pool.install(|| session.stream.advance_with_pitch(
+                    let finished = session.stream.advance_with_pitch(
                         stop.clone(),
                         &mut |at, pcm: Vec<f32>| {
                             if let Some(splice) = &mut session.splice {
@@ -1114,7 +1121,7 @@ impl Instruments {
                             }
                             Ok(())
                         },
-                    ))?;
+                    )?;
                     if finished {
                         if let Some(mut splice) = session.splice.take() {
                             for (emit_at, out_pcm) in splice.finish_pending() {
@@ -1493,7 +1500,7 @@ impl Instruments {
         for track in &project.tracks {
             if track.instrument.is_none(){continue;}
             let Some(entry)=self.for_track(track).cloned() else {continue};
-            let references:Vec<_>=track.references().filter(|r|!r.mute && self.outputs.contains_key(&r.id)).map(|r|r.id).collect();
+            let references:Vec<_>=track.references().filter(|r|!r.mute && !self.errors.contains_key(&r.id) && self.outputs.contains_key(&r.id)).map(|r|r.id).collect();
             if references.is_empty(){continue;}
             let effects=match track.mixer.get("fxParams") {
                 Some(value)=>crate::synthesis::effects::Configuration::read(value),None=>Ok(Default::default()),

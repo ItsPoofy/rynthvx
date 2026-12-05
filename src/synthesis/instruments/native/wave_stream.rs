@@ -1,3 +1,6 @@
+#[path = "wave_stream/pitch.rs"]
+mod pitch;
+
 use super::{
     Result,
     archive::Archive,
@@ -12,17 +15,19 @@ use super::{
 use std::{
     collections::{HashMap, VecDeque},
     ops::Range,
-    sync::{Arc, atomic::AtomicBool},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
-/// Native stream constructor RVA 6f2d0 initializes the block request to 128 frames.
+/// Instrument X 1.1.0b1 constructor 91ae0 initializes the request to 128 frames.
 const BLOCK: usize = 128;
-const STAGE4_BLOCK: usize = 1024;
+/// Native pitch pass 73380 selects the 128-frame floor profile.
+const STAGE4_BLOCK: usize = 128;
 const HOP: usize = 240;
 /// Instrument X 91ae0.c:503 uses 32 frames (0x20, aligned down to 4) of warmup for Stage 5+6+Wave.
 const WAVE_WARMUP_FRAMES: usize = 32;
-/// Bidirectional Stage 4 pitch predictor context (half-window) so segment pitch converges to <0.001 Hz.
-const STAGE4_CONTEXT_FRAMES: usize = 512;
 /// Instrument X 91ae0.c:1485-1554 splits silent gaps >= 201 frames and pads active spans by +/-100 frames.
 const SILENCE_GAP_FRAMES: usize = 200;
 const ISLAND_PAD_FRAMES: usize = 100;
@@ -68,78 +73,10 @@ pub(crate) fn active_islands(
         .collect()
 }
 
-enum Stage4Source {
-    Stream(Box<Graph>),
-    Eager(Tensor),
-}
-
-struct PitchGenerator {
-    stage4: Stage4Source,
-    assembler: PitchAssembler,
-    s4_begin: usize,
-    s4_win_frames: usize,
-    s4_raw_frames: usize,
-    s4_lead: usize,
-    pitch: Vec<f32>,
-    conditioning_pitch: Vec<f32>,
-    phase_cursor: Option<PhaseCursor>,
-    phase_buf: Vec<f32>,
-}
-
-impl PitchGenerator {
-    fn set_cancel(&mut self, cancel: Arc<AtomicBool>) {
-        if let Stage4Source::Stream(graph) = &mut self.stage4 {
-            graph.set_cancel(cancel);
-        }
-    }
-
-    fn ensure_s5(&mut self, s5_local_end: usize, features: &PitchFeatures, tone: &[f32]) -> Result<()> {
-        let target = (self.s4_lead + s5_local_end + STAGE4_CONTEXT_FRAMES).min(self.s4_win_frames);
-        if self.pitch.len() >= target {
-            return Ok(());
-        }
-        let needed_raw = (target + 3).min(self.s4_raw_frames);
-        let have_raw = self.assembler.raw_len();
-        if have_raw < needed_raw {
-            match &mut self.stage4 {
-                Stage4Source::Stream(graph) => {
-                    let s4_begin = self.s4_begin;
-                    let mut input = |tag, r: Range<usize>| {
-                        features.read(tag, (s4_begin + r.start)..(s4_begin + r.end))
-                    };
-                    let raw = graph.read(210, have_raw..needed_raw, &mut input)?;
-                    self.assembler.push_raw(&raw);
-                    graph.release_consumed();
-                }
-                Stage4Source::Eager(tensor) => {
-                    let s = slice(tensor, have_raw..needed_raw)?;
-                    self.assembler.push_raw(&s);
-                }
-            }
-        }
-        let prev_len = self.pitch.len();
-        self.assembler.assemble_until(target, &mut self.pitch);
-        for idx in prev_len..self.pitch.len() {
-            let p = self.pitch[idx];
-            let shifted = if tone.is_empty() {
-                p
-            } else {
-                let g = self.s4_begin + idx;
-                p * tone[g.min(tone.len() - 1)]
-            };
-            self.conditioning_pitch.push(shifted);
-        }
-        if let Some(cursor) = &mut self.phase_cursor {
-            cursor.advance(&self.pitch[prev_len..], &mut self.phase_buf);
-        }
-        Ok(())
-    }
-}
-
 struct SegmentStream {
     seg: Range<usize>,
     s5_begin: usize,
-    pitch_gen: PitchGenerator,
+    pitch_gen: pitch::PitchStream,
     latent: Graph,
     physical: Graph,
     waveform: Graph,
@@ -155,8 +92,7 @@ impl SegmentStream {
     fn new(
         main: &Arc<Archive>,
         wave_archive: &Arc<Archive>,
-        notes: Vec<Note>,
-        pitch_features: &PitchFeatures,
+        pitch_gen: pitch::PitchStream,
         features: &super::score::latent::Features,
         total_frames: usize,
         seg: Range<usize>,
@@ -171,57 +107,10 @@ impl SegmentStream {
         };
         let s5_end = (seg.end + WAVE_WARMUP_FRAMES).min(total_frames);
         let s5_win_frames = s5_end - s5_begin;
-        let s4_begin = s5_begin.saturating_sub(STAGE4_CONTEXT_FRAMES) & !3;
-        let s4_end = (s5_end + STAGE4_CONTEXT_FRAMES).min(total_frames);
-        let s4_win_frames = s4_end - s4_begin;
-        let s4_raw_end = if s4_end == total_frames {
-            pitch_features.frames()
+        let vibrato = if explicit_phase {
+            Some(super::resonance::Resonance::read(main, ambient)?)
         } else {
-            (s4_end + 3).min(pitch_features.frames())
-        };
-        let s4_raw_frames = s4_raw_end - s4_begin;
-        let s4_lead = s5_begin - s4_begin;
-
-        let stage4_program = Program::new(main.clone(), id(PROGRAMS[4]), cancel.clone())?;
-        let stage4 = if !stage4_program.stream_profiles.is_empty() {
-            let shapes = pitch_features.shapes(s4_raw_frames);
-            Stage4Source::Stream(Box::new(Graph::new(
-                stage4_program,
-                &shapes,
-                &[210],
-                STAGE4_BLOCK,
-                cancel.clone(),
-            )?))
-        } else {
-            let mut p = stage4_program;
-            let global = s4_begin..s4_raw_end;
-            let pf = pitch_features.read(200, global.clone())?;
-            let ps = pitch_features.read(201, global)?;
-            let raw = p
-                .run(vec![(200, pf), (201, ps)], &[])?
-                .remove(&210)
-                .ok_or("Instrument output 210 absent")?;
-            Stage4Source::Eager(raw)
-        };
-        let (phase_cursor, vibrato) = if explicit_phase {
-            (
-                Some(PhaseCursor::new(ambient)),
-                Some(super::resonance::Resonance::read(main, ambient)?),
-            )
-        } else {
-            (None, None)
-        };
-        let pitch_gen = PitchGenerator {
-            stage4,
-            assembler: PitchAssembler::new(notes, total_frames, s4_begin),
-            s4_begin,
-            s4_win_frames,
-            s4_raw_frames,
-            s4_lead,
-            pitch: Vec::new(),
-            conditioning_pitch: Vec::new(),
-            phase_cursor,
-            phase_buf: Vec::new(),
+            None
         };
 
         let inputs = features.shapes(s5_win_frames);
@@ -230,6 +119,7 @@ impl SegmentStream {
             &inputs,
             &[420, 430],
             BLOCK,
+            false,
             cancel.clone(),
         )?;
         let width = latent.shape(420)?[2] + latent.shape(430)?[2] + 1;
@@ -239,13 +129,16 @@ impl SegmentStream {
             &inputs,
             &[520, 530, 540],
             BLOCK,
+            false,
             cancel.clone(),
         )?;
         let width = physical.shape(520)?[2]
             + physical.shape(530)?[2]
             + physical.shape(540)?[2]
             + 2
-            + vibrato.as_ref().map_or(0, |resonance| resonance.width() + 1);
+            + vibrato
+                .as_ref()
+                .map_or(0, |resonance| resonance.width() + 1);
         let inputs = HashMap::from([
             (900, vec![1, s5_win_frames, width]),
             (910, vec![1, s5_win_frames, 4]),
@@ -255,6 +148,7 @@ impl SegmentStream {
             &inputs,
             &[931, 941],
             BLOCK,
+            false,
             cancel,
         )?;
         let skip_samples = (seg.start - s5_begin) * HOP;
@@ -274,10 +168,8 @@ impl SegmentStream {
         })
     }
 
-    #[expect(clippy::too_many_arguments, reason = "Native synthesis contract keeps independent signal inputs, output buffers and cancellation explicit")]
     fn advance(
         &mut self,
-        pitch_features: &PitchFeatures,
         features: &super::score::latent::Features,
         seeds: &Tensor,
         tone: &[f32],
@@ -285,10 +177,10 @@ impl SegmentStream {
         cancel: Arc<AtomicBool>,
         emit: &mut impl FnMut(Vec<f32>) -> Result<()>,
     ) -> Result<bool> {
-        self.pitch_gen.set_cancel(cancel.clone());
         self.latent.set_cancel(cancel.clone());
         self.physical.set_cancel(cancel.clone());
-        self.waveform.set_cancel(cancel);
+        self.waveform.set_cancel(cancel.clone());
+        self.pitch_gen.set_cancel(cancel.clone());
         let total = self.waveform.shape(931)?[1];
         if self.waveform.shape(941)? != self.waveform.shape(931)? {
             return Err("Instrument source clocks disagree".into());
@@ -319,7 +211,7 @@ impl SegmentStream {
                     }
                     let mut lat_input = |tag, lat_range: Range<usize>| {
                         if tag == 400 {
-                            pitch_gen.ensure_s5(lat_range.end, pitch_features, tone)?;
+                            pitch_gen.ensure_s5(lat_range.end, tone, &cancel)?;
                             let s4_a = pitch_gen.s4_lead + lat_range.start;
                             let s4_b = pitch_gen.s4_lead + lat_range.end;
                             features.read(
@@ -337,7 +229,7 @@ impl SegmentStream {
                     };
                     let excitation = latent.read(420, phys_range.clone(), &mut lat_input)?;
                     let conditioning = latent.read(430, phys_range.clone(), &mut lat_input)?;
-                    pitch_gen.ensure_s5(phys_range.end, pitch_features, tone)?;
+                    pitch_gen.ensure_s5(phys_range.end, tone, &cancel)?;
                     let s4_a = pitch_gen.s4_lead + phys_range.start;
                     let s4_b = pitch_gen.s4_lead + phys_range.end;
                     let cond_pitch = Tensor::new(
@@ -351,7 +243,7 @@ impl SegmentStream {
                 let dynamics = physical.read(530, range.clone(), &mut phys_input)?;
                 (excitation, timbre, dynamics)
             };
-            pitch_gen.ensure_s5(range.end, pitch_features, tone)?;
+            pitch_gen.ensure_s5(range.end, tone, &cancel)?;
             let s4_a = pitch_gen.s4_lead + range.start;
             let s4_b = pitch_gen.s4_lead + range.end;
             let clock = Tensor::new(
@@ -404,10 +296,6 @@ impl SegmentStream {
         self.waveform.release_consumed();
         self.physical.release_consumed();
         self.latent.release_consumed();
-        if end == target_total {
-            self.pitch_gen
-                .ensure_s5(self.seg.end - self.s5_begin, pitch_features, tone)?;
-        }
         let target_offset = self.seg.start - self.pitch_gen.s4_begin;
         let target_len = self.seg.end - self.seg.start;
         let avail = self
@@ -429,11 +317,11 @@ impl SegmentStream {
 pub struct WaveStream {
     main: Arc<Archive>,
     wave_archive: Arc<Archive>,
+    features: super::score::latent::Features,
     notes: Vec<Note>,
     pitch_features: PitchFeatures,
-    features: super::score::latent::Features,
-    seeds: Tensor,
     tone: Vec<f32>,
+    seeds: Tensor,
     total_frames: usize,
     eval_window: Range<usize>,
     ambient: u32,
@@ -460,19 +348,23 @@ impl WaveStream {
         total_frames: usize,
         eval_window: Range<usize>,
         ambient: u32,
-        _cancel: Arc<AtomicBool>,
+        cancel: Arc<AtomicBool>,
     ) -> Result<Self> {
         let explicit_phase = super::protocol::Protocol::waveform(&wave_archive)?.explicit_vibrato();
-        let islands = VecDeque::from(active_islands(&notes, eval_window.clone(), total_frames));
+        let ranges = active_islands(&notes, eval_window.clone(), total_frames);
+        if cancel.load(Ordering::Acquire) {
+            return Err("Instrument synthesis cancelled".into());
+        }
+        let islands = ranges.into();
         let total_window_samples = eval_window.len() * HOP;
         Ok(Self {
             main,
             wave_archive,
+            features,
             notes,
             pitch_features,
-            features,
-            seeds,
             tone,
+            seeds,
             total_frames,
             eval_window,
             ambient,
@@ -505,6 +397,9 @@ impl WaveStream {
         cancel: Arc<AtomicBool>,
         emit: &mut impl FnMut(usize, Vec<f32>) -> Result<()>,
     ) -> Result<bool> {
+        if cancel.load(Ordering::Acquire) {
+            return Err("Instrument synthesis cancelled".into());
+        }
         if self.cursor_sample >= self.total_window_samples {
             return Ok(true);
         }
@@ -513,7 +408,6 @@ impl WaveStream {
                 let cursor_at = self.cursor_sample;
                 let mut produced = 0usize;
                 let seg_done = seg.advance(
-                    &self.pitch_features,
                     &self.features,
                     &self.seeds,
                     &self.tone,
@@ -561,11 +455,20 @@ impl WaveStream {
             }
 
             if let Some(island) = self.islands.pop_front() {
+                let pitch = pitch::PitchStream::new(
+                    &self.main,
+                    &self.notes,
+                    &self.pitch_features,
+                    self.total_frames,
+                    island.clone(),
+                    self.ambient,
+                    self.explicit_phase,
+                    cancel.clone(),
+                )?;
                 self.active = Some(SegmentStream::new(
                     &self.main,
                     &self.wave_archive,
-                    self.notes.clone(),
-                    &self.pitch_features,
+                    pitch,
                     &self.features,
                     self.total_frames,
                     island,
@@ -618,9 +521,9 @@ mod tests {
     #[test]
     fn active_islands_splits_long_silence_gaps_and_pads_islands() {
         let notes = vec![
-            note_at(200, 100),  // 200..300
-            note_at(500, 100),  // gap = 200 <= 200 -> merges! 200..600 -> pad 100..700
-            note_at(901, 100),  // gap = 301 >= 201 -> splits! 901..1001 -> pad 801..1101
+            note_at(200, 100), // 200..300
+            note_at(500, 100), // gap = 200 <= 200 -> merges! 200..600 -> pad 100..700
+            note_at(901, 100), // gap = 301 >= 201 -> splits! 901..1001 -> pad 801..1101
         ];
         let islands = active_islands(&notes, 0..1200, 1200);
         assert_eq!(islands, vec![100..700, 801..1101]);

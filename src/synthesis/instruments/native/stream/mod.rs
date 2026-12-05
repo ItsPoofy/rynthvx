@@ -27,6 +27,7 @@ struct NodePlan {
     consumers: Vec<(usize, Option<usize>)>,
     constant: bool,
     quantum: usize,
+    capacity_frames: usize,
     reach: (usize, usize),
 }
 
@@ -43,7 +44,7 @@ pub(super) struct Graph {
     harmonics: Vec<Option<harmonics::Harmonics>>,
     conditional: Vec<Option<conditional::stream::State>>,
     outputs: HashMap<u32, usize>,
-    external_keep: Vec<(usize, usize)>,
+    output_consumed: Vec<(usize, usize)>,
     output_floor: Vec<usize>,
     work_stack: Vec<(usize, Range<usize>)>,
     pool: Pool,
@@ -56,6 +57,7 @@ impl Graph {
         inputs: &HashMap<u32, Vec<usize>>,
         tags: &[u32],
         block_frames: usize,
+        prefer_floor: bool,
         cancel: Arc<AtomicBool>,
     ) -> Result<Self> {
         let nodes = program.nodes.clone();
@@ -82,7 +84,8 @@ impl Graph {
                 pending.push(port);
             }
         }
-        let profile = stream_profiles::select(&program.stream_profiles, block_frames, true)
+        // Native 94f10 uses ceiling selection; pitch pass 73380 uses floor.
+        let profile = stream_profiles::select(&program.stream_profiles, block_frames, prefer_floor)
             .ok_or("Instrument streaming profiles absent")?;
         let stream_metadata = profile.nodes.clone();
         let mut shapes = vec![Vec::new(); count];
@@ -94,6 +97,7 @@ impl Graph {
                 consumers: Vec::new(),
                 constant: false,
                 quantum: 1,
+                capacity_frames: 0,
                 reach: (0, 0),
             })
             .collect();
@@ -105,6 +109,7 @@ impl Graph {
             let metadata = stream_metadata[index];
             plan[index].constant = metadata[0] == 0;
             plan[index].quantum = (metadata[0] as usize).max(1);
+            plan[index].capacity_frames = metadata[3] as usize;
             let module = ports(node).find(|p| nodes[*p].kind == 2);
             plan[index].module = module;
             shapes[index] = if let Some(shape) = inputs.get(&node.tag) {
@@ -169,7 +174,7 @@ impl Graph {
             outputs.insert(tag, aliased);
             output_floor[aliased] = 0;
         }
-        let buffers = (0..count).map(|_| Buffer::default()).collect();
+        let buffers = stream_metadata.iter().map(|metadata| Buffer::with_profile(metadata[3] as usize)).collect();
         Ok(Self {
             program,
             nodes,
@@ -183,7 +188,7 @@ impl Graph {
             harmonics: (0..count).map(|_| None).collect(),
             conditional: (0..count).map(|_| None).collect(),
             outputs,
-            external_keep: Vec::with_capacity(tags.len()),
+            output_consumed: Vec::with_capacity(tags.len()),
             output_floor,
             work_stack: Vec::with_capacity(64),
             pool: Pool::default(),
@@ -208,10 +213,10 @@ impl Graph {
             .outputs
             .get(&tag)
             .ok_or("Instrument stream output absent")?;
-        if let Some((_, first)) = self.external_keep.iter_mut().find(|(i, _)| *i == index) {
-            *first = (*first).min(range.start);
+        if let Some((_, through)) = self.output_consumed.iter_mut().find(|(i, _)| *i == index) {
+            *through = (*through).max(range.end);
         } else {
-            self.external_keep.push((index, range.start));
+            self.output_consumed.push((index, range.end));
         }
         self.ensure(index, range.clone(), input)?;
         if self.plan[index].constant {
@@ -342,7 +347,7 @@ impl Graph {
             if self.nodes[cur].dtype != 242 && !value.finite() {
                 return Err(format!("Nonfinite instrument stream node {cur}"));
             }
-            self.buffers[cur].append_pooled(value, &mut self.pool);
+            self.buffers[cur].append_pooled(value, &mut self.pool)?;
             for i in 0..self.plan[cur].inputs.len() {
                 let parent = self.plan[cur].inputs[i];
                 self.release_node(parent);
@@ -403,17 +408,20 @@ impl Graph {
         )))
     }
 
+    /// Reads return owned tensors, so completed output intervals do not pin the
+    /// previous packet in every graph's ring. Internal consumers retain their
+    /// own history through release_node's dependency bounds.
     pub fn release_consumed(&mut self) {
-        for i in 0..self.external_keep.len() {
-            let (index, first) = self.external_keep[i];
-            self.output_floor[index] = first;
+        for i in 0..self.output_consumed.len() {
+            let (index, through) = self.output_consumed[i];
+            self.output_floor[index] = through;
         }
         for index in 0..self.buffers.len() {
             if self.reachable[index] && self.plan[index].alias == index {
                 self.release_node(index);
             }
         }
-        self.external_keep.clear();
+        self.output_consumed.clear();
     }
 
     fn release_node(&mut self, index: usize) {

@@ -64,6 +64,7 @@ impl Conditional {
         range: Range<usize>,
         total: usize,
         quantum: usize,
+        mut output: Vec<f32>,
         pool: &mut Pool,
         cancel: &AtomicBool,
         input: &mut InputCallback<'_>,
@@ -78,12 +79,12 @@ impl Conditional {
                 .collect();
         }
         let rows = range.len();
-        let mut output = if let Some(p) = &self.direct {
+        if let Some(p) = &self.direct {
             input(1, range.clone(), &mut state.scratch.condition)?;
-            p.run(&state.scratch.condition, rows)
+            p.run_into(&state.scratch.condition, rows, &mut output);
         } else {
-            vec![0.; rows * self.h]
-        };
+            output.resize(rows * self.h, 0.0);
+        }
         let step = 4096.min(rows).max(1);
         let mut pos = range.start;
         while pos < range.end {
@@ -104,7 +105,7 @@ impl Conditional {
             for layer in &mut state.layers {
                 accumulate(
                     &mut output[out_off..out_end],
-                    layer.skip.read_slice(sub_range.clone())?,
+                    &layer.skip.read_slice(sub_range.clone())?,
                 );
                 layer.skip.discard_before_pooled(sub_range.end, pool);
             }
@@ -172,7 +173,7 @@ impl Conditional {
         let unnormalized_off = (start - source_range.start) * layer.input;
         let unnormalized_end = (end - source_range.start) * layer.input;
         let source_slice = if index == 0 {
-            state.source.as_slice()
+            std::borrow::Cow::Borrowed(state.source.as_slice())
         } else {
             state.layers[index - 1]
                 .residual
@@ -181,13 +182,13 @@ impl Conditional {
         let unnormalized = &source_slice[unnormalized_off..unnormalized_end];
         let convolved_input = if let Some(weights) = &layer.norm {
             state.scratch.normalized.resize(source_slice.len(), 0.);
-            state.scratch.normalized.copy_from_slice(source_slice);
+            state.scratch.normalized.copy_from_slice(&source_slice);
             rows_mut(&mut state.scratch.normalized, layer.input, |_, row| {
                 super::normalization::normalize(row, weights, layer.epsilon);
             });
             state.scratch.normalized.as_slice()
         } else {
-            source_slice
+            source_slice.as_ref()
         };
         layer.convolution.run_into(
             convolved_input,
@@ -213,10 +214,10 @@ impl Conditional {
         state.scratch.condition = condition;
         state.layers[index]
             .skip
-            .append_slice_pooled(&state.scratch.skip, rows, self.h, pool);
+            .append_slice_pooled(&state.scratch.skip, rows, self.h, pool)?;
         state.layers[index]
             .residual
-            .append_slice_pooled(&state.scratch.residual, rows, self.o, pool);
+            .append_slice_pooled(&state.scratch.residual, rows, self.o, pool)?;
         Ok(())
     }
 }

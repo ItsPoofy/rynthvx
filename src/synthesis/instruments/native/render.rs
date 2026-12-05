@@ -140,7 +140,8 @@ pub(super) fn prepare_member_inputs(
     let pitch_basic = score::basic(&recs, width, &notes, &entry.articulations.pitch)?;
     let latent_basic = score::basic(&recs, width, &notes, &entry.articulations.latent)?;
     let cancel_pitch = cancel.clone();
-    let (pitch_res, latent_res) = rayon::join(
+    let (pitch_res, latent_res) = super::compute::join(
+        cancel.clone(),
         || cached_stage(main, 2, vec![(100, pitch_basic)], 110, cancel_pitch),
         || cached_stage(main, 3, vec![(300, latent_basic)], 310, cancel),
     );

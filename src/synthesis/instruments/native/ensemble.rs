@@ -102,8 +102,10 @@ pub(crate) fn prepare_inputs(
         Some(path) => super::open_waveform(path, settings.accept_any_v4_signature)?,
         None => main.clone(),
     };
-    let mut prepared = Vec::with_capacity(players);
-    for member in 0..players {
+    let indices: Vec<_> = (0..players).collect();
+    // 1.1.0b1 constructor 91ae0 dispatches member preparation through
+    // parallel range body 13a830, retaining one stream state per member.
+    let prepared = super::compute::map(&indices, cancel.clone(), |&member| {
         let mut input = notes.clone();
         if players > 1 {
             let offsets = pitch_offsets(&notes, member as u32)?;
@@ -120,7 +122,7 @@ pub(crate) fn prepare_inputs(
                 }
             }
         }
-        prepared.push(render::prepare_member_inputs(
+        render::prepare_member_inputs(
             settings,
             entry,
             input,
@@ -129,8 +131,8 @@ pub(crate) fn prepare_inputs(
             cancel.clone(),
             &main,
             auxiliary.as_ref(),
-        )?);
-    }
+        )
+    })?;
     Ok((main, wave_archive, prepared))
 }
 
@@ -143,9 +145,7 @@ pub(crate) fn start_window(
     cancel: Arc<AtomicBool>,
 ) -> Result<EnsembleStream> {
     let frames = prepared.first().map_or(0, |m| m.frames);
-    let players = prepared.len();
-    let mut members = Vec::with_capacity(players);
-    for member in prepared {
+    let members = super::compute::map(prepared, cancel.clone(), |member| {
         if member.frames != frames {
             return Err("Instrument member frame clocks disagree".into());
         }
@@ -157,12 +157,12 @@ pub(crate) fn start_window(
             main.clone(),
             wave_archive.clone(),
         )?;
-        members.push(Member {
+        Ok(Member {
             stream,
             pending: VecDeque::new(),
             complete: false,
-        });
-    }
+        })
+    })?;
     Ok(EnsembleStream {
         members,
         published: 0,
@@ -201,22 +201,30 @@ impl EnsembleStream {
         emit_pitch: &mut impl FnMut(usize, usize, &[f32]) -> Result<()>,
     ) -> Result<bool> {
         let count = self.members.len();
-        let index = self
+        let ready = self
             .members
             .iter()
-            .enumerate()
-            .filter(|(_, m)| !m.complete)
-            .min_by_key(|(_, m)| m.stream.ready())
-            .map(|(i, _)| i);
-        if let Some(index) = index {
-            let member = &mut self.members[index];
-            member.complete = member.stream.advance(cancel, &mut |at, data| {
-                if at != self.published + member.pending.len() / 8 {
+            .filter(|m| !m.complete)
+            .map(|m| m.stream.ready())
+            .min();
+        let published = self.published;
+        // The native advance method (94f10) also dispatches a parallel range.
+        // Advance the least-ready members together; members ahead of that clock
+        // wait so pending PCM stays bounded even across silence boundaries.
+        super::compute::map_mut(&mut self.members, cancel.clone(), |_, member| {
+            if member.complete || Some(member.stream.ready()) != ready {
+                return Ok(());
+            }
+            member.complete = member.stream.advance(cancel.clone(), &mut |at, data| {
+                if at != published + member.pending.len() / 8 {
                     return Err("Discontinuous instrument member stream".into());
                 }
                 member.pending.extend(data);
                 Ok(())
             })?;
+            Ok(())
+        })?;
+        for (index, member) in self.members.iter_mut().enumerate() {
             let (at, new_pitch) = member.stream.take_new_pitch();
             if !new_pitch.is_empty() {
                 emit_pitch(index, at, new_pitch)?;

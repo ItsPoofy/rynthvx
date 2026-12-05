@@ -246,9 +246,13 @@ fn segment_hash(notes: &[Note], index: usize, context: u32, base: u64) -> [u8; 1
 pub(super) fn segment_seeds(notes: &[Note], index: usize, context: u32, base: u64, count: usize) -> Vec<f32> {
     words(segment_hash(notes, index, context, base), count)
 }
-fn fallback_pitch(notes: &[Note], frames: usize) -> Vec<f32> {
-    let mut output = vec![0.; frames];
-    for (begin, end, index, context) in segments(notes, frames) {
+fn fallback_pitch(notes: &[Note], range: std::ops::Range<usize>) -> Vec<f32> {
+    let mut output = vec![0.; range.len()];
+    for (begin, end, index, context) in segments(notes, range.end) {
+        let first = begin.max(range.start);
+        let last = end.min(range.end);
+        if first >= last { continue; }
+        let count = if context == 1 { end - first } else { last - begin };
         let mut input = segment_hash(notes, index, context, 5).to_vec();
         input.extend(0x46304649u64.to_le_bytes());
         let hash = xxhash_rust::xxh3::xxh3_128(&input).to_le_bytes();
@@ -256,11 +260,11 @@ fn fallback_pitch(notes: &[Note], frames: usize) -> Vec<f32> {
         let increment = u64::from_le_bytes(hash[8..].try_into().unwrap()) | 1;
         let mut random = Normal::new(state, increment, false);
         let mut walk = 0f32;
-        for local in 0..end - begin {
+        for local in 0..count {
             walk += random.next();
             if walk.abs() > 5. { walk = 0.; }
             let frame = if context == 1 { end - 1 - local } else { begin + local };
-            output[frame] = walk + 40.;
+            if frame >= first && frame < last { output[frame - range.start] = walk + 40.; }
         }
     }
     output
@@ -397,7 +401,7 @@ pub(super) struct PitchAssembler {
 
 impl PitchAssembler {
     pub fn new(notes: Vec<Note>, frames: usize, offset: usize) -> Self {
-        let fallback = fallback_pitch(&notes, frames);
+        let fallback = fallback_pitch(&notes, offset..frames);
         Self {
             notes,
             frames,
@@ -407,12 +411,12 @@ impl PitchAssembler {
         }
     }
 
-    pub fn raw_len(&self) -> usize {
-        self.raw_midi.len()
-    }
-
     pub fn push_raw(&mut self, raw: &Tensor) {
         self.raw_midi.extend((0..raw.len()).map(|i| (((raw.get(i) as f64 / 440.).log2() * 12.) + 69.) as f32));
+    }
+
+    pub fn raw_len(&self) -> usize {
+        self.raw_midi.len()
     }
 
     pub fn assemble_until(&self, assembled_end_local: usize, out_pitch: &mut Vec<f32>) {
@@ -476,7 +480,7 @@ impl PitchAssembler {
             let p = if ws > 1e-5 {
                 (sums / ws.max(1e-5)) as f32
             } else {
-                self.fallback[global_t]
+                self.fallback[global_t - self.offset]
             };
             out_pitch.push((((p as f64 - 69.) / 12.).exp2() * 440.) as f32);
         }
