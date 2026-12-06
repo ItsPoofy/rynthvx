@@ -28,8 +28,8 @@ pub(super) fn entry(path: &Path) -> Result<VoiceCatalogEntry> {
         gender: None,
         pitch_range: None,
         languages: Vec::new(),
-        icon: icon_path.map(|path| super::VoiceArtwork::File {path}),
-        portrait: path.parent().map(|directory|directory.join("background.png")).filter(|path|path.is_file()).map(|path|super::VoiceArtwork::File{path}),
+        icon: icon_path.and_then(|path| super::VoiceArtwork::from_file(path).ok()),
+        portrait: path.parent().map(|directory|directory.join("background.png")).filter(|path|path.is_file()).and_then(|path| super::VoiceArtwork::from_file(path).ok()),
         availability: VoiceAvailability::Loadable,
     };
     if crate::synthesis::voice::flat::is_profile(path) {

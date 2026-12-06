@@ -102,11 +102,15 @@ fn artwork(ui: &mut Ui, label: &str, path: &mut Option<PathBuf>) {
     ui.label(t(label));
     ui.horizontal(|ui| {
         if ui.button(t("VOICE_LAB_CHOOSE")).clicked()
-            && let Some(file) = rfd::FileDialog::new().add_filter("Images", &["png", "jpg", "jpeg"]).pick_file() { *path = Some(file); }
+            && let Some(file) = rfd::FileDialog::new().add_filter("PNG images", &["png"]).pick_file() { *path = Some(file); }
         if let Some(file) = path {
-            let picture = VoiceArtwork::File { path: file.clone() };
-            ui.add(super::voice_library::artwork::image(&picture).fit_to_exact_size(Vec2::splat(26.0)))
-                .on_hover_text(file.file_name().unwrap_or(file.as_os_str()).to_string_lossy());
+            match VoiceArtwork::from_file(file.clone()) {
+                Ok(picture) => {
+                    ui.add(super::voice_library::artwork::image(&picture).fit_to_exact_size(Vec2::splat(26.0)))
+                        .on_hover_text(file.file_name().unwrap_or(file.as_os_str()).to_string_lossy());
+                }
+                Err(error) => { ui.colored_label(Color32::LIGHT_RED, error.to_string()); }
+            }
             if ui.add(IconButton::new(Icon::Close, t("VOICE_LAB_CLEAR_DONOR"))).clicked() { *path = None; }
         }
     });

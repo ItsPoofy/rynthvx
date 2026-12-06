@@ -82,7 +82,7 @@ impl<'network, 'tree> Program16<'network, 'tree> {
             ));
         };
         let target = self.input.features.frames();
-        if max_frames == 0 || self.consumed == target {
+        if max_frames == 0 || self.consumed >= target {
             return Err(VoiceError::new(
                 "Timbre stream must advance an unfinished source",
             ));
@@ -101,7 +101,7 @@ impl<'network, 'tree> Program16<'network, 'tree> {
         let embedded = Sequence::from_values(
             layout.pitch_embedding_channels,
             pitch_embedding(
-                &input.normalized_pitch[start..end],
+                scalar_rows(&input.normalized_pitch, start..end)?,
                 layout.pitch_embedding_channels,
             )?,
         )?;
@@ -109,14 +109,14 @@ impl<'network, 'tree> Program16<'network, 'tree> {
             .push(&runtime.execute(layout.pitch_projection, &embedded, flush)?)?;
         self.impulse.push(&runtime.execute(
             layout.pulse_projection,
-            &Sequence::from_values(1, input.impulse[start..end].to_vec())?,
+            &Sequence::from_values(1, scalar_rows(&input.impulse, start..end)?.to_vec())?,
             flush,
         )?)?;
         let (prior, mean_prior) = take_ppg_features(
             &mut self.features, &mut self.mean_features, &mut self.pitch,
             &mut self.impulse, network.sampler.ppg_mean.is_some(), flush,
         )?;
-        let range = self.ppg_rows..self.ppg_rows + prior.frames;
+        let range = checked_range(self.ppg_rows, prior.frames, target)?;
         let noise = input.ppg_noise.slice_frames(range.clone())?;
         let controls = input.controls.slice_frames(range.clone())?;
         let condition = conditions::ppg(
@@ -124,13 +124,18 @@ impl<'network, 'tree> Program16<'network, 'tree> {
             &prior,
             &noise,
             &controls,
-            &input.ppg_shape[range.clone()],
-            &input.ppg_intensity[range.clone()],
+            scalar_rows(&input.ppg_shape, range.clone())?,
+            scalar_rows(&input.ppg_intensity, range.clone())?,
         )?;
         self.ppg_rows = range.end;
 
         let mean = match network.sampler.ppg_mean {
-            Some(node) => runtime.execute(node, mean_prior.as_ref().expect("aligned mean branch"), flush)?,
+            Some(node) => {
+                let mean_prior = mean_prior.as_ref().ok_or_else(|| {
+                    VoiceError::new("16-child acoustic stream is missing its aligned mean branch")
+                })?;
+                runtime.execute(node, mean_prior, flush)?
+            }
             None => noise.clone(),
         };
         let hidden = runtime.execute_conditioned(children[2], &mean, &condition, flush)?;
@@ -139,7 +144,7 @@ impl<'network, 'tree> Program16<'network, 'tree> {
         self.controls
             .push(&runtime.execute(children[4], &hidden, flush)?)?;
 
-        let range = self.refinement_rows..self.refinement_rows + latent.frames;
+        let range = checked_range(self.refinement_rows, latent.frames, target)?;
         let identity = crate::synthesis::voice::speakers::vector(
             network.tree,
             layout.default_secondary_style,
@@ -153,7 +158,7 @@ impl<'network, 'tree> Program16<'network, 'tree> {
         let pitch = Sequence::from_values(
             refinement.pitch_channels,
             pitch_embedding(
-                &input.refinement_pitch[range.clone()],
+                scalar_rows(&input.refinement_pitch, range.clone())?,
                 refinement.pitch_channels,
             )?,
         )?;
@@ -196,7 +201,7 @@ impl<'network, 'tree> Program16<'network, 'tree> {
         let prior = self.pointwise.take(count)?;
         let refined = self.refined_sampler.take(count)?;
         let ppg = self.ppg_hidden.take(count)?;
-        let range = self.timbre_rows..self.timbre_rows + count;
+        let range = checked_range(self.timbre_rows, count, target)?;
         let noise = input.timbre_noise.slice_frames(range.clone())?;
         self.timbre_rows = range.end;
         let mean = runtime.execute(children[1], &prior, flush)?;
@@ -257,10 +262,12 @@ impl<'network, 'tree> Program16<'network, 'tree> {
             .map_err(|error| VoiceError::new(error.to_string()))?;
         let acoustics = insert_vocoder_pitch(
             &acoustics,
-            &input.pitch_hz[self.emitted..self.emitted + count],
+            scalar_rows(&input.pitch_hz, checked_range(self.emitted, count, target)?)?,
         )?;
         let output = TimbreOutput {
-            first_frame: input.first_frame + self.emitted,
+            first_frame: input.first_frame.checked_add(self.emitted).ok_or_else(|| {
+                VoiceError::new("16-child acoustic output frame overflow")
+            })?,
             acoustics: Sequence::from_values(72, acoustics)?,
             controls: Some(controls),
         };
@@ -273,6 +280,17 @@ impl<'network, 'tree> Program16<'network, 'tree> {
         }
         Ok(output)
     }
+}
+
+fn checked_range(start: usize, count: usize, total: usize) -> Result<std::ops::Range<usize>> {
+    let end = start.checked_add(count).filter(|&end| end <= total)
+        .ok_or_else(|| VoiceError::new("16-child acoustic stream exceeded its source frame range"))?;
+    Ok(start..end)
+}
+
+fn scalar_rows(values: &[f32], range: std::ops::Range<usize>) -> Result<&[f32]> {
+    values.get(range)
+        .ok_or_else(|| VoiceError::new("16-child acoustic control rows do not cover the stream"))
 }
 
 fn take_ppg_features(

@@ -46,8 +46,8 @@ pub(super) fn artwork(ui: &Ui, art: Rect, entry: Option<&crate::synthesis::instr
         return;
     }
     if let Some(entry) = entry {
-        if let Some(path) = &entry.artwork {
-            Image::from_uri(crate::ui::voice_library::artwork::file_uri(path))
+        if let Some(artwork) = &entry.artwork {
+            crate::ui::voice_library::artwork::image(artwork)
                 .fit_to_exact_size(art.size())
                 .paint_at(ui, art);
         } else {

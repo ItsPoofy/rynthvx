@@ -129,7 +129,7 @@ pub struct Entry {
     #[serde(default)]
     pub room: Option<String>,
     #[serde(default)]
-    pub artwork: Option<PathBuf>,
+    pub artwork: Option<crate::synthesis::voice::VoiceArtwork>,
     #[serde(default)]
     pub explicit_vibrato: bool,
     pub articulations: articulation::Vocabularies,

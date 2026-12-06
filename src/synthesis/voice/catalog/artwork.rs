@@ -1,5 +1,7 @@
-use std::{path::PathBuf,sync::Arc};
 use serde::Serialize;
+use std::{fs::File, io::Read, path::PathBuf, sync::Arc};
+
+const MAX_ARTWORK_BYTES: u64 = 64 * 1024 * 1024;
 
 pub(super) enum ArtworkRole {
     Avatar,
@@ -24,24 +26,106 @@ impl ArtworkRole {
     }
 }
 
-#[derive(Clone,Debug,Serialize)]
-#[serde(tag="source",rename_all="camelCase")]
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "source", rename_all = "camelCase")]
 pub enum VoiceArtwork {
-    File {path:PathBuf},
-    Embedded {uri:String,#[serde(skip)] bytes:Arc<[u8]>},
+    File {
+        path: PathBuf,
+        uri: String,
+        #[serde(skip)]
+        bytes: Arc<[u8]>,
+    },
+    Embedded {
+        uri: String,
+        #[serde(skip)]
+        bytes: Arc<[u8]>,
+    },
+}
+
+// Catalog caches store file locations, never trusted decoded image bytes.
+// Reload through the same bounded validator when reading an instrument cache.
+impl<'de> serde::Deserialize<'de> for VoiceArtwork {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(tag = "source", rename_all = "camelCase")]
+        enum StoredArtwork {
+            File { path: PathBuf },
+        }
+        let StoredArtwork::File { path } = StoredArtwork::deserialize(deserializer)?;
+        Self::from_file(path).map_err(serde::de::Error::custom)
+    }
 }
 
 impl VoiceArtwork {
-    pub(super) fn embedded(bytes:Vec<u8>) -> super::Result<Self> {
-        if bytes.len()<24 || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-            return Err(super::super::VoiceError::new("The voice image is not a PNG"));
+    pub fn from_file(path: PathBuf) -> super::Result<Self> {
+        let mut file = File::open(&path)?;
+        let metadata = file.metadata()?;
+        if !metadata.is_file() || metadata.len() > MAX_ARTWORK_BYTES {
+            return Err(super::super::VoiceError::new(
+                "The voice image exceeds the file size limit",
+            ));
         }
-        let width=u32::from_be_bytes(bytes[16..20].try_into().unwrap());
-        let height=u32::from_be_bytes(bytes[20..24].try_into().unwrap());
-        if width==0 || height==0 || width>8192 || height>16384 || u64::from(width)*u64::from(height)>32_000_000 {
-            return Err(super::super::VoiceError::new("The voice image dimensions are invalid or exceed the limit"));
+        let mut header = [0; 33];
+        file.read_exact(&mut header)?;
+        validate_png(&header)?;
+        let mut bytes = header.to_vec();
+        file.take(MAX_ARTWORK_BYTES + 1 - header.len() as u64)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_ARTWORK_BYTES {
+            return Err(super::super::VoiceError::new(
+                "The voice image exceeds the file size limit",
+            ));
         }
-        let uri=format!("bytes://voice-artwork/{:032x}.png",xxhash_rust::xxh3::xxh3_128(&bytes));
-        Ok(Self::Embedded {uri,bytes:bytes.into()})
+        let uri = format!(
+            "bytes://voice-artwork/{:032x}.png",
+            xxhash_rust::xxh3::xxh3_128(&bytes)
+        );
+        Ok(Self::File {
+            path,
+            uri,
+            bytes: bytes.into(),
+        })
     }
+
+    pub(super) fn embedded(bytes: Vec<u8>) -> super::Result<Self> {
+        if bytes.len() as u64 > MAX_ARTWORK_BYTES {
+            return Err(super::super::VoiceError::new(
+                "The voice image exceeds the file size limit",
+            ));
+        }
+        validate_png(&bytes)?;
+        let uri = format!(
+            "bytes://voice-artwork/{:032x}.png",
+            xxhash_rust::xxh3::xxh3_128(&bytes)
+        );
+        Ok(Self::Embedded {
+            uri,
+            bytes: bytes.into(),
+        })
+    }
+}
+
+fn validate_png(bytes: &[u8]) -> super::Result<()> {
+    if bytes.len() < 33
+        || !bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        || bytes[8..12] != 13_u32.to_be_bytes()
+        || &bytes[12..16] != b"IHDR"
+    {
+        return Err(super::super::VoiceError::new(
+            "The voice image has an invalid PNG header",
+        ));
+    }
+    let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+    if width == 0
+        || height == 0
+        || width > 8192
+        || height > 16384
+        || u64::from(width) * u64::from(height) > 32_000_000
+    {
+        return Err(super::super::VoiceError::new(
+            "The voice image dimensions are invalid or exceed the limit",
+        ));
+    }
+    Ok(())
 }

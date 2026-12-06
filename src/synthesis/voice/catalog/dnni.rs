@@ -118,7 +118,7 @@ pub(super) fn revision(
                     entry.icon = display
                         .icon_path
                         .clone()
-                        .map(|path| super::VoiceArtwork::File { path });
+                        .and_then(|path| super::VoiceArtwork::from_file(path).ok());
                 }
             }
         }

@@ -167,7 +167,8 @@ pub fn scan(settings: &InstrumentSettings, cancel: Arc<AtomicBool>) -> Result<Ca
                                 .filter(|p| {
                                     std::fs::metadata(p).is_ok_and(|m| m.len() <= 8 * 1024 * 1024)
                                 })
-                                .and_then(|path| std::path::absolute(path).ok());
+                                .and_then(|path| std::path::absolute(path).ok())
+                                .and_then(|path| crate::synthesis::voice::VoiceArtwork::from_file(path).ok());
                             mains.push(Entry {
                                 selection: selection.clone(),
                                 name,

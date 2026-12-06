@@ -55,7 +55,11 @@ impl RmsNorm {
             for value in input {
                 squares += value * value;
             }
-            let scale = 1.0 / (squares / self.channels as f32 + self.epsilon).sqrt();
+            let denominator = (squares / self.channels as f32 + self.epsilon).sqrt();
+            if !denominator.is_finite() || denominator == 0.0 {
+                return Err(MatrixError::InvalidScale);
+            }
+            let scale = 1.0 / denominator;
             for ((&value, &gain), out) in input.iter().zip(self.gain.iter()).zip(output) {
                 *out = (value * scale) * gain;
             }

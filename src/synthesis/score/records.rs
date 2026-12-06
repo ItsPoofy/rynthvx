@@ -8,6 +8,9 @@ pub(super) fn link_sustains(
     notes: &[FrontendNote],
     family: VoiceFamily,
 ) -> Result<()> {
+    // Studio 2.3.1 RVA 0x10ced0 appends every kind-2 row to its
+    // preceding owner. Retake seeds and phone edits do not break the tie.
+    // Pitch/timbre note rows remain separate from this duration allocation.
     let mut previous: Option<usize> = None;
     for (index, note) in notes.iter().enumerate() {
         if note.kind == 2 {

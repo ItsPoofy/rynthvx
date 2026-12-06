@@ -29,7 +29,7 @@ impl Discovered {
     pub fn entry(&self)->VoiceCatalogEntry {
         let availability=match self.resources() {Ok(_)=>VoiceAvailability::Loadable,Err(error)=>VoiceAvailability::Unsupported(error.to_string())};
         let artwork=|name:&str|self.path.parent().map(|p|p.join(name)).filter(|p|p.is_file())
-            .map(|path|super::super::catalog::VoiceArtwork::File {path});
+            .and_then(|path| super::super::catalog::VoiceArtwork::from_file(path).ok());
         VoiceCatalogEntry {database_id:self.id(),revision:self.revision,model_version:Some(self.family.model_version()),
             family:Some(self.family),directory:self.path.clone(),display_name:self.name.clone(),vendor:self.vendor.clone(),localized_names:Default::default(),localized_vendors:Default::default(),
             genres:Vec::new(),gender:None,pitch_range:None,languages:vec![self.language.clone()],icon:artwork("profile.png"),portrait:artwork("background.png"),
