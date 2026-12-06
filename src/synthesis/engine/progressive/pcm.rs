@@ -121,6 +121,24 @@ impl PcmStore {
             && !self.block_ready(sample.div_euclid(BLOCK))
     }
 
+    pub fn next_needed(&self, seconds: f64) -> Option<f64> {
+        if !seconds.is_finite() {
+            return None;
+        }
+        let sample = (seconds * RATE).floor() as i64;
+        let first = (sample.div_euclid(BLOCK) - self.first_block)
+            .clamp(0, self.ready.len() as i64) as usize;
+        self.ready[first..]
+            .iter()
+            .position(|ready| !ready)
+            .map(|index| first + index)
+            .or_else(|| self.ready[..first].iter().position(|ready| !ready))
+            .map(|index| {
+                let first_sample = ((self.first_block + index as i64) * BLOCK).max(self.clock.origin);
+                first_sample as f64 / RATE
+            })
+    }
+
     pub fn segment(&self, plan: SegmentPlan) -> Segment {
         Segment::new(plan)
     }

@@ -1,4 +1,6 @@
-use super::state::{WorkState, equivalent_owners};
+mod priority;
+
+use super::state::WorkState;
 use crate::synthesis::plan::OwnerId;
 
 impl WorkState<'_, '_> {
@@ -11,37 +13,28 @@ impl WorkState<'_, '_> {
         let mut owners = if allow_preparation { self.cache.queued_owners() } else { Vec::new() };
         owners.extend(self.sessions.keys().copied());
         let lookahead = if self.playing { 4 } else { 1 };
-        for offset in 0..lookahead {
-            let seconds = self.demand_seconds + f64::from(offset) * 0.5;
+        let upcoming = self.next_upcoming_target(&owners);
+        let mut targets: Vec<_> = (0..lookahead)
+            .map(|offset| self.demand_seconds + f64::from(offset) * 0.5)
+            .chain(upcoming)
+            .collect();
+        targets.sort_by(f64::total_cmp);
+        targets.dedup();
+        for seconds in targets {
             for &owner in &owners {
-                if let Some(target) = self.live.as_ref().and_then(|live| {
-                    equivalent_owners(&self.cache, owner)
-                        .into_iter()
-                        .find_map(|mirror| {
-                            live.needs(mirror, seconds)
-                                .then(|| live.next_needed(mirror, seconds))
-                                .flatten()
-                        })
-                }) {
+                if let Some(target) = self.needed_at(owner, seconds) {
                     return Some((owner, target));
                 }
             }
             if self.preparation_pending_at(seconds) {
-                // Keep the compute pool available to groups needed at the
-                // playhead before filling it with distant background preparation.
+                // Protect both the playhead and the nearest upcoming PCM when
+                // the playhead is in silence. Distant preparation must wait.
                 return None;
             }
         }
 
         owners.into_iter().map(|owner| {
-                let audible = self
-                    .live
-                    .as_ref()
-                    .and_then(|live| {
-                        equivalent_owners(&self.cache, owner)
-                            .into_iter()
-                            .find_map(|mirror| live.next_needed(mirror, self.demand_seconds))
-                    });
+                let audible = self.next_audible_target(owner);
                 let seconds=audible.unwrap_or_else(||self.plan.requests.get(&owner)
                     .map_or(self.demand_seconds,|r|r.coverage.sample_start.0 as f64/f64::from(r.coverage.sample_rate)));
 
@@ -58,22 +51,7 @@ impl WorkState<'_, '_> {
     }
 
     fn preparation_pending_at(&self, seconds: f64) -> bool {
-        self.preparing.iter().any(|owner| {
-            equivalent_owners(&self.cache, *owner).iter().any(|mirror| {
-                let Some(request) = self.plan.requests.get(mirror) else {
-                    return false;
-                };
-                let Some(output) = self.plan.output_controls.get(mirror) else {
-                    return false;
-                };
-                let frame = seconds * f64::from(request.coverage.sample_rate);
-                !output.reference_muted
-                    && output.mixer.get("mute").and_then(serde_json::Value::as_bool) != Some(true)
-                    && (self.solo_tracks.is_empty() || self.solo_tracks.contains(&output.track_id))
-                    && frame >= request.coverage.sample_start.0 as f64
-                    && frame < request.coverage.sample_end.0 as f64
-            })
-        })
+        self.preparing.iter().any(|&owner| self.needed_at(owner, seconds).is_some())
     }
 }
 

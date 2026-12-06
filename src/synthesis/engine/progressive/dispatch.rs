@@ -68,6 +68,12 @@ impl PreparedRender {
             Self::Ensemble(r) => r.pcm.needs(seconds),
         }
     }
+    pub fn next_needed(&self, seconds: f64) -> Option<f64> {
+        match self {
+            Self::Single(render) => render.pcm.next_needed(seconds),
+            Self::Ensemble(render) => render.pcm.next_needed(seconds),
+        }
+    }
     pub fn is_complete(&self) -> bool {
         match self {
             Self::Single(r) => r.is_complete(),
