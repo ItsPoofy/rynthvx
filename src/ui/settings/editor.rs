@@ -144,6 +144,12 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         crate::i18n::t("Show Silence Indicators"),
         &mut app.preferences.show_silence_indicators,
     );
+    toggle_hint(
+        ui,
+        crate::i18n::t("Show Instrument Note Names"),
+        Some(crate::i18n::t("Show pitch names such as C2 and F2 on instrument notes in the Piano Roll.")),
+        &mut app.preferences.editor.show_instrument_note_names,
+    );
     toggle(
         ui,
         crate::i18n::t("Split Lyrics by Spaces"),

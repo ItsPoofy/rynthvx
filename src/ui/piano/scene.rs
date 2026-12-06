@@ -184,10 +184,18 @@ pub fn draw_notes(app: &App, ui: &Ui, canvas: Rect, groups: &[SceneGroup]) {
             };
             let note_clip = r.intersect(painter.clip_rect());
             if app.editor.current_track().is_instrument() {
-                let label = crate::ui::pitch_name(note.pitch + g.reference.pitch_offset);
-                let symbols_start = super::note_label::paint(
-                    &painter.with_clip_rect(note_clip), r, &label, FontId::proportional(11.0), text_color,
-                ) + 3.0;
+                let symbols_start = if app.preferences.editor.show_instrument_note_names {
+                    let label = crate::ui::pitch_name(note.pitch + g.reference.pitch_offset);
+                    super::note_label::paint(
+                        &painter.with_clip_rect(note_clip),
+                        r,
+                        &label,
+                        FontId::proportional(11.0),
+                        text_color,
+                    ) + 3.0
+                } else {
+                    super::note_label::bounds(r).left()
+                };
                 crate::ui::instruments::articulation::note_symbols(
                     app,
                     g.reference.id,
