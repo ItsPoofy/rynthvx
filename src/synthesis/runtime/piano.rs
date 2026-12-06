@@ -27,14 +27,11 @@ impl Runtime {
             {
                 let database =
                     crate::model::singer_database(&track.main_ref.database, &reference.database);
-                if !track.is_instrument()
-                    && ["id", "name"].iter().any(|key| {
-                        database
-                            .get(key)
-                            .and_then(serde_json::Value::as_str)
-                            .is_some_and(|value| !value.is_empty())
-                    })
-                {
+                if ["id", "name"].iter().any(|key| {
+                    database
+                        .get(key)
+                        .is_some_and(|value| value.as_str().is_none_or(|text| !text.is_empty()))
+                }) {
                     continue;
                 }
                 let Some(group) = project.group(&reference.group_id) else {
