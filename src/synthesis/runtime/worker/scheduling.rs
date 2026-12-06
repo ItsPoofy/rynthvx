@@ -11,7 +11,15 @@ impl WorkState<'_, '_> {
 
     pub fn next_work_with_preparation(&self, allow_preparation: bool) -> Option<(OwnerId, f64)> {
         let mut owners = if allow_preparation { self.cache.queued_owners() } else { Vec::new() };
-        owners.extend(self.sessions.keys().copied());
+        if self.pitch_preview {
+            owners.retain(|owner| self.plan.changes.iter()
+                .any(|change| change.owner == *owner && change.new.is_some()));
+        }
+        // Interactive SV2 preview needs predicted pitch, not timbre or PCM.
+        // Prepared sessions remain available when the gesture is committed.
+        if !self.pitch_preview {
+            owners.extend(self.sessions.keys().copied());
+        }
         let lookahead = if self.playing { 4 } else { 1 };
         let upcoming = self.next_upcoming_target(&owners);
         let mut targets: Vec<_> = (0..lookahead)
@@ -62,7 +70,7 @@ pub fn diagnostic(project:&crate::model::Project,seconds:f64)->serde_json::Value
     let mut planner=Planner::default();
     let plan=planner.update(project,0,|_|Some("queue-observation".into())).clone();
     let mut state=WorkState::new();
-    state.apply(Command::Plan{plan:plan.clone(),revision:0,solo_tracks:Default::default()});
+    state.apply(Command::Plan{plan:plan.clone(),revision:0,solo_tracks:Default::default(),pitch_preview:false});
     state.live=Some(LiveMixer::new(&plan,&Default::default()).expect("valid project mixer"));
     state.demand_seconds=seconds;state.playing=true;
     let rows=state.cache.queued_owners().into_iter().map(|owner| {

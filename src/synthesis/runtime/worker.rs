@@ -38,6 +38,7 @@ pub(super) enum Command {
         plan: RenderPlan,
         revision: u64,
         solo_tracks: BTreeSet<u64>,
+        pitch_preview: bool,
     },
     Demand {
         seconds: f64,

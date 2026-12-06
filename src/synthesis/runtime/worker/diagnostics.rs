@@ -207,7 +207,8 @@ impl Diagnostics {
         }
         state.scheduler = json!({
             "revision": work.revision, "demand_seconds": work.demand_seconds,
-            "playing": work.playing, "seek_generation": work.seek_generation,
+            "playing": work.playing, "pitch_preview": work.pitch_preview,
+            "seek_generation": work.seek_generation,
             "reset_generation": work.reset_generation,
             "queued_owners": queued, "active_sessions": active,
             "preparing_owners": work.preparing, "preparation_limit": work.preparation_limit,

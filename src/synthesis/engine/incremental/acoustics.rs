@@ -18,7 +18,9 @@ pub struct RecomputedAcoustics {
 }
 
 pub(in crate::synthesis::engine) fn can_recompute(
-    phrase: &PreparedPhrase, base: &OwnerSynthesis, edit: &super::IncrementalEdit,
+    phrase: &PreparedPhrase,
+    base: &OwnerSynthesis,
+    edit: &super::IncrementalEdit,
 ) -> bool {
     phrase.vocal_modes == base.prepared.phrase.vocal_modes
         && topology::validate(phrase, &base.prepared.phrase, edit).is_ok()
@@ -33,10 +35,12 @@ pub fn recompute(
     mut checkpoint: impl FnMut(RenderStage) -> Result<()>,
 ) -> Result<RecomputedAcoustics> {
     if phrase.vocal_modes != base.prepared.phrase.vocal_modes {
-        return Err(VoiceError::new("Vocal-mode edits require whole-owner acoustic recomputation"));
+        return Err(VoiceError::new(
+            "Vocal-mode edits require whole-owner acoustic recomputation",
+        ));
     }
     let mut prepared_phrase = phrase.clone();
-    prepared_phrase.mode_coefficients = crate::synthesis::vocal_modes::for_phrase(voice,phrase)?;
+    prepared_phrase.mode_coefficients = crate::synthesis::vocal_modes::for_phrase(voice, phrase)?;
     let (base_pitch_features, base_timbre_features) = base.prepared.sv2_features()?;
     let mapping = topology::validate(phrase, &base.prepared.phrase, edit)?;
     checkpoint(RenderStage::Duration)?;
@@ -46,7 +50,15 @@ pub fn recompute(
         duration,
         phones,
         phone_rows,
-    } = duration::prepare(voice, duration_identity, phrase, base, &mapping)?;
+    } = if edit.pitch_controls_only {
+        duration::Prepared {
+            duration: base.duration.clone(),
+            phones: base.prepared.phones.clone(),
+            phone_rows: (0..base.prepared.phones.len()).map(Some).collect(),
+        }
+    } else {
+        duration::prepare(voice, duration_identity, phrase, base, &mapping)?
+    };
     let duration_ms = started.elapsed().as_secs_f64() * 1000.0;
     let work_frames = mapping.record_frames[edit.work_records.start]
         ..mapping.record_frames[edit.work_records.end];
@@ -69,19 +81,26 @@ pub fn recompute(
     checkpoint(RenderStage::Pitch)?;
     let started = Instant::now();
     let stage = F0Stage::prepare(voice.model("f0")?, voice.speaker)?;
-    let fresh = stage.prepare_features(&phrase.notes, &phones)?;
-    let pitch_features = if fresh.encoding.note_count == mapping.note_rows.len()
-        && mapping
-            .note_rows
-            .iter()
-            .flatten()
-            .all(|&index| index < base_pitch_features.encoding.note_count)
-    {
-        fresh.reuse_rows_from(base_pitch_features, &mapping.note_rows, &phone_rows)?
+    let pitch_features = if edit.pitch_controls_only {
+        base_pitch_features.clone()
     } else {
-        fresh
+        let fresh = stage.prepare_features(&phrase.notes, &phones)?;
+        if fresh.encoding.note_count == mapping.note_rows.len()
+            && mapping
+                .note_rows
+                .iter()
+                .flatten()
+                .all(|&index| index < base_pitch_features.encoding.note_count)
+        {
+            fresh.reuse_rows_from(base_pitch_features, &mapping.note_rows, &phone_rows)?
+        } else {
+            fresh
+        }
     };
-    let saved_pitch = base.prepared.note_pitch.as_ref()
+    let saved_pitch = base
+        .prepared
+        .note_pitch
+        .as_ref()
         .ok_or_else(|| VoiceError::new("Incremental SV2 synthesis lacks saved note pitch"))?;
     let explicit = crate::synthesis::engine::pitch::sv2_controls(phrase)?;
     let controls = saved_pitch.controls(phrase, &edit.changed_note_ids, explicit)?;
@@ -119,7 +138,10 @@ pub fn recompute(
     }
     let local = write_frames.start - work_frames.start..write_frames.end - work_frames.start;
     let note_pitch = Some(saved_pitch.update(
-        phrase, &edit.changed_note_ids, write_frames.clone(), &patch.pitch[local.clone()],
+        phrase,
+        &edit.changed_note_ids,
+        write_frames.clone(),
+        &patch.pitch[local.clone()],
     )?);
     let mut pitch = base.pitch.clone();
     pitch.pitch[write_frames.clone()].copy_from_slice(&patch.pitch[local.clone()]);
@@ -142,10 +164,17 @@ pub fn recompute(
 
     checkpoint(RenderStage::Timbre)?;
     let started = Instant::now();
-    let stage = TimbreNetwork::prepare(voice.model("timbre")?, voice.speaker, voice.retained_acoustic_noise_only)?;
-    let fresh = stage.prepare_features(&phrase.notes, &phones)?;
-    let timbre_features =
-        fresh.reuse_rows_from(base_timbre_features, &mapping.note_rows, &phone_rows)?;
+    let timbre_features = if edit.pitch_controls_only {
+        base_timbre_features.clone()
+    } else {
+        let stage = TimbreNetwork::prepare(
+            voice.model("timbre")?,
+            voice.speaker,
+            voice.retained_acoustic_noise_only,
+        )?;
+        let fresh = stage.prepare_features(&phrase.notes, &phones)?;
+        fresh.reuse_rows_from(base_timbre_features, &mapping.note_rows, &phone_rows)?
+    };
     let timbre_ms = started.elapsed().as_secs_f64() * 1000.0;
     Ok(RecomputedAcoustics {
         state: OwnerSynthesis {

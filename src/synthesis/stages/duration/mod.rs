@@ -34,7 +34,7 @@ pub struct DurationStage<'a> {
     speaker: Option<usize>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct DurationPrediction {
     pub phones: Vec<PhoneFeatures>,
     pub scalars: Vec<f32>,
@@ -44,7 +44,7 @@ pub struct DurationPrediction {
     pub impulse_positions: Vec<f32>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct DurationResult {
     pub durations: Vec<PhoneDuration>,
 

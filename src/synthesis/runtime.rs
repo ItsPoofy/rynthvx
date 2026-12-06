@@ -11,6 +11,7 @@ mod rendering_status;
 mod playback;
 mod recordings;
 mod piano;
+mod pitch_preview;
 mod routing;
 mod rocoflex;
 mod transport;

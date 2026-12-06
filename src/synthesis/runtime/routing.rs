@@ -127,6 +127,10 @@ impl Runtime {
     }
 
     pub fn sync_project(&mut self, project: &Project, revision: u64) {
+        self.sync_project_inner(project, revision, false);
+    }
+
+    pub(super) fn sync_project_inner(&mut self, project: &Project, revision: u64, pitch_preview: bool) {
         self.instrumentals.reconcile(project, &self.repaint);
         if self.last_revision == Some(revision)
             && self.last_audio_generation == self.instrumentals.generation
@@ -220,7 +224,7 @@ impl Runtime {
                 return;
             }
         }
-        self.dispatch_voices();
+        self.dispatch_voices(pitch_preview);
         self.aggregate_voices();
         self.sync_effects();
         self.prepare_recordings(project);
@@ -228,9 +232,11 @@ impl Runtime {
         self.refresh_playback();
     }
 
-    fn dispatch_voices(&mut self) {
+    fn dispatch_voices(&mut self, pitch_preview: bool) {
         let plan = self.planner.plan();
         for (key, voice) in &mut self.voices {
+            let pitch_preview = pitch_preview && self.library.entry(key)
+                .is_some_and(|entry| entry.family == Some(crate::synthesis::voice::VoiceFamily::Sv2));
             let requests: BTreeMap<_, _> = plan
                 .requests
                 .iter()
@@ -252,6 +258,7 @@ impl Runtime {
                         .is_some_and(|old| old.epoch == r.epoch)
                 });
             let unchanged = requests_unchanged
+                && voice.pitch_preview == pitch_preview
                 && voice.solo == self.solo_tracks
                 && voice.plan.output_controls == output_controls;
             if unchanged {
@@ -277,6 +284,7 @@ impl Runtime {
                 output_controls,
             };
             voice.revision = self.request_serial;
+            voice.pitch_preview = pitch_preview;
             voice.solo = self.solo_tracks.clone();
             // Output changes still need a worker acknowledgement for export, but
             // the existing render and its progress remain valid until it arrives.
@@ -299,6 +307,7 @@ impl Runtime {
                     plan: subset.clone(),
                     revision: voice.revision,
                     solo_tracks: self.solo_tracks.clone(),
+                    pitch_preview,
                 });
             }
             voice.plan = subset;

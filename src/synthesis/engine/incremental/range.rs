@@ -20,6 +20,7 @@ pub struct IncrementalEdit {
     pub first_block: usize,
     pub stop_block: usize,
     pub(crate) changed_note_ids: std::collections::BTreeSet<u64>,
+    pub(crate) pitch_controls_only: bool,
 }
 
 impl IncrementalEdit {
@@ -118,9 +119,16 @@ impl IncrementalEdit {
             return Ok(None);
         }
         Ok(Some(Self {
+            pitch_controls_only: {
+                let mut previous = old.clone();
+                previous.pitch_controls.clone_from(&new.pitch_controls);
+                previous == *new
+            },
             changed_note_ids: old.notes.iter().zip(&new.notes)
-                .filter(|(previous, current)| previous != current)
-                .map(|(_, note)| note.id).collect(),
+                .enumerate()
+                .filter(|(index, (previous, current))| previous != current
+                    || (old.pitch_controls != new.pitch_controls && changed.contains(index)))
+                .map(|(_, (_, note))| note.id).collect(),
             previous_records,
             work_records,
             write_frames,

@@ -711,7 +711,13 @@ impl eframe::App for App {
             self.preferences.live_preview_max_notes,
             self.preferences.live_preview_max_quarters,
         ) {
-            self.synthesis.sync_project(&self.editor.project, revision);
+            if self.editor.is_editing()
+                && matches!(self.gesture, Some(ui::piano::Gesture::Anchor(_) | ui::piano::Gesture::Pitch(_)))
+            {
+                self.synthesis.sync_pitch_preview(&self.editor.project, revision);
+            } else {
+                self.synthesis.sync_project(&self.editor.project, revision);
+            }
         }
         if self.editor.transport.playing {
             self.editor.transport.constrain_to_loop();

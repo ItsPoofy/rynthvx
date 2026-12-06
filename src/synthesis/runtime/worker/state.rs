@@ -47,6 +47,7 @@ pub(super) struct WorkState<'network, 'tree> {
     pub live: Option<LiveMixer>,
     pub demand_seconds: f64,
     pub playing: bool,
+    pub pitch_preview: bool,
     pub seek_generation: u64,
     pub reset_generation: u64,
     pub(super) solo_tracks: BTreeSet<u64>,
@@ -69,6 +70,7 @@ impl<'network, 'tree> WorkState<'network, 'tree> {
             live: None,
             demand_seconds: 0.0,
             playing: false,
+            pitch_preview: false,
             seek_generation: 0,
             reset_generation: 0,
             solo_tracks: BTreeSet::new(),
@@ -86,8 +88,10 @@ impl<'network, 'tree> WorkState<'network, 'tree> {
                 plan,
                 revision,
                 solo_tracks,
+                pitch_preview,
             } => {
                 self.revision = revision;
+                self.pitch_preview = pitch_preview;
                 self.solo_tracks = solo_tracks;
                 self.cache.reconcile(&plan);
                 self.sessions
@@ -110,6 +114,7 @@ impl<'network, 'tree> WorkState<'network, 'tree> {
                 }
             }
             Command::Reset => {
+                self.pitch_preview = false;
                 self.reset_generation = self.reset_generation.wrapping_add(1);
                 self.cache.reset();
                 self.sessions.clear();

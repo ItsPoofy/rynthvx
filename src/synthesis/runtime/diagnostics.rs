@@ -57,6 +57,7 @@ impl Runtime {
                 json!({
                     "selection": key, "name": name, "ready": voice.ready,
                     "revision": voice.revision, "stats": stats(voice.stats),
+                    "pitch_preview": voice.pitch_preview,
                     "error": voice.error, "failures": voice.failures,
                     "owners": owners,
                     "model": model,
