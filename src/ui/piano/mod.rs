@@ -1,10 +1,13 @@
-mod context_menu;
 mod background;
 mod background_notes;
 mod canvas;
+mod context_menu;
 mod gestures;
+mod instrument_articulations;
 mod keyboard;
 mod lyrics;
+mod navigation;
+mod note_label;
 mod phonemes;
 mod pitch_anchor;
 mod pitch_edit;
@@ -13,14 +16,13 @@ mod rendered;
 mod retakes;
 mod scale_guide;
 mod scene;
-mod note_label;
-mod navigation;
 mod silence_indicators;
 mod toolbar;
 pub(crate) mod zoom;
 use crate::model::*;
 pub use canvas::show;
-pub use keyboard::{KeyLabels, KeyboardAudition, begin_keyboard_frame, cancel_audition, end_keyboard_frame};
+pub use keyboard::{KeyLabels, KeyboardAudition, begin_keyboard_frame, cancel_audition, end_keyboard_frame,
+};
 pub use pitch_anchor::{
     AnchorSelection, anchor_delete, anchor_keyboard, anchor_select_all, end_anchor_frame,
 };

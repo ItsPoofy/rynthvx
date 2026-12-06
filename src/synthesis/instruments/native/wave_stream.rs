@@ -513,6 +513,7 @@ mod tests {
             duration_ticks: 705_600_000,
             linked_before: false,
             linked_after: false,
+            performance_origin: None,
             time_dispersion: 1.0,
             pitch_dispersion: 0.0,
         }

@@ -75,10 +75,10 @@ pub(super) fn prepare_member_inputs(
     cancel: Arc<AtomicBool>,
     main: &Arc<Archive>,
     aux: Option<&Arc<Archive>>,
+    frames: usize,
 ) -> Result<PreparedMember> {
     let protocol = super::protocol::Protocol::from_main(main)?;
     let recs = score::records(&notes)?;
-    let frames = notes.last().unwrap().start + notes.last().unwrap().length + 100;
     let mut timing = super::performance::prepare(
         settings,
         entry,
@@ -241,6 +241,7 @@ fn note_eq(a: &Note, b: &Note) -> bool {
         && a.duration_ticks == b.duration_ticks
         && a.linked_before == b.linked_before
         && a.linked_after == b.linked_after
+        && a.performance_origin == b.performance_origin
         && a.time_dispersion.to_bits() == b.time_dispersion.to_bits()
         && a.pitch_dispersion.to_bits() == b.pitch_dispersion.to_bits()
 }
@@ -525,6 +526,7 @@ mod tests {
                     duration_ticks: 705600000,
                     linked_before: false,
                     linked_after: false,
+                    performance_origin: None,
                     time_dispersion: 1.0,
                     pitch_dispersion: 0.0,
                 })
@@ -583,6 +585,7 @@ mod tests {
                     duration_ticks: 705600000,
                     linked_before: false,
                     linked_after: false,
+                    performance_origin: None,
                     time_dispersion: 1.0,
                     pitch_dispersion: 0.0,
                 })

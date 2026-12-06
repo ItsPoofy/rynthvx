@@ -25,7 +25,7 @@ use std::{
 const MEMORY_BYTES: usize = 512 << 20;
 const MAGIC: &[u8; 4] = b"RVI1";
 /// Bump whenever instrument rendering changes its output, so older cached renders stop matching.
-const RENDER_VERSION: u32 = 6;
+const RENDER_VERSION: u32 = 8;
 
 #[derive(Clone)]
 pub(super) struct Rendered {
@@ -102,7 +102,8 @@ impl RenderCache {
             && disk_cache::level().allows_write()
             && let Some(path) = disk_path_for_write(key)
         {
-            writer(path, rendered, disk_cache::level().caches_audio(), clear_generation());
+            writer(path, rendered, disk_cache::level().caches_audio(), clear_generation(),
+            );
         }
     }
 }
@@ -242,7 +243,8 @@ pub(super) fn load(path: &Path) -> Result<Rendered, String> {
         .map_err(|_| damaged())?;
     let include_audio = !header.pitch_only && level.caches_audio();
     let chunks = if include_audio {
-        vec![Arc::from(read_f32_vec(&mut input, header.samples).map_err(|_| damaged())?)]
+        vec![Arc::from(read_f32_vec(&mut input, header.samples).map_err(|_| damaged())?,
+        )]
     } else {
         Vec::new()
     };

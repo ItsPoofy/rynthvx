@@ -94,7 +94,7 @@ impl Performance {
 /// Group-local blick span of the notes the renderer plays (same filter as the runtime note list).
 fn rendered_span(group: &Group, reference: &GroupRef) -> Option<(i64, i64)> {
     let issues = crate::synthesis::plan::note_issues::timeline(
-        group.notes.iter().map(|note| (note.id, note.onset, note.duration, note.pitch, note.muted())));
+        group.notes.iter().map(|note| (note.id, note.onset, note.duration, note.pitch, note.muted())), true);
     group.notes.iter()
         .filter(|note| !note.muted() && !issues.contains_key(&note.id))
         .filter(|note| {

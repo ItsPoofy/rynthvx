@@ -46,21 +46,33 @@ pub fn snapshot(app: &App, ctx: &Context) -> Arc<Vec<SceneGroup>> {
             app.editor.project.group(&r.group_id).map(|g| SceneGroup {
                 reference: r.clone(),
                 notes: g.notes.clone(),
-                issues: crate::synthesis::plan::note_issues::timeline(g.notes.iter().map(|note|
-                    (note.id, note.onset, note.duration,
-                        note.pitch.saturating_add(r.pitch_offset), note.muted()))),
+                issues: crate::synthesis::plan::note_issues::timeline(
+                    g.notes.iter().map(|note| {
+                        (
+                            note.id,
+                            note.onset,
+                            note.duration,
+                            note.pitch.saturating_add(r.pitch_offset),
+                            note.muted(),
+                        )
+                    }),
+                    app.editor.current_track().is_instrument(),
+                ),
                 label_end: r.blick_absolute_end,
             })
         })
         .collect();
-    let mut starts: Vec<_> = groups.iter()
+    let mut starts: Vec<_> = groups
+        .iter()
         .map(|group| group.reference.blick_absolute_begin)
         .collect();
     starts.sort_unstable();
     starts.dedup();
     for group in &mut groups {
         if group.label_end < 0 {
-            group.label_end = group.notes.iter()
+            group.label_end = group
+                .notes
+                .iter()
                 .filter_map(|note| group.reference.note_range(note).map(|(_, end)| end))
                 .max()
                 .unwrap_or(group.reference.blick_absolute_begin);
@@ -75,12 +87,17 @@ pub fn snapshot(app: &App, ctx: &Context) -> Arc<Vec<SceneGroup>> {
     groups.sort_by_key(|g| app.editor.reference == Some(g.reference.id));
     let groups = Arc::new(groups);
     if !app.editor.is_editing() {
-        ctx.data_mut(|data| data.insert_temp(id, CachedScene {
-            revision: app.editor.revision,
-            track: app.editor.track,
-            reference: app.editor.reference,
-            groups: groups.clone(),
-        }));
+        ctx.data_mut(|data| {
+            data.insert_temp(
+                id,
+                CachedScene {
+                    revision: app.editor.revision,
+                    track: app.editor.track,
+                    reference: app.editor.reference,
+                    groups: groups.clone(),
+                },
+            )
+        });
     }
     groups
 }
@@ -117,7 +134,41 @@ pub fn draw_notes(app: &App, ui: &Ui, canvas: Rect, groups: &[SceneGroup]) {
         let painter = ui.painter().with_clip_rect(
             clip_rect(&g.reference, canvas, &app.view.piano).intersect(ui.clip_rect()),
         );
-        for note in &g.notes {
+        let instrument_marks = app
+            .editor
+            .current_track()
+            .is_instrument()
+            .then(|| super::instrument_articulations::for_group(app, &g.reference, &g.notes));
+        if let Some(marks) = &instrument_marks {
+            for (index, mark) in marks.iter().enumerate() {
+                let Some(next) = mark.outgoing_slur else {
+                    continue;
+                };
+                let pair = [&g.notes[index], &g.notes[next]];
+                if g.issues.contains_key(&pair[0].id) || g.issues.contains_key(&pair[1].id) {
+                    continue;
+                }
+                let left = super::canvas::note_rect(
+                    pair[0],
+                    g.reference.blick_offset,
+                    g.reference.pitch_offset,
+                    canvas,
+                    app,
+                );
+                let right = super::canvas::note_rect(
+                    pair[1],
+                    g.reference.blick_offset,
+                    g.reference.pitch_offset,
+                    canvas,
+                    app,
+                );
+                if left.union(right).intersects(painter.clip_rect()) {
+                    let color = if active { colors.note } else { colors.inactive };
+                    super::instrument_articulations::connection(&painter, left, right, color);
+                }
+            }
+        }
+        for (note_index, note) in g.notes.iter().enumerate() {
             if visible_note_rect(
                 note,
                 &g.reference,
@@ -138,7 +189,8 @@ pub fn draw_notes(app: &App, ui: &Ui, canvas: Rect, groups: &[SceneGroup]) {
                 app,
             );
             let selected = active && !drawing_pitch && app.editor.selected.contains(&note.id);
-            let invalid=g.issues.contains_key(&note.id)||super::phonemes::error(app,&g.reference,note).is_some();
+            let invalid = g.issues.contains_key(&note.id)
+                || super::phonemes::error(app, &g.reference, note).is_some();
             let color = if note.muted() || invalid {
                 MUTED().gamma_multiply(0.4)
             } else if selected {
@@ -153,15 +205,22 @@ pub fn draw_notes(app: &App, ui: &Ui, canvas: Rect, groups: &[SceneGroup]) {
             } else {
                 color
             };
-            let corner_radius = if note.musical_type == NoteMode::Rap.id() {
-                r.height() / 2.0
+            let corner_radius = if let Some(marks) = &instrument_marks {
+                super::instrument_articulations::corners(&marks[note_index], r)
+            } else if note.musical_type == NoteMode::Rap.id() {
+                CornerRadius::from(r.height() / 2.0)
             } else {
-                2.0
+                CornerRadius::same(2)
             };
             painter.rect_filled(r, corner_radius, color);
             if super::keyboard::is_auditioned(audition, note.pitch + g.reference.pitch_offset) {
                 painter.rect_filled(r, corner_radius, colors.highlight.gamma_multiply(0.5));
-                painter.rect_stroke(r, corner_radius, Stroke::new(1.5, colors.highlight), StrokeKind::Inside);
+                painter.rect_stroke(
+                    r,
+                    corner_radius,
+                    Stroke::new(1.5, colors.highlight),
+                    StrokeKind::Inside,
+                );
             }
             if !drawing_pitch {
                 painter.rect_stroke(
@@ -202,10 +261,8 @@ pub fn draw_notes(app: &App, ui: &Ui, canvas: Rect, groups: &[SceneGroup]) {
                     super::note_label::bounds(r).left()
                 };
                 crate::ui::instruments::articulation::note_symbols(
-                    app,
-                    g.reference.id,
                     ui,
-                    note,
+                    &instrument_marks.as_ref().expect("instrument note marks")[note_index].names,
                     r,
                     painter.clip_rect(),
                     symbols_start,
@@ -214,8 +271,11 @@ pub fn draw_notes(app: &App, ui: &Ui, canvas: Rect, groups: &[SceneGroup]) {
                 continue;
             }
             super::note_label::paint(
-                &painter.with_clip_rect(note_clip), r, &note.lyrics,
-                FontId::proportional(12.0), text_color,
+                &painter.with_clip_rect(note_clip),
+                r,
+                &note.lyrics,
+                FontId::proportional(12.0),
+                text_color,
             );
         }
     }
@@ -241,7 +301,15 @@ pub fn headers(app: &mut App, ui: &mut Ui, canvas: Rect, groups: &[SceneGroup]) 
             continue;
         }
         if !g.reference.mute {
-            crate::ui::render_progress::paint(app, ui, track, g.reference.id, r, canvas, &app.view.piano);
+            crate::ui::render_progress::paint(
+                app,
+                ui,
+                track,
+                g.reference.id,
+                r,
+                canvas,
+                &app.view.piano,
+            );
         }
         let outline = Shape::rect_stroke(r, 2, Stroke::new(1.0, border), StrokeKind::Inside);
         painter.add(outline.clone());
@@ -257,7 +325,10 @@ pub fn headers(app: &mut App, ui: &mut Ui, canvas: Rect, groups: &[SceneGroup]) 
         let text = painter.layout_no_wrap(name.clone(), FontId::proportional(12.0), ink);
         let label_bounds = Rect::from_min_max(
             r.min,
-            pos2(x_at(canvas, &app.view.piano, beats(g.label_end)), r.bottom()),
+            pos2(
+                x_at(canvas, &app.view.piano, beats(g.label_end)),
+                r.bottom(),
+            ),
         );
         if let Some(tag) = label_rect(label_bounds, canvas, text.size().x + 12.0) {
             painter.rect_filled(
@@ -282,16 +353,23 @@ pub fn headers(app: &mut App, ui: &mut Ui, canvas: Rect, groups: &[SceneGroup]) 
             if response.clicked() || response.secondary_clicked() {
                 app.commit_lyric();
                 if response.secondary_clicked() {
-                    if app.editor.selected_groups.contains(&(track, g.reference.id)) {
+                    if app
+                        .editor
+                        .selected_groups
+                        .contains(&(track, g.reference.id))
+                    {
                         app.editor.group_focus = true;
                     } else {
-                        app.editor.select_group_clipboard(track, g.reference.id, false);
+                        app.editor
+                            .select_group_clipboard(track, g.reference.id, false);
                     }
                 } else {
                     app.editor.select_reference(track, g.reference.id);
                 }
             }
-            if response.double_clicked() && !ui.input(|input| input.modifiers.command || input.modifiers.shift) {
+            if response.double_clicked()
+                && !ui.input(|input| input.modifiers.command || input.modifiers.shift)
+            {
                 crate::ui::rename::start_group(app, ui, g.reference.id, &name);
             }
             if !drawing_pitch
@@ -309,19 +387,29 @@ pub fn headers(app: &mut App, ui: &mut Ui, canvas: Rect, groups: &[SceneGroup]) 
                     false,
                 );
             }
-            response.context_menu(|ui| group_edit::context_menu(app, ui, track, &g.reference, None));
+            response
+                .context_menu(|ui| group_edit::context_menu(app, ui, track, &g.reference, None));
             let edit_rect = Rect::from_min_size(
                 tag.min,
-                vec2(label_bounds.right().min(canvas.right()) - tag.left(), tag.height()),
+                vec2(
+                    label_bounds.right().min(canvas.right()) - tag.left(),
+                    tag.height(),
+                ),
             );
-            if !crate::ui::rename::group_field(app, ui, edit_rect, g.reference.id, FontId::proportional(12.0), ink) {
+            if !crate::ui::rename::group_field(
+                app,
+                ui,
+                edit_rect,
+                g.reference.id,
+                FontId::proportional(12.0),
+                ink,
+            ) {
                 painter.with_clip_rect(tag.intersect(header_clip)).galley(
                     pos2(tag.left() + 6.0, tag.center().y - text.size().y / 2.0),
                     text,
                     ink,
                 );
             }
-
         }
         if !drawing_pitch && g.reference.blick_absolute_end >= 0 {
             for (side, x, kind) in [

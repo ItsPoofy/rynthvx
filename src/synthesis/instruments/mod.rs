@@ -1,23 +1,28 @@
+mod polyphony;
+pub use polyphony::connected_pairs;
 mod backend;
 pub mod controller;
+mod mixing;
 mod native;
 mod runtime;
-mod mixing;
 pub(crate) use mixing::export::DryExport;
+mod performance;
 mod render_cache;
 mod render_workers;
 mod stitch;
-mod performance;
 pub use performance::transpose as tuning_transposition;
 pub fn players(reference:&crate::model::GroupRef)->Result<usize,String> {
     reference.extra.get("voice").and_then(|v|v.get("choirNumStems"))
-        .map_or(Ok(1),|v|v.as_u64().filter(|n|(1..=128).contains(n))
-            .map(|n|n as usize).ok_or_else(||"Invalid instrument player count".into()))
+        .map_or(Ok(1),|v| {
+            v.as_u64().filter(|n|(1..=128).contains(n))
+            .map(|n|n as usize).ok_or_else(||"Invalid instrument player count".into())
+        })
 }
-pub mod microphones;
-pub mod rooms;
 pub mod direction;
+pub mod microphones;
+mod resolution;
 pub mod rewrite;
+pub mod rooms;
 mod settings;
 use crate::model::InstrumentSelection;
 pub use runtime::Instruments;
@@ -25,7 +30,8 @@ use serde::{Deserialize, Serialize};
 pub use settings::*;
 use std::path::PathBuf;
 
-pub fn validate_waveform(path: &std::path::Path, accept_any_v4_signature: bool) -> Result<(), String> {
+pub fn validate_waveform(path: &std::path::Path, accept_any_v4_signature: bool,
+) -> Result<(), String> {
     runtime::WaveFile::read(path.to_path_buf())?;
     native::open_waveform(path, accept_any_v4_signature).map(|_| ())
 }
@@ -47,14 +53,17 @@ pub fn preview_with_progress(
 ) -> Result<Vec<f32>,String> {
     let cancel: std::sync::Arc<std::sync::atomic::AtomicBool> = std::sync::Arc::default();
     let onsets:std::collections::BTreeSet<_>=notes.iter().filter_map(|n|n.get("start").and_then(serde_json::Value::as_i64)).collect();
-    let ends:std::collections::BTreeSet<_>=notes.iter().filter_map(|n|
-        n.get("start")?.as_i64()?.checked_add(n.get("length")?.as_i64()?)).collect();
+    let ends:std::collections::BTreeSet<_>=notes.iter().filter_map(|n| {
+            n.get("start")?.as_i64()?.checked_add(n.get("length")?.as_i64()?)
+        }).collect();
     for note in &mut notes {
         let start=note.get("start").and_then(serde_json::Value::as_i64);
         let end=start.and_then(|s|s.checked_add(note.get("length")?.as_i64()?));
         let object=note.as_object_mut().ok_or("Invalid instrument preview note")?;
-        object.insert("linked_before".into(),serde_json::Value::Bool(start.is_some_and(|s|ends.contains(&s))));
-        object.insert("linked_after".into(),serde_json::Value::Bool(end.is_some_and(|e|onsets.contains(&e))));
+        object.insert("linked_before".into(),serde_json::Value::Bool(start.is_some_and(|s|ends.contains(&s))),
+        );
+        object.insert("linked_after".into(),serde_json::Value::Bool(end.is_some_and(|e|onsets.contains(&e))),
+        );
     }
     let mut source = native::prepare(settings,entry,notes,&[],0,1,cancel.clone(),None)?;
     let mut mic_names = entry.microphones.clone();
@@ -85,9 +94,12 @@ pub fn preview_with_progress(
     };
     loop {
         let complete = source.advance(cancel.clone(),&mut |_,block| {
-            let mixed:Vec<[f32;4]> = block.as_chunks::<8>().0.iter().map(|v| std::array::from_fn(
-                |c|((v[c]*gain)*model_gain)+((v[4+c]*gain)*model_gain)
-            )).collect();
+            let mixed:Vec<[f32;4]> = block.as_chunks::<8>().0.iter().map(|v| {
+                    std::array::from_fn(
+                |c| {
+                        ((v[c]*gain)*model_gain)+((v[4+c]*gain)*model_gain)
+                    })
+                }).collect();
             let frames = mixed.len();
             microphones.feed(&[mixed],frames,false,&cancel,&mut publish)
         })?;

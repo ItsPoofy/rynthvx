@@ -12,11 +12,12 @@ impl Editor {
     }
     pub fn select_instrument(&mut self,entry:&crate::synthesis::instruments::Entry){
         let targets=self.track_edit_targets(self.track);
-        if !self.current_track().is_instrument(){return}
+        if !self.current_track().is_instrument(){return;
+        }
         self.begin("Select instrument");
         for track in self.project.tracks.iter_mut().filter(|track|targets.contains(&track.id) && track.is_instrument()){
             let config=track.instrument.as_mut().unwrap();config.selection=Some(entry.selection.clone());
-            track.main_ref.database=serde_json::json!({"id":entry.selection.database_id,"version":entry.selection.revision,"name":entry.name,"backendType":"W"});
+            track.main_ref.database=serde_json::json!({"id":entry.selection.database_id,"version":entry.selection.revision,"name":entry.name,"vendor":entry.vendor,"backendType":"W"});
         }self.finish();
     }
     pub fn select_track_header(&mut self, id: EntityId, toggle: bool, range: bool) {

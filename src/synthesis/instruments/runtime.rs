@@ -111,7 +111,8 @@ impl WaveFile {
         if !metadata.is_file() {
             return Err("Select a DNNI waveform file".into());
         }
-        Ok(Self { path, length: metadata.len(), modified: metadata.modified().map_err(|e| e.to_string())? })
+        Ok(Self { path, length: metadata.len(), modified: metadata.modified().map_err(|e| e.to_string())?,
+        })
     }
 }
 /// Group renders allowed at once: about one per eight hardware threads, up to three, since
@@ -273,20 +274,12 @@ impl Instruments {
             .find(|e| e.selection == *selection)
     }
     pub fn for_track(&self, track: &crate::model::Track) -> Option<&Entry> {
-        let config = track.instrument.as_ref()?;
-        if let Some(selected) = &config.selection {
-            return self.entry(selected);
-        }
-        let name = track.main_ref.database.get("name")?.as_str()?;
-        let revision = track.main_ref.database.get("version")?.as_str()?.parse().ok()?;
         self.catalog
-            .entries
-            .iter()
-            .filter(|entry| entry.name == name && entry.selection.revision == revision)
-            .min_by_key(|entry| entry.auxiliary.is_none())
+            .for_track(track)
     }
 
-    pub fn requested_selection(&self, track: &crate::model::Track) -> Option<crate::model::InstrumentSelection> {
+    pub fn requested_selection(&self, track: &crate::model::Track,
+    ) -> Option<crate::model::InstrumentSelection> {
         if let Some(selection) = &track.instrument.as_ref()?.selection {
             return Some(selection.clone());
         }
@@ -487,7 +480,7 @@ impl Instruments {
                                     output.pitch[suffix_pitch_start..suffix_pitch_start + suffix_pitch.len()]
                                         .copy_from_slice(&suffix_pitch);
                                 }
-                                output.member_pitch = vec![vec![0.0; frames]; players];
+                                output.member_pitch = vec![vec![0.0; frames]; prefix_member_pitch.len().max(suffix_member_pitch.len()).max(players)];
                                 for (m, dst) in output.member_pitch.iter_mut().enumerate() {
                                     if let Some(src) = prefix_member_pitch.get(m) {
                                         let len = src.len().min(frames);
@@ -536,6 +529,10 @@ impl Instruments {
                         }
                         Ok(Update::Pitch { member, at, values }) => {
                             if let Some(output) = self.outputs.get_mut(&reference) {
+                                if output.member_pitch.len() <= member {
+                                    let frames = output.source.control_frames;
+                                    output.member_pitch.resize_with(member + 1, || vec![0.0; frames]);
+                                }
                                 if let Some(dest) = output.member_pitch.get_mut(member)
                                     && let Some(slot) = dest.get_mut(at..at + values.len())
                                 {
@@ -587,8 +584,10 @@ impl Instruments {
         while self.jobs.len() < super::render_workers::count()
             && let Some(reference) = self.requests.iter()
                 .filter(|(id, _)| !self.jobs.contains_key(id))
-                .filter(|(_, r)| self.jobs.is_empty()
-                    || self.jobs.values().map(|j| j.weight).sum::<usize>() + r.weight <= WEIGHT_BUDGET)
+                .filter(|(_, r)| {
+                    self.jobs.is_empty()
+                    || self.jobs.values().map(|j| j.weight).sum::<usize>() + r.weight <= WEIGHT_BUDGET
+                })
                 .min_by_key(|(id, request)| {
                     let frontier = request.offset + request.session.as_ref().map_or(0, |s| s.stream.ready() as i64);
                     let ended = self.pending.get(id).is_some_and(|range| range.end as i64 <= playhead);
@@ -607,13 +606,15 @@ impl Instruments {
 
     fn record_previous(&mut self, reference: u64, snapshot: Option<CompletedSnapshot>) {
         let Some(snapshot) = snapshot else { return };
-        let Some(output) = self.outputs.get(&reference) else { return };
+        let Some(output) = self.outputs.get(&reference) else { return;
+        };
         if !output.source.complete { return; }
         let old_prev = self.previous.get(&reference).cloned();
         let new_hashes = if snapshot.block_hashes.is_empty()
             && let Some(prep) = &snapshot.prepared
         {
-            backend::block_hashes(&prep.members, &snapshot.tone, &snapshot.entry.identity, snapshot.ambient)
+            backend::block_hashes(&prep.members, &snapshot.tone, &snapshot.entry.identity, snapshot.ambient,
+            )
         } else {
             snapshot.block_hashes
         };
@@ -696,7 +697,7 @@ impl Instruments {
                     && let Some(controls) = hit.controls_for(&request.note_ids)
                 {
                     let frames = hit.pitch.len();
-                    let players = hit.member_pitch.len();
+                    let players = request.players;
                     if hit.pitch_only {
                         tx.send(Ok(Update::CachedPitch {
                             frames,
@@ -709,10 +710,12 @@ impl Instruments {
                         wake.request_repaint();
                     } else {
                         let waveform_path = request.waveform.as_ref().ok().and_then(|w| w.as_ref().map(|s| s.path.clone()));
-                        tx.send(Ok(Update::Prepared { frames, players, controls })).map_err(|_|"Instrument render cancelled")?;
+                        tx.send(Ok(Update::Prepared { frames, players, controls,
+                            })).map_err(|_|"Instrument render cancelled")?;
                         for (member, values) in hit.member_pitch.into_iter().enumerate() {
                             if !values.is_empty() {
-                                tx.send(Ok(Update::Pitch { member, at: 0, values })).map_err(|_|"Instrument render cancelled")?;
+                                tx.send(Ok(Update::Pitch { member, at: 0, values,
+                                    })).map_err(|_|"Instrument render cancelled")?;
                             }
                         }
                         let mut at = 0;
@@ -833,7 +836,8 @@ impl Instruments {
                                         };
                                         let suffix_chunks = if restored.end_frame < frames {
                                             prev.source
-                                                .chunks_in_range(suffix_start_sample, prev.frames * HOP_SAMPLES)
+                                                .chunks_in_range(suffix_start_sample, prev.frames * HOP_SAMPLES,
+                                                )
                                         } else {
                                             Vec::new()
                                         };
@@ -842,7 +846,9 @@ impl Instruments {
                                         let prefix_member_pitch = prev
                                             .member_pitch
                                             .iter()
-                                            .map(|mp| mp[..restored.start_frame.min(mp.len())].to_vec())
+                                            .map(|mp| {
+                                                    mp[..restored.start_frame.min(mp.len())].to_vec()
+                                                })
                                             .collect();
                                         let (suffix_pitch, suffix_member_pitch) =
                                             if restored.end_frame < prev.pitch.len() {
@@ -882,11 +888,13 @@ impl Instruments {
                                                         at: frame_at,
                                                         values: values.clone(),
                                                     }))
-                                                    .map_err(|_| "Instrument render cancelled")?;
+                                                    .map_err(|_| "Instrument render cancelled",
+                                                        )?;
                                                 }
                                             }
                                             let samples = block.source.len() / width;
-                                            tx.send(Ok(Update::Source(emit_at, block.source.clone())))
+                                            tx.send(Ok(Update::Source(emit_at, block.source.clone(),
+                                                )))
                                                 .map_err(|_| "Instrument render cancelled")?;
                                             emit_at += samples;
                                             frame_at += block.frames;
@@ -901,7 +909,8 @@ impl Instruments {
                                         return Ok(Update::Complete {
                                             persist: true,
                                             snapshot: Some(CompletedSnapshot {
-                                                raw_notes: std::mem::take(&mut request.raw_notes),
+                                                raw_notes: std::mem::take(&mut request.raw_notes,
+                                                    ),
                                                 tone: std::mem::take(&mut request.tone),
                                                 prepared: Some(prepared_group),
                                                 block_hashes: new_hashes,
@@ -928,7 +937,8 @@ impl Instruments {
                         }
                     }
 
-                    if let Some((prev, eval_begin, eval_end, _dirty_begin, _dirty_end, reuse_suffix)) = chosen_partial {
+                    if let Some((prev, eval_begin, eval_end, _dirty_begin, _dirty_end, reuse_suffix,
+                        )) = chosen_partial {
                         let width = 8 * players.max(1);
                         let eval_samples = (eval_end - eval_begin) * HOP_SAMPLES;
                         let fade_samples = super::stitch::FADE_CONTROL_FRAMES * HOP_SAMPLES;
@@ -1082,9 +1092,7 @@ impl Instruments {
                 let (ambient, players, offset) = (request.ambient, request.players, request.offset);
                 let session = request.session.as_mut().unwrap();
                 loop {
-                    let splice_bounds = session.splice.as_ref().map(|s| {
-                        (s.splice_in_frame, s.splice_out_frame)
-                    });
+                    let splice_bounds = session.splice.as_ref().map(|s| (s.splice_in_frame, s.splice_out_frame));
                     let eval_begin_sample = session.splice.as_ref().map_or(0, |s| s.eval_begin_sample);
                     let finished = session.stream.advance_with_pitch(
                         stop.clone(),
@@ -1093,7 +1101,8 @@ impl Instruments {
                                 let parts = splice.push_chunk(eval_begin_sample + at, &pcm);
                                 if !parts.is_empty() {
                                     for (emit_at, out_pcm) in parts {
-                                        tx.send(Ok(Update::Source(emit_at, Arc::from(out_pcm))))
+                                        tx.send(Ok(Update::Source(emit_at, Arc::from(out_pcm),
+                                            )))
                                             .map_err(|_| "Instrument render cancelled")?;
                                     }
                                     wake.request_repaint();
@@ -1106,7 +1115,9 @@ impl Instruments {
                             Ok(())
                         },
                         &mut |member, at, values| {
-                            let (clip_lo, clip_hi) = splice_bounds.map_or((0, usize::MAX), |(lo, hi)| (lo, hi.unwrap_or(usize::MAX)));
+                            let (clip_lo, clip_hi) = splice_bounds.map_or((0, usize::MAX), |(lo, hi)| {
+                                        (lo, hi.unwrap_or(usize::MAX))
+                                    });
                             let start = at.max(clip_lo);
                             let end = (at + values.len()).min(clip_hi);
                             if end > start {
@@ -1160,7 +1171,8 @@ impl Instruments {
                         return Ok(Update::Yield(request));
                     }
                 }
-            });
+            },
+            );
             let _=tx.send(result);
             wake.request_repaint();
         });
@@ -1178,7 +1190,8 @@ impl Instruments {
     }
     /// Keeps the finished render of `reference` for identical future requests.
     fn remember(&mut self, reference: u64, persist: bool) {
-        let (Some(job), Some(output)) = (self.jobs.get(&reference), self.outputs.get(&reference)) else { return };
+        let (Some(job), Some(output)) = (self.jobs.get(&reference), self.outputs.get(&reference)) else { return;
+        };
         let Some(controls) = job.note_ids.iter().map(|id| output.controls.get(id).cloned()).collect() else {
             return;
         };
@@ -1260,9 +1273,9 @@ impl Instruments {
                     continue;
                 };
                 let note_issues = crate::synthesis::plan::note_issues::timeline(
-                    group.notes.iter().map(|note|
-                        (note.id, note.onset, note.duration, note.pitch, note.muted())),
-                );
+                    group.notes.iter().map(|note| {
+                        (note.id, note.onset, note.duration, note.pitch, note.muted())
+                    }), true);
                 let (transpose,players)=match super::performance::transpose(reference).and_then(|t|super::players(reference).map(|n|(t,n))) {
                     Ok(value)=>value,
                     Err(error)=>{
@@ -1272,7 +1285,9 @@ impl Instruments {
                         self.errors.insert(id,error);continue;
                     }
                 };
-                let playable = |note: &&crate::model::Note| !note.muted() && !note_issues.contains_key(&note.id);
+                let playable = |note: &&crate::model::Note| {
+                    !note.muted() && !note_issues.contains_key(&note.id)
+                };
                 let onsets:std::collections::BTreeSet<_>=group.notes.iter().filter(playable).map(|n|n.onset).collect();
                 let ends:std::collections::BTreeSet<_>=group.notes.iter().filter(playable).map(|n|n.onset+n.duration).collect();
                 let mut notes:Vec<_>=group.notes.iter().filter(playable).filter_map(|n|{
@@ -1292,7 +1307,8 @@ impl Instruments {
                         "dynamic":n.attributes.get("dynamic").cloned().unwrap_or(json!(0.5)),
                         "automatic_dynamics":!n.attributes.get("dynamic").is_some_and(Value::is_number),
                         "automatic_articulations":n.attributes.get("articulationsFixed").and_then(Value::as_bool)==Some(false),
-                        "direction":reference.extra.get("voice").and_then(|v|v.get("performanceDirection")).cloned().unwrap_or(json!("")),
+                        "direction":reference.extra.get("voice").and_then(|v|v.get("performanceDirection")).or_else(||track.main_ref.extra.get("voice").and_then(|v|v.get("performanceDirection")))
+                            .cloned().unwrap_or(json!("")),
                         "articulations":n.attributes.get("articulations").cloned().unwrap_or(json!([])),
                         "vibrato_depth":n.attributes.get("dF0VbrMod").cloned().unwrap_or(json!(1.0)),
                         "vibrato_frequency":n.attributes.get("fF0VbrMod").cloned().unwrap_or(json!(0.0)),
@@ -1318,12 +1334,16 @@ impl Instruments {
                     continue;
                 }
                 let first = notes[0]["start"].as_i64().unwrap();
-                let offset = (first - 100) * 240;
+                let origin = (first - 100).div_euclid(8) * 8;
+                let offset = origin * 240;
                 for n in &mut notes {
-                    n["start"] = json!(n["start"].as_i64().unwrap() - first + 100);
+                    n["start"] = json!(n["start"].as_i64().unwrap() - origin);
                 }
-                let frames = notes.last().map_or(0, |n| n["start"].as_i64().unwrap_or(0) + n["length"].as_i64().unwrap_or(0) + 100).max(0) as usize;
-                let tone = match super::performance::tone_shift(&project.time, group, reference, offset, frames) {
+                let frames = notes.iter().map(|note| {
+                    note["start"].as_i64().unwrap() + note["length"].as_i64().unwrap() + 100
+                }).max().unwrap_or(0).max(0) as usize;
+                let tone = match super::performance::tone_shift(&project.time, group, reference, offset, frames,
+                ) {
                     Ok(tone) => tone,
                     Err(error) => {
                         self.outputs.remove(&id);self.pending.remove(&id);self.requests.remove(&id);
@@ -1337,7 +1357,8 @@ impl Instruments {
                     if let Some(note) = n.as_object_mut() { note.remove("id"); }
                     n
                 }).collect();
-                let encode = |notes: &Vec<Value>| serde_json::to_vec(&(
+                let encode = |notes: &Vec<Value>| {
+                    serde_json::to_vec(&(
                     selected,
                     offset,
                     notes,
@@ -1368,7 +1389,8 @@ impl Instruments {
                             )
                         }),
                 ))
-                .unwrap();
+                .unwrap()
+                };
                 let hash = xxhash_rust::xxh3::xxh3_64(&encode(&notes));
                 let key = xxhash_rust::xxh3::xxh3_64(&encode(&anonymous));
                 if self.hashes.get(&id) == Some(&hash) {
@@ -1378,15 +1400,13 @@ impl Instruments {
                 self.errors.remove(&id);
                 self.jobs.remove(&id);
                 let raw_notes = notes.clone();
-                let last = notes.last().unwrap();
-                let weight = (last["start"].as_i64().unwrap() + last["length"].as_i64().unwrap() + 100)
-                    .max(0) as usize;
-                let weight = weight.min(STREAM_WORKING_FRAMES) * players.max(1);
-                let end =
-                    ((last["start"].as_i64().unwrap() + last["length"].as_i64().unwrap() + 100)
-                        * 240
-                        + offset)
-                        .max(0) as usize;
+                let voice_rows: Vec<_> = notes.iter().map(|note| {
+                    let start = note["start"].as_i64().unwrap();
+                    (start, start + note["length"].as_i64().unwrap(), note["pitch"].as_f64().unwrap())
+                }).collect();
+                let voice_count = super::polyphony::voices(&voice_rows).len();
+                let weight = frames.min(STREAM_WORKING_FRAMES) * players.max(1) * voice_count;
+                let end = (frames as i64 * 240 + offset).max(0) as usize;
                 let wf_path = waveform.as_ref().ok().and_then(|w| w.as_ref().map(|s| s.path.clone()));
                 if let Some(hit) = self.cache.get(key)
                     && let Some(controls) = hit.controls_for(&note_ids)
@@ -1425,7 +1445,8 @@ impl Instruments {
                         member_pitch: hit.member_pitch.clone(),
                         controls: controls_map,
                         source,
-                    });
+                    },
+                    );
                     continue;
                 }
                 let prev = self
@@ -1445,7 +1466,8 @@ impl Instruments {
                     })
                     .cloned();
                 if let Some(prev_ref) = &prev {
-                    self.pending.insert(id, hint_dirty_range(prev_ref, &raw_notes, &tone, offset, end));
+                    self.pending.insert(id, hint_dirty_range(prev_ref, &raw_notes, &tone, offset, end),
+                    );
                 } else {
                     self.outputs.remove(&id);
                     self.pending.insert(id, offset.max(0) as usize..end);
@@ -1499,8 +1521,11 @@ impl Instruments {
         let mut specifications=Vec::new();
         for track in &project.tracks {
             if track.instrument.is_none(){continue;}
-            let Some(entry)=self.for_track(track).cloned() else {continue};
-            let references:Vec<_>=track.references().filter(|r|!r.mute && !self.errors.contains_key(&r.id) && self.outputs.contains_key(&r.id)).map(|r|r.id).collect();
+            let Some(entry)=self.for_track(track).cloned() else {continue;
+            };
+            let references:Vec<_>=track.references().filter(|r| {
+                    !r.mute && !self.errors.contains_key(&r.id) && self.outputs.contains_key(&r.id)
+                }).map(|r|r.id).collect();
             if references.is_empty(){continue;}
             let effects=match track.mixer.get("fxParams") {
                 Some(value)=>crate::synthesis::effects::Configuration::read(value),None=>Ok(Default::default()),
@@ -1509,10 +1534,12 @@ impl Instruments {
             let performance:Result<Vec<_>,String>=references.iter().map(|id| {
                 let reference=track.references().find(|r|r.id==*id).ok_or("Instrument group reference missing")?;
                 let group=project.group(&reference.group_id).ok_or("Instrument group missing")?;
-                super::performance::Performance::read(&project.time,group,reference,entry.gain_db)
+                super::performance::Performance::read(&project.time,group,reference,entry.gain_db,
+                    )
             }).collect();
             let performance=match performance {Ok(v)=>v,Err(e)=>{for id in references {self.errors.insert(id,e.clone());self.mix_errors.insert(id,e.clone());}continue;}};
-            let microphones=super::microphones::Configuration::read(track.mixer.get("micParams"),&entry.microphones,entry.room.as_deref());
+            let microphones=super::microphones::Configuration::read(track.mixer.get("micParams"),&entry.microphones,entry.room.as_deref(),
+            );
             let microphones=match microphones {Ok(v)=>v,Err(e)=>{for id in references {self.errors.insert(id,e.clone());self.mix_errors.insert(id,e.clone());}continue;}};
             let room=microphones.room.name.clone();
             let mut mic_names = entry.microphones.clone();
@@ -1523,10 +1550,12 @@ impl Instruments {
                 .map(|m|(m.len(),m.modified().ok()));
             let inputs:Vec<_>=references.iter().map(|id|(id,self.hashes.get(id))).collect();
             let analysis_source_hash = xxhash_rust::xxh3::xxh3_64(
-                &serde_json::to_vec(&(&inputs, &entry.identity, &mic_names, &room, &room_pack, &room_identity, &performance)).unwrap(),
+                &serde_json::to_vec(&(&inputs, &entry.identity, &mic_names, &room, &room_pack, &room_identity, &performance,
+                )).unwrap(),
             );
             let mix_hash = xxhash_rust::xxh3::xxh3_64(
-                &serde_json::to_vec(&(&references, &mic_names, &room, &room_pack, &room_identity, track.mixer.get("fxParams"), &performance)).unwrap(),
+                &serde_json::to_vec(&(&references, &mic_names, &room, &room_pack, &room_identity, track.mixer.get("fxParams"), &performance,
+                )).unwrap(),
             );
             let mut hash = xxhash_rust::xxh3::xxh3_64(&serde_json::to_vec(&(&inputs, mix_hash)).unwrap());
             let awaiting = references.iter().any(|id| {
@@ -1540,7 +1569,8 @@ impl Instruments {
                 hash = existing.spec_hash();
             }
             specifications.push(super::mixing::Specification {id:track.id,hash,mix_hash,analysis_source_hash,references,entry,mic_names,mic_gains,room,room_pack,effects,performance,
-                accept_any_v4_signature: self.settings.accept_any_v4_signature});
+                accept_any_v4_signature: self.settings.accept_any_v4_signature,
+            });
         }
         self.mixer.sync(specifications,&self.outputs);
         self.sync_needed = false;
@@ -1560,10 +1590,12 @@ fn context_block_key(
     zero_gru_weights: bool,
 ) -> u64 {
     let mut h = super::stitch::Fnv1a64::new();
-    h.write_u64(block.checked_sub(1).and_then(|i| hashes.get(i)).copied().unwrap_or(0));
+    h.write_u64(block.checked_sub(1).and_then(|i| hashes.get(i)).copied().unwrap_or(0),
+    );
     h.write_u64(hashes[block]);
     h.write_u64(hashes.get(block + 1).copied().unwrap_or(0));
-    h.write(&[trill_vibrato as u8, local_performance as u8, zero_gru_weights as u8]);
+    h.write(&[trill_vibrato as u8, local_performance as u8, zero_gru_weights as u8,
+    ]);
     if let Some(p) = waveform {
         h.write_str(&p.to_string_lossy());
     }
@@ -1846,10 +1878,15 @@ fn hint_dirty_range(
         .map_or(prev.frames, |s| s.max(0) as usize);
     let mut dirty_end = new_notes
         .last()
-        .map_or(0, |n| (n["start"].as_i64().unwrap_or(0) + n["length"].as_i64().unwrap_or(0)).max(0) as usize);
+        .map_or(0, |n| {
+        (n["start"].as_i64().unwrap_or(0) + n["length"].as_i64().unwrap_or(0)).max(0) as usize
+    });
     if prev.raw_notes.len() == new_notes.len() {
         let suffix = (0..min_n)
-            .position(|k| !note_json_eq(&prev.raw_notes[prev.raw_notes.len() - 1 - k], &new_notes[new_notes.len() - 1 - k]))
+            .position(|k| {
+                !note_json_eq(&prev.raw_notes[prev.raw_notes.len() - 1 - k], &new_notes[new_notes.len() - 1 - k],
+                )
+            })
             .unwrap_or(min_n);
         if let Some(last_dirty) = new_notes.get(new_notes.len().saturating_sub(suffix)) {
             dirty_end = (last_dirty["start"].as_i64().unwrap_or(0) + last_dirty["length"].as_i64().unwrap_or(0)).max(0) as usize;

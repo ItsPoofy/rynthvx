@@ -56,7 +56,7 @@ pub(super) fn draw(app:&App,ui:&Ui,canvas:Rect,groups:&[SceneGroup]) {
     let painter=ui.painter().with_clip_rect(canvas.intersect(ui.clip_rect()));
     for group in groups {
         let issues=crate::synthesis::plan::note_issues::timeline(group.notes.iter().map(|n|
-            (n.id,n.onset,n.duration,n.pitch.saturating_add(group.reference.pitch_offset),n.muted())));
+            (n.id,n.onset,n.duration,n.pitch.saturating_add(group.reference.pitch_offset),n.muted())),app.editor.current_track().is_instrument());
         for note in &group.notes {
             let Some(label)=label_rect(app,canvas,&group.reference,note) else {continue;};
             let (computed,error)=readback(app,&group.reference,note);

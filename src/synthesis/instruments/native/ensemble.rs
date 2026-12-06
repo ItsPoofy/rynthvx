@@ -1,45 +1,65 @@
-use super::{Result, archive::Archive, render, score::Note, wave_stream::WaveStream};
 use super::super::{EffectiveNote, Entry, InstrumentSettings};
-use std::{collections::VecDeque, ops::Range, sync::{Arc, atomic::AtomicBool}};
+use super::{Result, archive::Archive, render, score::Note, wave_stream::WaveStream};
+use std::{
+    collections::VecDeque,
+    ops::Range,
+    sync::{Arc, atomic::AtomicBool},
+};
 
 struct Member {
     stream: WaveStream,
     pending: VecDeque<f32>,
     complete: bool,
+    player: usize,
 }
 pub struct EnsembleStream {
     members: Vec<Member>,
     published: usize,
     pub(crate) frames: usize,
     pub(crate) eval_begin: usize,
+    players: usize,
 }
 
 fn fnv(bytes: &[u8], mut state: u64) -> u64 {
-    for &byte in bytes { state=(state^u64::from(byte)).wrapping_mul(0x100000001b3); }
+    for &byte in bytes {
+        state = (state ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+    }
     state
 }
-fn combine(a:u64,b:u64)->u64 {
-    a^b.wrapping_add(a<<6).wrapping_add(a>>2).wrapping_add(0x9e3779b9)
+fn combine(a: u64, b: u64) -> u64 {
+    a ^ b
+        .wrapping_add(a << 6)
+        .wrapping_add(a >> 2)
+        .wrapping_add(0x9e3779b9)
 }
-fn pitch_offsets(notes:&[Note],member:u32)->Result<Vec<f64>> {
-    let raw=notes.iter().map(|note| {
-        if note.duration_ticks==0 {return Err("Instrument ensemble requires original note duration".into());}
-        let pitch=note.pitch as f32;
-        let pitch=if pitch==0. {0.}else{pitch};
-        let a=fnv(&note.duration_ticks.to_le_bytes(),0xcbf29ce484222325);
-        let b=fnv(&pitch.to_le_bytes(),0xcbf29ce484222325);
-        let seed=note.pitch_seed.wrapping_add(member.wrapping_mul(7919));
-        let h=combine(combine(a,b),fnv(&seed.to_le_bytes(),0xffff9ce484222325));
-        let draw=(h.wrapping_mul(0x5deece66d).wrapping_add(11)>>16) as u32;
-        Ok(((draw as f32*2f32.powi(-32)).min(0.999_999_9)-0.5) as f64)
-    }).collect::<Result<Vec<_>>>()?;
-    Ok(notes.iter().enumerate().map(|(i,n)| {
-        let mut total=0f64;
-        for delta in -2isize..=2 {
-            total+=raw[(i as isize+delta).clamp(0,raw.len() as isize-1) as usize];
-        }
-        (total*f64::from(n.pitch_dispersion))/5.
-    }).collect())
+fn pitch_offsets(notes: &[Note], member: u32) -> Result<Vec<f64>> {
+    let raw = notes
+        .iter()
+        .map(|note| {
+            if note.duration_ticks == 0 {
+                return Err("Instrument ensemble requires original note duration".into());
+            }
+            let pitch = note.pitch as f32;
+            let pitch = if pitch == 0. { 0. } else { pitch };
+            let a = fnv(&note.duration_ticks.to_le_bytes(), 0xcbf29ce484222325);
+            let b = fnv(&pitch.to_le_bytes(), 0xcbf29ce484222325);
+            let seed = note.pitch_seed.wrapping_add(member.wrapping_mul(7919));
+            let h = combine(combine(a, b), fnv(&seed.to_le_bytes(), 0xffff9ce484222325));
+            let draw = (h.wrapping_mul(0x5deece66d).wrapping_add(11) >> 16) as u32;
+            Ok(((draw as f32 * 2f32.powi(-32)).min(0.999_999_9) - 0.5) as f64)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(notes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| {
+            let mut total = 0f64;
+            for delta in -2isize..=2 {
+                total += raw[(i as isize + delta).clamp(0, raw.len() as isize - 1) as usize];
+            }
+            (total * f64::from(n.pitch_dispersion)) / 5.
+        })
+        .collect())
 }
 
 pub(crate) struct PreparedGroup {
@@ -60,55 +80,82 @@ pub(crate) fn prepare_group(
     cancel: Arc<AtomicBool>,
     waveform: Option<&std::path::Path>,
 ) -> Result<PreparedGroup> {
-    let (main, wave_archive, members) =
-        prepare_inputs(settings, entry, notes, ambient, players, cancel, waveform)?;
-    let frames = members.first().map_or(0, |m| m.frames);
-    let players = members.len();
-    let controls = members.first().map_or_else(Vec::new, |m| m.controls.clone());
-    Ok(PreparedGroup {
-        main,
-        wave_archive,
-        members,
-        frames,
-        players,
-        controls,
-    })
-}
-
-pub(crate) fn prepare_inputs(
-    settings: &InstrumentSettings,
-    entry: &Entry,
-    notes: Vec<serde_json::Value>,
-    ambient: u32,
-    players: usize,
-    cancel: Arc<AtomicBool>,
-    waveform: Option<&std::path::Path>,
-) -> Result<(Arc<Archive>, Arc<Archive>, Vec<render::PreparedMember>)> {
     if !(1..=128).contains(&players) {
         return Err("Invalid instrument player count".into());
     }
-    let notes = notes
+    let mut notes = notes
         .into_iter()
         .map(serde_json::from_value)
         .collect::<std::result::Result<Vec<Note>, _>>()
         .map_err(|e| format!("Instrument score: {e}"))?;
+    super::score::validate(&notes)?;
+    super::score::assign_performance_origins(&mut notes);
+    let voices = super::super::polyphony::voices(
+        &notes
+            .iter()
+            .map(|note| {
+                (
+                    note.start as i64,
+                    (note.start + note.length) as i64,
+                    note.pitch,
+                )
+            })
+            .collect::<Vec<_>>(),
+    );
+    let frames = notes
+        .iter()
+        .map(|note| note.start + note.length)
+        .max()
+        .expect("validated notes")
+        + 100;
     let main = super::archive::Archive::open(&entry.main, settings.accept_any_v4_signature)?;
     let auxiliary = if settings.local_performance {
         None
     } else {
-        Some(super::auxiliary::open(entry, settings.accept_any_v4_signature)?)
+        Some(super::auxiliary::open(
+            entry,
+            settings.accept_any_v4_signature,
+        )?)
     };
     let wave_archive = match waveform {
         Some(path) => super::open_waveform(path, settings.accept_any_v4_signature)?,
         None => main.clone(),
     };
-    let indices: Vec<_> = (0..players).collect();
+    let indices: Vec<_> = (0..voices.len() * players).collect();
     // 1.1.0b1 constructor 91ae0 dispatches member preparation through
     // parallel range body 13a830, retaining one stream state per member.
-    let prepared = super::compute::map(&indices, cancel.clone(), |&member| {
-        let mut input = notes.clone();
+    let prepared = super::compute::map(&indices, cancel.clone(), |&index| {
+        let member = index % players;
+        let voice = &voices[index / players];
+        let mut input: Vec<_> = voice.iter().map(|&index| notes[index].clone()).collect();
+        if voices.len() > 1 {
+            let exact_connections: Vec<_> = input
+                .iter()
+                .map(|note| (note.linked_before, note.linked_after))
+                .collect();
+            for note in &mut input {
+                note.linked_before = false;
+                note.linked_after = false;
+            }
+            let rows: Vec<_> = input
+                .iter()
+                .map(|note| {
+                    (
+                        note.start as i64,
+                        (note.start + note.length) as i64,
+                        note.pitch,
+                    )
+                })
+                .collect();
+            for (left, right) in super::super::polyphony::connected_pairs(&rows) {
+                if exact_connections[left].1 && exact_connections[right].0 {
+                    input[left].linked_after = true;
+                    input[right].linked_before = true;
+                }
+            }
+        }
         if players > 1 {
-            let offsets = pitch_offsets(&notes, member as u32)?;
+            let offsets = pitch_offsets(&input, member as u32)?;
             for (note, offset) in input.iter_mut().zip(offsets) {
                 note.pitch = ((note.pitch as f32 as f64 + offset) as f32) as f64;
                 let delta = (member as u32).wrapping_mul(7919);
@@ -131,9 +178,27 @@ pub(crate) fn prepare_inputs(
             cancel.clone(),
             &main,
             auxiliary.as_ref(),
+            frames,
         )
     })?;
-    Ok((main, wave_archive, prepared))
+    let mut controls = vec![None; notes.len()];
+    for (voice, member) in voices.iter().zip(prepared.iter().step_by(players)) {
+        for (&index, control) in voice.iter().zip(&member.controls) {
+            controls[index] = Some(control.clone());
+        }
+    }
+    let controls = controls
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+        .ok_or("Instrument voices lost note controls")?;
+    Ok(PreparedGroup {
+        main,
+        wave_archive,
+        members: prepared,
+        frames,
+        players,
+        controls,
+    })
 }
 
 pub(crate) fn start_window(
@@ -145,7 +210,10 @@ pub(crate) fn start_window(
     cancel: Arc<AtomicBool>,
 ) -> Result<EnsembleStream> {
     let frames = prepared.first().map_or(0, |m| m.frames);
-    let members = super::compute::map(prepared, cancel.clone(), |member| {
+    let players = prepared.first().map_or(1, |member| member.players);
+    let indices: Vec<_> = (0..prepared.len()).collect();
+    let members = super::compute::map(&indices, cancel.clone(), |&index| {
+        let member = &prepared[index];
         if member.frames != frames {
             return Err("Instrument member frame clocks disagree".into());
         }
@@ -161,6 +229,7 @@ pub(crate) fn start_window(
             stream,
             pending: VecDeque::new(),
             complete: false,
+            player: index % players,
         })
     })?;
     Ok(EnsembleStream {
@@ -168,18 +237,42 @@ pub(crate) fn start_window(
         published: 0,
         frames,
         eval_begin: eval_window.start,
+        players,
     })
 }
 
 /// `tone` holds the per-model-frame tone-shift ratio (empty: no shift).
-#[expect(clippy::too_many_arguments, reason = "Native synthesis contract keeps independent signal inputs, output buffers and cancellation explicit")]
-pub fn prepare(settings:&InstrumentSettings,entry:&Entry,notes:Vec<serde_json::Value>,tone:&[f32],
-    ambient:u32,players:usize,cancel:Arc<AtomicBool>,
-    waveform:Option<&std::path::Path>)->Result<EnsembleStream> {
-    let (main, wave_archive, prepared) =
-        prepare_inputs(settings, entry, notes, ambient, players, cancel.clone(), waveform)?;
-    let frames = prepared.first().map_or(0, |m| m.frames);
-    start_window(main, wave_archive, &prepared, tone, 0..frames, cancel)
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Native synthesis contract keeps independent signal inputs, output buffers and cancellation explicit"
+)]
+pub fn prepare(
+    settings: &InstrumentSettings,
+    entry: &Entry,
+    notes: Vec<serde_json::Value>,
+    tone: &[f32],
+    ambient: u32,
+    players: usize,
+    cancel: Arc<AtomicBool>,
+    waveform: Option<&std::path::Path>,
+) -> Result<EnsembleStream> {
+    let group = prepare_group(
+        settings,
+        entry,
+        notes,
+        ambient,
+        players,
+        cancel.clone(),
+        waveform,
+    )?;
+    start_window(
+        group.main,
+        group.wave_archive,
+        &group.members,
+        tone,
+        0..group.frames,
+        cancel,
+    )
 }
 impl EnsembleStream {
     pub fn ready(&self) -> usize {
@@ -200,7 +293,7 @@ impl EnsembleStream {
         emit: &mut impl FnMut(usize, Vec<f32>) -> Result<()>,
         emit_pitch: &mut impl FnMut(usize, usize, &[f32]) -> Result<()>,
     ) -> Result<bool> {
-        let count = self.members.len();
+        let count = self.players;
         let ready = self
             .members
             .iter()
@@ -230,13 +323,19 @@ impl EnsembleStream {
                 emit_pitch(index, at, new_pitch)?;
             }
         }
-        let available = self.members.iter().map(|m| m.pending.len() / 8).min().unwrap_or(0);
+        let available = self
+            .members
+            .iter()
+            .map(|m| m.pending.len() / 8)
+            .min()
+            .unwrap_or(0);
         if available > 0 {
-            let mut output = Vec::with_capacity(available * 8 * count);
-            for _ in 0..available {
+            let mut output = vec![0.0; available * 8 * count];
+            for frame in 0..available {
                 for member in &mut self.members {
-                    for _ in 0..8 {
-                        output.push(member.pending.pop_front().unwrap());
+                    let begin = (frame * count + member.player) * 8;
+                    for destination in &mut output[begin..begin + 8] {
+                        *destination += member.pending.pop_front().unwrap();
                     }
                 }
             }
