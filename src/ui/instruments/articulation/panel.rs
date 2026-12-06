@@ -33,6 +33,7 @@ pub(in crate::ui::instruments) fn show(app: &mut App, ui: &mut Ui) {
                 Label::new(
                     RichText::new(crate::i18n::t("Articulation")).font(section_title_font()),
                 )
+                .halign(Align::Min)
                 .truncate(),
             );
             if ui
