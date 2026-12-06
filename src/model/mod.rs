@@ -22,6 +22,7 @@ pub use instrument::*;
 pub use language::*;
 pub use phoneme_catalog::*;
 pub use performance::*;
+pub use note_defaults::Sv1NoteMode;
 pub use pitch::{PitchControl, PitchCurve, PitchPoint};
 pub use project::*;
 pub use retakes::*;

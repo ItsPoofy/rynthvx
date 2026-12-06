@@ -68,13 +68,13 @@ impl NativeRenderer {
             None
         };
         let at = |global: f64| -> Result<(super::ControlSample, f32)> {
-            let control = controls.sample(global)?;
-            control.validate(controls.pitch_mode())?;
             let mut midi = baseline.as_ref().map(|p| p.sample(global)).unwrap_or(0.0);
             if let Some(curve) = &automatic
                 && midi != 0.0 {
                     midi += f64::from(curve.sample(global));
                 }
+            let control = controls.sample(global, (midi > 0.0).then_some(midi))?;
+            control.validate(controls.pitch_mode())?;
             midi = control.midi_pitch.unwrap_or(midi) + control.pitch_deviation_semitones;
             Ok((control, (440.0 * 2.0f64.powf((midi - 69.0) / 12.0)) as f32))
         };
@@ -154,13 +154,7 @@ impl NativeRenderer {
                 break;
             };
             generated_pitch_hz.push(if in_note { desired } else { 0.0 });
-            if !physical.source_pitch.is_finite() || physical.source_pitch>700.0 {
-                return Err(Error::Format("release stored pitch wrapper"));
-            }
-            let acoustic_pitch=(f64::from(desired)*physical.source_pitch.exp()) as f32;
-            if !acoustic_pitch.is_finite() {
-                return Err(Error::Format("release finite source pitch"));
-            }
+            let acoustic_pitch = control.source_pitch_hz(desired, physical.source_pitch)?;
             self.release.apply(&mut physical, acoustic_pitch, control)?;
             if sp.iter().any(|&x| x >= -6.0) {
                 let residual = self

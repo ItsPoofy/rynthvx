@@ -4,7 +4,7 @@ use crate::{
 };
 use eframe::egui::*;
 
-pub(super) fn show(ui: &mut Ui, duration_unavailable: Option<&str>) -> Option<RetakeComponent> {
+pub(super) fn show(ui: &mut Ui, duration_unavailable: Option<&str>, pitch_unavailable: Option<&str>) -> Option<RetakeComponent> {
     let width = ((ui.available_width() - 4.0) * 0.5).max(1.0);
     let mut clicked = None;
     ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
@@ -16,6 +16,8 @@ pub(super) fn show(ui: &mut Ui, duration_unavailable: Option<&str>) -> Option<Re
             for component in row {
                 let reason = if component == RetakeComponent::Duration {
                     duration_unavailable
+                } else if component == RetakeComponent::Pitch {
+                    pitch_unavailable
                 } else {
                     None
                 };

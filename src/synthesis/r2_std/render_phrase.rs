@@ -34,10 +34,11 @@ impl ControlProvider for Neutral {
     fn pitch_mode(&self) -> PitchMode {
         self.0
     }
-    fn sample(&self, _seconds: f64) -> r2_std::Result<ControlSample> {
+    fn sample(&self, _seconds: f64, _predicted_midi: Option<f64>) -> r2_std::Result<ControlSample> {
         Ok(ControlSample {
             midi_pitch: None,
             pitch_deviation_semitones: 0.0,
+            jitter: 1.0,
             loudness_db: self.1[0],
             tension: self.1[1],
             breathiness: self.1[2],

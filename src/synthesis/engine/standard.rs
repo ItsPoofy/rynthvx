@@ -1,4 +1,5 @@
 mod controls;
+mod jitter;
 mod r1;
 mod r1_sections;
 mod r2;
@@ -40,6 +41,9 @@ impl StandardRenderer {
             if self.descriptor.configuration.family==crate::synthesis::voice::VoiceFamily::R2Std &&
                 note.attributes.get("phonemes").is_some_and(|value|value.as_array().is_none_or(|rows|!rows.is_empty())) {
                 errors.insert(note.id,"This voice does not support manual phoneme timing".into());
+            }
+            if let Err(error) = crate::synthesis::sv1_defaults::note_jitter(&note.attributes, &note.extensions) {
+                errors.insert(note.id, error.to_string());
             }
             let start=note.onset.0.saturating_add(input.content_offset.0);
             let begin=input.tempo.seconds_at(crate::synthesis::plan::GlobalBlick(start));

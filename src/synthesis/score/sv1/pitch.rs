@@ -22,12 +22,15 @@ struct PitchNote {
     pitch: f64,
     instant: bool,
     offset: f64,
+    offset_seconds: f64,
     left: f64,
     right: f64,
     left_depth: f64,
     right_depth: f64,
     start_seconds: f64,
     end_seconds: f64,
+    vibrato_end_seconds: f64,
+    vibrato_prefix_end: f64,
     vibrato: super::vibrato::Vibrato,
 }
 
@@ -97,7 +100,12 @@ impl LegacyPitch {
             // The note's own value, then its group and track voice defaults,
             // then R2's initial voice defaults.
             let read = |name: &str| {
-                let local = read_control(&note.attributes, generated, name)?;
+                // SV1 merges generated attributes only in automatic mode (4e4220).
+                let local = read_control(
+                    &note.attributes,
+                    if instant { generated } else { None },
+                    name,
+                )?;
                 let resolved = match local {
                     Some(value) => Some(value),
                     None => input
@@ -131,6 +139,7 @@ impl LegacyPitch {
                 pitch: f64::from(note.pitch) + detune / 100.0,
                 instant,
                 offset: read("tF0Offset")?.unwrap_or(0.0) * ticks_per_second,
+                offset_seconds: read("tF0Offset")?.unwrap_or(0.0),
                 left: window("tF0Left")?,
                 right: window("tF0Right")?,
                 left_depth: read("dF0Left")?.unwrap_or_default(),
@@ -140,8 +149,22 @@ impl LegacyPitch {
                     end.checked_add(input.content_offset.0)
                         .ok_or_else(|| VoiceError::new("Invalid saved pitch note end"))?,
                 )),
-                vibrato: super::vibrato::Vibrato::new(read)?,
+                vibrato_end_seconds: 0.0,
+                vibrato_prefix_end: 0.0,
+                vibrato: super::vibrato::Vibrato::new(
+                    read,
+                    QUARTER as f64 / 128.0 / ticks_per_second,
+                )?,
             });
+        }
+        notes.sort_by_key(|note| note.start);
+        let mut prefix_end = f64::NEG_INFINITY;
+        for index in 0..notes.len() {
+            let end = notes[index].end_seconds
+                + notes.get(index + 1).map_or(0.0, |next| next.offset_seconds);
+            prefix_end = prefix_end.max(end);
+            notes[index].vibrato_end_seconds = end;
+            notes[index].vibrato_prefix_end = prefix_end;
         }
         if notes.is_empty() {
             return Ok(None);
@@ -224,11 +247,22 @@ impl LegacyPitch {
             .vibrato_envelope
             .as_ref()
             .map_or(1.0, |curve| f64::from(curve.sample(tick, 1.0)));
-        let vibrato = note.vibrato.sample(
-            seconds - note.start_seconds,
-            note.end_seconds - seconds,
-            envelope,
-        );
+        // Native 4e2af0 lets vibrato extend to the next transition offset.
+        // Later active vibrato overwrites earlier notes, including across ties.
+        let vibrato = (0..after)
+            .rev()
+            // Stop once no earlier tail can reach this frame. Sampling a song
+            // without active vibrato must not scan every preceding note.
+            .take_while(|&index| self.notes[index].vibrato_prefix_end > seconds)
+            .find_map(|index| {
+                let note = &self.notes[index];
+                note.vibrato.sample(
+                    seconds - note.start_seconds,
+                    note.vibrato_end_seconds - seconds,
+                    envelope,
+                )
+            })
+            .unwrap_or(0.0);
         let manual = baseline + vibrato;
         Some(blend(manual, automatic.unwrap_or(baseline), weight))
     }

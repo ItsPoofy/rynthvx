@@ -15,7 +15,9 @@ cancel(cancellation)?;let local=i as f32*config.hop+guide.start;let global=origi
    let absolute=controls.absolute_pitch.sample_absolute(global);let deviation=controls.pitch_deviation.sample(global,0.);
    ensure((absolute.is_nan()||(0.0..=127.0).contains(&absolute))&&deviation.abs()<=48.,"R1 pitch control exceeds MIDI/deviation domain")?;
    let generated=if absolute.is_nan(){pitch.at(local)*2_f32.powf(controls.generated_pitch_shift as f32/12.)}else{440_f32*2_f32.powf((absolute as f32-69.)/12.)};
-   let target=(generated*2_f32.powf(deviation as f32/12.)+frame.contour*coefficient*guide.strength).max(30.);
+   let jitter=controls.jitter.sample(global,1.);
+   ensure((0.0..=2.0).contains(&jitter),"R1 jitter must be between 0 and 2")?;
+   let target=(generated*2_f32.powf(deviation as f32/12.)+frame.contour*coefficient*guide.strength*jitter as f32).max(30.);
    ensure(target.is_finite()&&target<=config.nyquist,"R1 target pitch exceeds spectrum domain")?;
    let loudness=controls.loudness.sample(global,0.);let voicing=controls.voicing.sample(global,1.);
    let tension=controls.tension.sample(global,0.);let breath=controls.breathiness.sample(global,0.);let gender=controls.gender.sample(global,0.);

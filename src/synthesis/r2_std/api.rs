@@ -19,6 +19,8 @@ pub(crate) enum PitchMode {
 pub(crate) struct ControlSample {
     pub midi_pitch: Option<f64>,
     pub pitch_deviation_semitones: f64,
+    /// Multiplier of the stored pronunciation's logarithmic pitch residual.
+    pub jitter: f64,
     pub loudness_db: f64,
     pub tension: f64,
     pub breathiness: f64,
@@ -27,6 +29,26 @@ pub(crate) struct ControlSample {
     pub tone_shift_cents: f64,
 }
 impl ControlSample {
+    /// Apply the retained source contour in its native logarithmic units.
+    /// Keeping authored F0 separate lets zero jitter flatten pronunciation
+    /// detail without erasing manual vibrato, pitch curves or transposition.
+    pub fn source_pitch_hz(&self, desired_hz: f32, logarithmic_residual: f64) -> Result<f32> {
+        if !desired_hz.is_finite()
+            || desired_hz <= 0.0
+            || !logarithmic_residual.is_finite()
+            || !(0.0..=2.0).contains(&self.jitter)
+        {
+            return Err(Error::Format(
+                "finite STD pitch and jitter in 0..2 required",
+            ));
+        }
+        let pitch = (f64::from(desired_hz) * (logarithmic_residual * self.jitter).exp()) as f32;
+        if !pitch.is_finite() || pitch <= 0.0 {
+            return Err(Error::Format("STD source pitch exceeds its finite range"));
+        }
+        Ok(pitch)
+    }
+
     pub fn validate(&self, mode: PitchMode) -> Result<()> {
         if [
             self.pitch_deviation_semitones,
@@ -46,7 +68,8 @@ impl ControlSample {
                 "finite controls and explicit complete-host MIDI required",
             ));
         }
-        if !(-48.0..=24.0).contains(&self.loudness_db)
+        if !(0.0..=2.0).contains(&self.jitter)
+            || !(-48.0..=24.0).contains(&self.loudness_db)
             || !(-2.0..=2.0).contains(&self.tension)
             || !(-2.0..=2.0).contains(&self.breathiness)
             || !(0.0..=1.0).contains(&self.voicing)
@@ -60,7 +83,7 @@ impl ControlSample {
 }
 pub(crate) trait ControlProvider: Send + Sync {
     fn pitch_mode(&self) -> PitchMode;
-    fn sample(&self, global_seconds: f64) -> Result<ControlSample>;
+    fn sample(&self, global_seconds: f64, predicted_midi: Option<f64>) -> Result<ControlSample>;
 }
 pub(crate) struct RealizedPhone {
     pub note_index: Option<usize>,
@@ -71,8 +94,19 @@ pub(crate) struct RealizedPhone {
 }
 pub(crate) enum RenderProgress<'a> {
     Stage(u8),
-    Prepared {origin:f64,hop:f64,phones:&'a [RealizedPhone],failures:&'a [NoteFailure]},
-    Pcm {origin:f64,samples:&'a [f32],pitch_origin:f64,hop:f64,pitch:&'a [f32]},
+    Prepared {
+        origin: f64,
+        hop: f64,
+        phones: &'a [RealizedPhone],
+        failures: &'a [NoteFailure],
+    },
+    Pcm {
+        origin: f64,
+        samples: &'a [f32],
+        pitch_origin: f64,
+        hop: f64,
+        pitch: &'a [f32],
+    },
 }
 #[derive(Clone, Debug)]
 pub(crate) struct NoteFailure {

@@ -12,22 +12,25 @@ pub(crate) struct Vibrato {
 
 impl Vibrato {
     /// `read` resolves R2 voice defaults, so only the phase can be unset.
-    pub(crate) fn new(read: impl Fn(&str) -> Result<Option<f64>>) -> Result<Self> {
+    pub(crate) fn new(
+        read: impl Fn(&str) -> Result<Option<f64>>,
+        minimum_fade: f64,
+    ) -> Result<Self> {
         let read = |name: &str| read(name).map(Option::unwrap_or_default);
         Ok(Self {
-            onset: read("tF0VbrStart")?,
-            fade_in: read("tF0VbrLeft")?.max(0.0),
-            fade_out: read("tF0VbrRight")?.max(0.0),
-            depth: read("dF0Vbr")? * read("dF0VbrMod")?,
+            onset: read("tF0VbrStart")?.max(0.0),
+            fade_in: read("tF0VbrLeft")?.max(minimum_fade),
+            fade_out: read("tF0VbrRight")?.max(minimum_fade),
+            depth: read("dF0Vbr")?,
             frequency: read("fF0Vbr")?,
             phase: read("pF0Vbr")?,
         })
     }
 
-    pub(crate) fn sample(self, elapsed: f64, remaining: f64, envelope: f64) -> f64 {
+    pub(crate) fn sample(self, elapsed: f64, remaining: f64, envelope: f64) -> Option<f64> {
         let time = elapsed - self.onset;
-        if time <= 0.0 || remaining < 0.0 || self.depth == 0.0 {
-            return 0.0;
+        if time < 0.0 || remaining <= 0.0 {
+            return None;
         }
         let fade = |time: f64, width: f64| {
             if width > 0.0 {
@@ -38,6 +41,6 @@ impl Vibrato {
         };
         let amplitude = fade(time, self.fade_in).min(fade(remaining, self.fade_out));
         let phase = std::f64::consts::TAU * self.frequency * time + self.phase;
-        0.5 * self.depth * envelope * amplitude * phase.sin()
+        Some(0.5 * self.depth * envelope * amplitude * phase.sin())
     }
 }

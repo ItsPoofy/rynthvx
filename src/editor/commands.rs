@@ -19,6 +19,9 @@ impl Editor {
             && let Some(mode) = self.default_note_mode()
         {
             note.musical_type = mode.id().into();
+            if self.group().and_then(|group| group.default_sv1_note_mode()) == Some(Sv1NoteMode::Manual) {
+                Sv1NoteMode::Manual.apply(&mut note);
+            }
         }
         let id = note.id;
         self.group_mut()?.notes.push(note);

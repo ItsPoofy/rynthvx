@@ -4,7 +4,7 @@ use std::{collections::HashMap,sync::atomic::AtomicBool};
 pub(crate) fn render(bank:&StdBank,notes:&[StdNote],controls:&StdControls,cancellation:&AtomicBool,emit:&mut dyn FnMut(super::RenderProgress<'_>)->Result<()>)->Result<StdAudio>{
  cancel(cancellation)?;controls.absolute_pitch.validate_missing(true)?;
  ensure(controls.generated_pitch_shift.is_finite()&&controls.generated_pitch_shift.abs()<=48.,"R1 generated pitch shift exceeds -48 to 48 semitones")?;
- for curve in [&controls.pitch_deviation,&controls.loudness,&controls.voicing,&controls.tension,&controls.breathiness,&controls.gender]{curve.validate()?;}
+ for curve in [&controls.pitch_deviation,&controls.jitter,&controls.loudness,&controls.voicing,&controls.tension,&controls.breathiness,&controls.gender]{curve.validate()?;}
  emit(super::RenderProgress::Stage(0))?;
  let score=Score::prepare(bank,notes,controls)?;
  if score.inputs.iter().skip(2).all(|input|input.silence){

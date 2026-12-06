@@ -2,7 +2,7 @@ use super::{Editor, clipboard::regions};
 use crate::model::{PitchControl, pitch::erase_curves};
 use std::collections::BTreeSet;
 
-const PITCH_NOTE_ATTRIBUTES: [&str; 12] = [
+const PITCH_NOTE_ATTRIBUTES: [&str; 13] = [
     "tF0Offset",
     "tF0Left",
     "tF0Right",
@@ -15,6 +15,7 @@ const PITCH_NOTE_ATTRIBUTES: [&str; 12] = [
     "pF0Vbr",
     "fF0Vbr",
     "dF0VbrMod",
+    "dF0Jitter",
 ];
 
 impl Editor {
@@ -161,6 +162,13 @@ impl Editor {
                     for key in PITCH_NOTE_ATTRIBUTES {
                         if note.attributes.remove(key).is_some() {
                             note_changed = true;
+                        }
+                    }
+                    if let Some(generated) = note.extra.get_mut("systemAttributes")
+                        .and_then(serde_json::Value::as_object_mut)
+                    {
+                        for key in PITCH_NOTE_ATTRIBUTES {
+                            note_changed |= generated.remove(key).is_some();
                         }
                     }
                     if note_changed {

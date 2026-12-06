@@ -160,7 +160,7 @@ fn attribute_supported(key: &str, value: &Value, family: VoiceFamily) -> bool {
         "tF0Offset" | "tF0Left" | "tF0Right" | "dF0Left" | "dF0Right" if family == VoiceFamily::Sv1 && value.is_null() => true,
         "tF0Offset" | "tF0Left" | "tF0Right" | "dF0Left" | "dF0Right" =>
             value.as_f64().is_some_and(|v| (v as f32).is_finite()),
-        "tF0VbrStart" | "tF0VbrLeft" | "tF0VbrRight" | "dF0Vbr" | "pF0Vbr" | "fF0Vbr"
+        "tF0VbrStart" | "tF0VbrLeft" | "tF0VbrRight" | "dF0Vbr" | "pF0Vbr" | "fF0Vbr" | "dF0Jitter"
             if family == VoiceFamily::Sv1 => value.is_null()
                 || value.as_f64().is_some_and(|value| (value as f32).is_finite()),
         "dur" | "strength" | "alt" if matches!(family, VoiceFamily::Sv1 | VoiceFamily::R1Std) =>
@@ -169,7 +169,7 @@ fn attribute_supported(key: &str, value: &Value, family: VoiceFamily) -> bool {
             value.is_null() || value.as_f64().is_some_and(|v| (v as f32).is_finite()),
         // R3 imports strength as phoneme offsets in imported_expression;
         // manual vibrato and duration/alternate arrays remain R2 controls.
-        "tF0VbrStart" | "tF0VbrLeft" | "tF0VbrRight" | "dF0Vbr" | "pF0Vbr" | "fF0Vbr"
+        "tF0VbrStart" | "tF0VbrLeft" | "tF0VbrRight" | "dF0Vbr" | "pF0Vbr" | "fF0Vbr" | "dF0Jitter"
         | "dur" | "leftOffset" | "strength" | "alt"
             if matches!(family, VoiceFamily::Sv2 | VoiceFamily::Sv2Compatible) => true,
         "cTimeDispersion" | "cPhraseTailDispersion" | "cPitchDispersion" if family == VoiceFamily::Sv2 => true,
@@ -312,7 +312,7 @@ fn validate_voice(
             }
             "vocalModeInherited" => value.is_boolean(),
             "tF0Offset" | "tF0Left" | "tF0Right" | "dF0Left" | "dF0Right"
-            | "tF0VbrStart" | "tF0VbrLeft" | "tF0VbrRight" | "dF0Vbr" | "fF0Vbr" | "pF0Vbr"
+            | "tF0VbrStart" | "tF0VbrLeft" | "tF0VbrRight" | "dF0Vbr" | "fF0Vbr" | "pF0Vbr" | "dF0Jitter"
                 if family == VoiceFamily::Sv1 => value.is_null()
                     || value.as_f64().is_some_and(|value| (value as f32).is_finite()),
             "dF0VbrMod" if family == VoiceFamily::Sv1 => value.is_null()
@@ -320,7 +320,7 @@ fn validate_voice(
             // R3 keeps R2 note defaults in the project but does not render them,
             // matching its handling of the per-note R2 pitch controls.
             "tF0Offset" | "tF0Left" | "tF0Right" | "dF0Left" | "dF0Right"
-            | "tF0VbrStart" | "tF0VbrLeft" | "tF0VbrRight" | "dF0Vbr" | "fF0Vbr" | "pF0Vbr" | "dF0VbrMod"
+            | "tF0VbrStart" | "tF0VbrLeft" | "tF0VbrRight" | "dF0Vbr" | "fF0Vbr" | "pF0Vbr" | "dF0Jitter" | "dF0VbrMod"
                 if matches!(family, VoiceFamily::Sv2 | VoiceFamily::Sv2Compatible) => true,
             crate::synthesis::sv1_defaults::IMPROVISE_KEY
                 if matches!(family, VoiceFamily::Sv2 | VoiceFamily::Sv2Compatible) =>

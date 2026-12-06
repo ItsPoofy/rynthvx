@@ -42,6 +42,11 @@ fn unavailable_at(
     if app.editor.current_track().is_instrument() {
         return (component == RetakeComponent::Duration).then(|| crate::i18n::t("Unavailable"));
     }
+    if matches!(component, RetakeComponent::Pitch | RetakeComponent::PitchAndTimbre)
+        && has_manual_notes(app, target)
+    {
+        return Some(crate::i18n::t("Pitch retakes are unavailable in Manual mode"));
+    }
     let reason = match voice_family(app, target) {
         Some(VoiceFamily::R1Std | VoiceFamily::R2Std) => {
             Some(crate::i18n::t("This voice does not support AI retakes"))
@@ -68,6 +73,21 @@ fn unavailable_at(
             VoiceState::Unloaded => Some(crate::i18n::t("Load the current track's voice first")),
         }
     })
+}
+
+fn has_manual_notes(app: &App, target: Target<'_>) -> bool {
+    if voice_family(app, target) != Some(VoiceFamily::Sv1) {
+        return false;
+    }
+    let manual = |note: &crate::model::Note| {
+        crate::model::Sv1NoteMode::from_note(note) == crate::model::Sv1NoteMode::Manual
+    };
+    match target {
+        Target::Selection => app.editor.notes().iter()
+            .any(|note| app.editor.selected.contains(&note.id) && manual(note)),
+        Target::Note { reference, id } => app.editor.project.group(&reference.group_id)
+            .is_some_and(|group| group.notes.iter().any(|note| note.id == id && manual(note))),
+    }
 }
 
 fn voice_selection(
@@ -100,6 +120,11 @@ fn create_at(app: &mut App, component: RetakeComponent, target: Target<'_>) {
         app.status = reason.into();
         return;
     }
+    let component = if component == RetakeComponent::All && has_manual_notes(app, target) {
+        RetakeComponent::Timbre
+    } else {
+        component
+    };
     let component =
         if app.editor.current_track().is_instrument() && component == RetakeComponent::All {
             RetakeComponent::PitchAndTimbre

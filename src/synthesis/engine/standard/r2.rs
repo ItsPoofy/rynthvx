@@ -14,14 +14,17 @@ pub(super) fn open(bank:PathBuf,classifier_directory:PathBuf,f0_model:PathBuf)->
 struct FrozenControls {controls:Controls,offset:f64}
 impl ControlProvider for FrozenControls {
     fn pitch_mode(&self)->PitchMode {PitchMode::SharedAutomatic}
-    fn sample(&self,seconds:f64)->r2_std::Result<ControlSample>{
+    fn sample(&self,seconds:f64,predicted_midi:Option<f64>)->r2_std::Result<ControlSample>{
         let global=seconds+self.offset;
         let midi_pitch=if let Some(pitch)=&self.controls.pitch{
-            let value=pitch.sample(global,1.0,1).map_err(|e|r2_std::Error::Text(e.to_string()))?[0];
+            let prediction = predicted_midi.map(|value| [value as f32 + self.controls.transpose]);
+            let value=pitch.sample_with_prediction(global,1.0,1,prediction.as_ref().map(|values| values.as_slice()))
+                .map_err(|e|r2_std::Error::Text(e.to_string()))?[0];
             value.is_finite().then_some(f64::from(value))
         }else{None};
         let generated_shift=if midi_pitch.is_none(){self.controls.transpose}else{0.0};
         Ok(ControlSample{midi_pitch,
+            jitter:self.controls.jitter.sample(global),
             pitch_deviation_semitones:f64::from(self.controls.value("pitchDelta",global,0.0)*0.01+generated_shift),
             loudness_db:f64::from(self.controls.loudness(global)),
             tension:self.controls.expression("tension",global,self.controls.parameters.tension,2.0),
@@ -32,7 +35,7 @@ impl ControlProvider for FrozenControls {
     }
 }
 pub(super) fn render(renderer:&mut NativeRenderer,input:&OwnerInput,cancel:&AtomicBool,emit:&mut super::stream::NativeObserver<'_>)->Result<NativeAudio>{
-    let controls=Controls::new(input)?;
+    let controls=Controls::new(input, true)?;
     if controls.parameters.tone_shift!=0.0||controls.automation.as_ref().is_some_and(|c|c.has("toneShift")){
         return Err(VoiceError::new("Tone shift is unavailable in the R2 STD unit-source renderer"));
     }

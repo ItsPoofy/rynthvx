@@ -8,7 +8,7 @@ pub(super) fn open(metadata:std::path::PathBuf,data:std::path::PathBuf,language_
     StdBank::load(StdBankPaths {metadata,data,language_dir,renderer_library}).map_err(|error|VoiceError::new(error.to_string()))
 }
 pub(super) fn render(bank:&StdBank,input:&OwnerInput,cancel:&AtomicBool,emit:&mut super::stream::NativeObserver<'_>)->Result<NativeAudio> {
-    let controls=Controls::new(input)?;
+    let controls=Controls::new(input, false)?;
     if controls.parameters.consonant_strength!=0.0 || controls.parameters.consonant_duration!=0.0 {
         return Err(VoiceError::new("R1 STD consonant parameters are not supported"));
     }
@@ -70,6 +70,10 @@ pub(super) fn render(bank:&StdBank,input:&OwnerInput,cancel:&AtomicBool,emit:&mu
         request_origin_seconds:Some(request_origin),
         absolute_pitch,
         pitch_deviation:curve("pitchDelta",0.0,0.01),
+        jitter:StdCurve {points:(0..count).map(|i| {
+            let seconds=origin+i as f64*hop;
+            (seconds,controls.jitter.sample(seconds))
+        }).collect()},
         generated_pitch_shift:f64::from(controls.transpose),
         loudness:curve("loudness",controls.parameters.loudness,1.0),
         voicing:curve("voicing",1.0,1.0),

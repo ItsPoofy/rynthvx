@@ -176,8 +176,8 @@ impl Editor {
             return;
         };
         let mut merged = Group::new(&first_group.name);
-        if let Some(mode) = first_group.default_note_mode() {
-            merged.set_default_note_mode(mode);
+        if let Some(mode) = first_group.default_sv1_note_mode() {
+            merged.set_default_sv1_note_mode(mode);
         }
         for automation in merged.parameters.values_mut().chain(merged.vocal_modes.values_mut()) {
             automation.points.clear();

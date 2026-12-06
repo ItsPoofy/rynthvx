@@ -141,6 +141,16 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     );
     toggle(
         ui,
+        crate::i18n::t("Reset Pitch When Switching to Manual Mode (SV1)"),
+        &mut app.preferences.editor.reset_pitch_to_manual,
+    );
+    toggle(
+        ui,
+        crate::i18n::t("Reset Pitch When Switching from Manual Mode (SV1)"),
+        &mut app.preferences.editor.reset_pitch_from_manual,
+    );
+    toggle(
+        ui,
         crate::i18n::t("Show Silence Indicators"),
         &mut app.preferences.show_silence_indicators,
     );

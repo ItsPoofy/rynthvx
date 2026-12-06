@@ -26,7 +26,9 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     if performance::spread::available(app) {
         section(ui, crate::i18n::t("Choir Spread"), |ui| performance::spread::show(app,ui));
     }
-    section(ui, crate::i18n::t("Expression"), |ui| performance::expression(app, ui));
+    if !performance::manual_controls(app, ui) {
+        section(ui, crate::i18n::t("Expression"), |ui| performance::expression(app, ui));
+    }
     section(ui, crate::i18n::t("AI Retakes"), |ui| retakes::show(app, ui));
     if blend::available(app) {
         section(ui,crate::i18n::t("Local voice blend (rendered only)"),|ui|blend::show(app,ui));

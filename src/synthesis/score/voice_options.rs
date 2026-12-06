@@ -42,6 +42,7 @@ pub(super) fn inactive(key: &str, family: VoiceFamily) -> bool {
         | "dF0Vbr"
         | "fF0Vbr"
         | "pF0Vbr"
+        | "dF0Jitter"
         | "dF0VbrMod"
         | crate::synthesis::sv1_defaults::IMPROVISE_KEY => {
             matches!(family, VoiceFamily::Sv2 | VoiceFamily::Sv2Compatible)

@@ -77,6 +77,7 @@ pub(crate) struct StdControls {
  pub request_origin_seconds:Option<f64>,
  pub absolute_pitch:StdCurve,
  pub pitch_deviation:StdCurve,
+ pub jitter:StdCurve,
  pub generated_pitch_shift:f64,
  pub loudness:StdCurve,
  pub voicing:StdCurve,

@@ -4,9 +4,10 @@ use eframe::egui::*;
 pub(super) fn show(app: &mut App, ui: &mut Ui) {
     let reason = retakes::unavailable(app, RetakeComponent::All);
     let duration = retakes::unavailable(app, RetakeComponent::Duration);
+    let pitch = retakes::unavailable(app, RetakeComponent::Pitch);
     let clicked = ui
         .add_enabled_ui(reason.is_none(), |ui| {
-            super::retake_buttons::show(ui, duration)
+            super::retake_buttons::show(ui, duration, pitch)
         })
         .inner;
     if let Some(component) = clicked {

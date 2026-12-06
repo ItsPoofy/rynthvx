@@ -91,6 +91,7 @@ impl Editor {
         }
         let instrument = self.current_track().is_instrument();
         let default_mode = self.default_note_mode();
+        let default_sv1_mode = self.group().and_then(|group| group.default_sv1_note_mode());
         let reference = self.active_ref().unwrap().clone();
         for note in &mut notes {
             note.onset -= reference.blick_offset;
@@ -101,6 +102,9 @@ impl Editor {
                     .insert("articulationsFixed".into(), false.into());
             } else if let Some(mode) = default_mode {
                 note.musical_type = mode.id().into();
+                if default_sv1_mode == Some(crate::model::Sv1NoteMode::Manual) {
+                    crate::model::Sv1NoteMode::Manual.apply(note);
+                }
             }
         }
         let selected = notes.iter().map(|note| note.id).collect();

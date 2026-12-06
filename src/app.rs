@@ -14,6 +14,7 @@ mod project_save;
 mod recovery;
 mod transport_preferences;
 mod voice;
+mod sv1_mode_switch;
 pub use midi::{MidiImport, MidiImportMode, MidiImportPhase};
 pub use instrumental::ExtractNotesPhase;
 pub use first_run::FirstRun;
@@ -59,6 +60,7 @@ pub struct App {
     pub preferences: ui::settings::Preferences,
     pub preset_library: ui::voice_library::PresetLibrary,
     language_detection: language_detection::State,
+    sv1_mode_switch: Option<sv1_mode_switch::Pending>,
     pub copied_voice_preset: Option<crate::editor::VoicePreset>,
     pub control_presets:ui::presets::State,
     pub scripts:ui::scripts::State,
@@ -248,6 +250,7 @@ impl App {
             preset_library: Default::default(),
             copied_voice_preset: None,
             language_detection: Default::default(),
+            sv1_mode_switch: None,
             control_presets:Default::default(),
             scripts:Default::default(),
             path: None,
@@ -580,6 +583,9 @@ impl eframe::App for App {
         self.synthesis
             .configure_pipeline_logging(self.preferences.synthesis_logging);
         self.synthesis.poll();
+        if self.poll_sv1_mode_switch(ui) {
+            return;
+        }
         self.detect_loaded_voice_languages();
         self.poll_audio_import(&ctx);
         self.poll_tempo_detection();
