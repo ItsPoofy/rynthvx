@@ -72,6 +72,7 @@ impl Runtime {
     pub(super) fn sync_effects(&mut self) {
         let plan=self.planner.plan();let mut specifications=BTreeMap::<u64,(Configuration,BTreeMap<OwnerId,Source>,[f32;2])>::new();
         for (&id,request) in &plan.requests {
+            if !self.routes.contains_key(&id.reference()) { continue; }
             let Some(out)=plan.output_controls.get(&id)else{continue};
             if out.reference_muted||out.rocoflex||!mixer::has_effects(&out.mixer){continue;}
             let Some(gains)=mixer::morph_gains(&out.mixer,&self.solo_tracks)else{continue};

@@ -45,6 +45,9 @@ impl Runtime {
                     continue;
                 }
                 let voice = self.routes.get(&owner.reference()).and_then(|key| self.voices.get(key));
+                if voice.is_none() && !self.pending_voices.contains(&owner.reference()) {
+                    continue;
+                }
                 if voice.is_some_and(|voice| voice.error.is_some()
                     || voice.failures.iter().any(|(failed, _)| failed == owner))
                 {
@@ -136,6 +139,8 @@ mod tests {
 
         let mut runtime = Runtime::new(eframe::egui::Context::default());
         runtime.sync_project(&project, 1);
+        runtime.pending_voices.insert(crate::synthesis::plan::OwnerId::new(ref_id));
+        runtime.sync_visuals();
 
         let (&owner, request) = runtime.planner.plan().requests.iter().next().unwrap();
         let owner_input = Arc::clone(&request.input);
@@ -199,6 +204,13 @@ mod tests {
             },
         )]);
         assert!(runtime.rendering_ranges(track_id, ref_id, 0.0..10.0).is_empty());
+        runtime.pending_voices.clear();
+        runtime.sync_visuals();
+        runtime.sync_effects();
+        assert!(runtime.visuals.is_empty());
+        assert!(runtime.phonemes.is_empty());
+        assert!(!runtime.effects.busy());
+        assert!(runtime.rendering_ranges(track_id, ref_id, 0.0..10.0).is_empty());
     }
 
     #[test]
@@ -215,6 +227,8 @@ mod tests {
 
         let mut runtime = Runtime::new(eframe::egui::Context::default());
         runtime.sync_project(&project, 1);
+        runtime.pending_voices.insert(crate::synthesis::plan::OwnerId::new(ref_id));
+        runtime.sync_visuals();
 
         let (&owner, request) = runtime.planner.plan().requests.iter().next().unwrap();
         let owner_input = Arc::clone(&request.input);
@@ -253,6 +267,13 @@ mod tests {
                 audio_ready: true,
             },
         )]);
+        assert!(runtime.rendering_ranges(track_id, ref_id, 0.0..10.0).is_empty());
+        runtime.pending_voices.clear();
+        runtime.sync_visuals();
+        runtime.sync_effects();
+        assert!(runtime.visuals.is_empty());
+        assert!(runtime.phonemes.is_empty());
+        assert!(!runtime.effects.busy());
         assert!(runtime.rendering_ranges(track_id, ref_id, 0.0..10.0).is_empty());
     }
 }
