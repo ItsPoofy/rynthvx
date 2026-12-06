@@ -1,6 +1,21 @@
-use super::{Target, finish};
+use super::{Rename, Target, finish};
 use crate::{app::App, model::EntityId};
 use eframe::egui::*;
+
+pub fn start(app: &mut App, id: EntityId, text: &str) {
+    if let Some(previous) = app.rename.take() {
+        finish(app, previous);
+    }
+    app.commit_lyric();
+    app.rename = Some(Rename {
+        target: Target::Track(id),
+        text: text.into(),
+        focus: true,
+        shown_frame: None,
+        surface: None,
+        tracks: app.editor.track_edit_targets(id),
+    });
+}
 
 pub fn field(app: &mut App, ui: &mut Ui, rect: Rect, id: EntityId) -> bool {
     super::field::show(

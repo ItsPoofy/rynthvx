@@ -11,10 +11,10 @@ impl Editor {
         self.project.tracks.push(track);self.finish();
     }
     pub fn select_instrument(&mut self,entry:&crate::synthesis::instruments::Entry){
-        let id=self.track;
+        let targets=self.track_edit_targets(self.track);
         if !self.current_track().is_instrument(){return}
         self.begin("Select instrument");
-        if let Some(track)=self.project.tracks.iter_mut().find(|t|t.id==id){
+        for track in self.project.tracks.iter_mut().filter(|track|targets.contains(&track.id) && track.is_instrument()){
             let config=track.instrument.as_mut().unwrap();config.selection=Some(entry.selection.clone());
             track.main_ref.database=serde_json::json!({"id":entry.selection.database_id,"version":entry.selection.revision,"name":entry.name,"backendType":"W"});
         }self.finish();
@@ -44,13 +44,18 @@ impl Editor {
             if !self.selected_tracks.remove(&id) {
                 self.selected_tracks.insert(id);
             }
-        } else {
+        } else if !self.selected_tracks.contains(&id) {
             self.selected_tracks = BTreeSet::from([id]);
         }
         if !range {
             self.track_anchor = id;
         }
-        self.track = id;
+        self.track = if self.selected_tracks.contains(&id) || self.selected_tracks.is_empty() {
+            id
+        } else {
+            self.project.tracks[index..].iter().chain(self.project.tracks[..index].iter().rev())
+                .find(|track| self.selected_tracks.contains(&track.id)).unwrap().id
+        };
         self.reference = None;
         self.selected.clear();
         self.track_focus = true;

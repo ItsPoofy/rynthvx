@@ -7,6 +7,7 @@ mod group_content;
 pub(crate) mod group_overlap;
 mod group_tools;
 mod tracks;
+mod track_selection;
 mod track_type;
 pub mod live_preview;
 pub mod note_movement;

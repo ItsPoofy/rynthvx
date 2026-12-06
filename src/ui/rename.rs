@@ -1,10 +1,12 @@
 use crate::{app::App, model::EntityId};
 use eframe::egui::*;
+use std::collections::BTreeSet;
 mod field;
 mod group;
 mod track;
 pub use group::{field as group_field, start as start_group};
 pub use track::field as track_field;
+pub use track::start as start_track;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Target {
@@ -17,17 +19,7 @@ pub struct Rename {
     focus: bool,
     shown_frame: Option<u64>,
     surface: Option<Id>,
-}
-impl Rename {
-    pub fn track(id: EntityId, text: &str) -> Self {
-        Self {
-            target: Target::Track(id),
-            text: text.into(),
-            focus: true,
-            shown_frame: None,
-            surface: None,
-        }
-    }
+    tracks: BTreeSet<EntityId>,
 }
 pub fn show(app: &mut App, ctx: &Context) {
     match app.rename.as_ref().map(|rename| rename.target) {
@@ -43,16 +35,8 @@ fn finish(app: &mut App, rename: Rename) {
         return;
     }
     match rename.target {
-        Target::Track(id) => {
-            if app
-                .editor
-                .project
-                .tracks
-                .iter()
-                .any(|track| track.id == id && track.name != text)
-            {
-                app.editor.rename_track(id, text.into());
-            }
+        Target::Track(_) => {
+            app.editor.rename_tracks(&rename.tracks, text);
         }
         Target::Group(id) => {
             if app

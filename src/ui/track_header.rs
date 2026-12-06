@@ -11,11 +11,14 @@ use eframe::egui::*;
 
 pub fn show(app: &mut App, ui: &mut Ui, rect: Rect, track: &Track) {
     let header_body = Rect::from_min_max(rect.min + vec2(strip::HIT_WIDTH, 0.0), rect.max);
-    let response = ui.interact(header_body, Id::new(("track", track.id)), Sense::click());
+    let response = ui.interact(header_body, Id::new(("track", track.id)), Sense::click_and_drag());
     if response.clicked() {
         app.commit_lyric();
         let modifiers=ui.input(|i|i.modifiers);
         app.editor.select_track_header(track.id,modifiers.command||modifiers.ctrl,modifiers.shift);
+    }
+    if response.drag_started_by(PointerButton::Primary) {
+        strip::begin_drag(app, ui.ctx(), track.id);
     }
     let name_rect = Rect::from_min_max(
         rect.min + vec2(16.0, 5.0),
@@ -24,7 +27,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect, track: &Track) {
     if response.double_clicked()
         && response.interact_pointer_pos().is_some_and(|p| name_rect.contains(p))
     {
-        app.rename = Some(super::rename::Rename::track(track.id, &track.name));
+        super::rename::start_track(app, track.id, &track.name);
     }
     response.context_menu(|ui| context_menu(app, ui, track));
     strip::show(app, ui, rect, track);
@@ -91,14 +94,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect, track: &Track) {
             app.editor.begin(crate::i18n::t("Adjust Mix"));
         }
         if value != old {
-            app.editor
-                .project
-                .tracks
-                .iter_mut()
-                .find(|t| t.id == track.id)
-                .unwrap()
-                .mixer
-                .insert(field.into(), value.into());
+            app.editor.update_track_mixer(track.id, field, value.into());
         }
         if response.drag_stopped() || response.double_clicked() {
             app.editor.finish();
@@ -155,14 +151,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect, track: &Track) {
             .clicked()
         {
             app.editor.begin(crate::i18n::t("Track Mix"));
-            app.editor
-                .project
-                .tracks
-                .iter_mut()
-                .find(|t| t.id == track.id)
-                .unwrap()
-                .mixer
-                .insert(field.into(), (!value).into());
+            app.editor.update_track_mixer(track.id, field, (!value).into());
             app.editor.finish();
         }
     }

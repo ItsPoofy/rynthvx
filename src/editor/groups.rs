@@ -190,26 +190,8 @@ impl Editor {
         }
     }
     pub fn rename_track(&mut self, id: EntityId, name: String) {
-        self.begin("Rename Track");
-        if let Some(track) = self.project.tracks.iter_mut().find(|t| t.id == id) {
-            track.name = name;
-        }
-        self.finish();
-    }
-    pub fn reorder_track(&mut self, id: EntityId, delta: isize) {
-        let Some(index) = self.project.tracks.iter().position(|t| t.id == id) else {
-            return;
-        };
-        let target =
-            (index as isize + delta).clamp(0, self.project.tracks.len() as isize - 1) as usize;
-        if index == target {
-            return;
-        }
-        self.begin("Reorder Tracks");
-        let track = self.project.tracks.remove(index);
-        self.project.tracks.insert(target, track);
-        self.update_track_order();
-        self.finish();
+        let targets = self.track_edit_targets(id);
+        self.rename_tracks(&targets, &name);
     }
     pub(super) fn update_track_order(&mut self) {
         for (index, track) in self.project.tracks.iter_mut().enumerate() {

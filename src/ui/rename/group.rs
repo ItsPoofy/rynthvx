@@ -13,6 +13,7 @@ pub fn start(app: &mut App, ui: &Ui, id: EntityId, text: &str) {
         focus: true,
         shown_frame: None,
         surface: Some(ui.id()),
+        tracks: Default::default(),
     });
     ui.ctx().request_repaint();
 }

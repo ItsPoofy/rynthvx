@@ -166,18 +166,6 @@ fn paint(app: &App, ui: &Ui, rect: Rect, value: &Value) {
         if selected {
             painter.circle_stroke(point, 8.0, Stroke::new(1.0, color));
         }
-        let label = if track.name.is_empty() {
-            crate::i18n::t("Voice")
-        } else {
-            &track.name
-        };
-        painter.text(
-            point + vec2(10.0, 0.0),
-            Align2::LEFT_CENTER,
-            label,
-            FontId::proportional(10.0),
-            color,
-        );
     }
     // SV2 c060f0 truncates these dimensions; its knob formatter uses one decimal.
     painter.text(

@@ -92,14 +92,14 @@ impl Editor {
         self.finish();
     }
     pub fn set_track_color(&mut self, id: EntityId, color: TrackColor) {
-        let Some(index) = self.project.tracks.iter().position(|t| t.id == id) else {
-            return;
-        };
-        if self.project.tracks[index].disp_color == color {
+        let targets = self.track_edit_targets(id);
+        if !self.project.tracks.iter().any(|track| targets.contains(&track.id) && track.disp_color != color) {
             return;
         }
         self.begin("Change Track Color");
-        self.project.tracks[index].disp_color = color;
+        for track in &mut self.project.tracks {
+            if targets.contains(&track.id) { track.disp_color = color; }
+        }
         self.finish();
     }
     pub fn set_lyric(&mut self, id: EntityId, lyric: String) {

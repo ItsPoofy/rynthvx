@@ -48,22 +48,20 @@ impl Editor {
         if self.current_track().is_instrumental() {
             return Err("Instrumental tracks cannot select a singer".into());
         }
-        if self
-            .current_track()
-            .references()
-            .any(|r| !r.database.is_object())
+        let targets = self.track_edit_targets(self.track);
+        if self.project.tracks.iter()
+            .filter(|track| targets.contains(&track.id) && !track.is_instrument() && !track.is_instrumental())
+            .flat_map(crate::model::Track::references)
+            .any(|reference| !reference.database.is_object())
         {
             return Err("The track voice's database field must be an object".into());
         }
         self.begin("Change Track Singer");
-        let track = self
-            .project
-            .tracks
-            .iter_mut()
-            .find(|t| t.id == self.track)
-            .expect("selected track exists");
-        for reference in std::iter::once(&mut track.main_ref).chain(&mut track.groups) {
-            write_singer(&mut reference.database, singer);
+        for track in self.project.tracks.iter_mut()
+            .filter(|track| targets.contains(&track.id) && !track.is_instrument() && !track.is_instrumental()) {
+            for reference in std::iter::once(&mut track.main_ref).chain(&mut track.groups) {
+                write_singer(&mut reference.database, singer);
+            }
         }
         self.finish();
         Ok(())

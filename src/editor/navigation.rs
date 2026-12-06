@@ -35,9 +35,7 @@ impl Editor {
     fn set_current_track_mixer_flag(&mut self, field: &str, value: bool) {
         let id = self.track;
         self.begin("Track Mix");
-        if let Some(track) = self.project.tracks.iter_mut().find(|t| t.id == id) {
-            track.mixer.insert(field.into(), value.into());
-        }
+        self.update_track_mixer(id, field, value.into());
         self.finish();
     }
 
@@ -54,15 +52,15 @@ impl Editor {
             .get("pan")
             .and_then(serde_json::Value::as_f64)
             .unwrap_or(0.0);
-        if gain == 0.0 && pan == 0.0 {
+        let targets = self.track_edit_targets(self.track);
+        if gain == 0.0 && pan == 0.0 && !self.project.tracks.iter().any(|track| targets.contains(&track.id)
+            && ["gainDecibel", "pan"].iter().any(|field| track.mixer.get(*field).and_then(serde_json::Value::as_f64).unwrap_or(0.0) != 0.0)) {
             return;
         }
         let id = self.track;
         self.begin("Reset Track Mixer");
-        if let Some(track) = self.project.tracks.iter_mut().find(|t| t.id == id) {
-            track.mixer.insert("gainDecibel".into(), serde_json::json!(0.0));
-            track.mixer.insert("pan".into(), serde_json::json!(0.0));
-        }
+        self.update_track_mixer(id, "gainDecibel", serde_json::json!(0.0));
+        self.update_track_mixer(id, "pan", serde_json::json!(0.0));
         self.finish();
     }
 

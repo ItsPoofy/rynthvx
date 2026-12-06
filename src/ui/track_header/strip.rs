@@ -4,6 +4,7 @@ use crate::{
     ui::track_color::TrackColors,
 };
 use eframe::egui::*;
+use std::collections::BTreeSet;
 
 // SV2 b06740: a full-height 10 px mouse target. 8a97f0 paints its rightmost 8 px.
 pub(super) const HIT_WIDTH: f32 = 10.0;
@@ -13,6 +14,7 @@ const COLOR_INSET: f32 = 2.0;
 struct Drag {
     track: EntityId,
     original_order: Vec<EntityId>,
+    selection: BTreeSet<EntityId>,
 }
 
 fn drag_id() -> Id {
@@ -42,19 +44,25 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, header: Rect, track: &Track) {
         }
     }
     if response.drag_started_by(PointerButton::Primary) {
-        app.commit_lyric();
-        let drag = Drag {
-            track: track.id,
-            original_order: app
-                .editor
-                .project
-                .tracks
-                .iter()
-                .map(|track| track.id)
-                .collect(),
-        };
-        ui.ctx().data_mut(|data| data.insert_temp(drag_id(), drag));
+        begin_drag(app, ui.ctx(), track.id);
     }
+}
+
+pub(super) fn begin_drag(app: &mut App, ctx: &Context, track: EntityId) {
+    app.commit_lyric();
+    app.editor.select_track_header(track, false, false);
+    let drag = Drag {
+        track,
+        selection: app.editor.track_edit_targets(track),
+        original_order: app
+            .editor
+            .project
+            .tracks
+            .iter()
+            .map(|track| track.id)
+            .collect(),
+    };
+    ctx.data_mut(|data| data.insert_temp(drag_id(), drag));
 }
 
 pub(in crate::ui) fn finish_drag(app: &mut App, ui: &Ui, rows: &[(EntityId, Rect)]) {
@@ -77,7 +85,11 @@ pub(in crate::ui) fn finish_drag(app: &mut App, ui: &Ui, rows: &[(EntityId, Rect
         .iter()
         .map(|track| track.id)
         .eq(drag.original_order.iter().copied());
-    let cancelled = !focused || escape || !same_order || (!held && !released);
+    let cancelled = !focused
+        || escape
+        || !same_order
+        || drag.selection != app.editor.selected_tracks
+        || (!held && !released);
     let source = rows.iter().position(|(id, _)| *id == drag.track);
     // SV2 b44410 uses the captured pointer's vertical position, independent of its X.
     let target = pointer
@@ -90,7 +102,7 @@ pub(in crate::ui) fn finish_drag(app: &mut App, ui: &Ui, rows: &[(EntityId, Rect
     if !cancelled {
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         if let (Some(source), Some(target)) = (source, target)
-            && source != target
+            && !drag.selection.contains(&rows[target].0)
         {
             let boundary = if target < source {
                 rows[target].1.top()
@@ -113,8 +125,7 @@ pub(in crate::ui) fn finish_drag(app: &mut App, ui: &Ui, rows: &[(EntityId, Rect
                 Color32::from_rgba_unmultiplied(66, 162, 200, 128),
             );
             if released {
-                app.editor
-                    .reorder_track(drag.track, target as isize - source as isize);
+                app.editor.move_tracks_to(drag.track, target);
             }
         }
     }

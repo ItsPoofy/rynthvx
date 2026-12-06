@@ -30,20 +30,17 @@ pub fn show(app: &mut App, ui: &mut Ui, track: &Track) {
     }
     ui.separator();
     if ui.button(crate::i18n::t("Rename Track...")).clicked() {
-        app.rename = Some(ui::rename::Rename::track(track.id, &track.name));
+        ui::rename::start_track(app, track.id, &track.name);
         ui.close();
     }
     ui::instrumental::create_menu(app, ui);
     ui::rocoflex::track_menu(app, ui, track);
-    let Some(index) = app.editor.project.tracks.iter().position(|t| t.id == track.id) else {
-        return;
-    };
     for (enabled, direction, label) in [
-        (index > 0, -1, "Move Track Up"),
-        (index + 1 < app.editor.project.tracks.len(), 1, "Move Track Down"),
+        (app.editor.can_move_tracks(track.id, -1), -1, "Move Track Up"),
+        (app.editor.can_move_tracks(track.id, 1), 1, "Move Track Down"),
     ] {
         if ui.add_enabled(enabled, Button::new(crate::i18n::t(label))).clicked() {
-            app.editor.reorder_track(track.id, direction);
+            app.editor.move_tracks(track.id, direction);
             ui.close();
         }
     }
