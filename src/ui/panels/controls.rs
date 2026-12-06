@@ -48,7 +48,7 @@ pub(crate) fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> Response
         let font = TextStyle::Button.resolve(ui.style());
         let galley = ui.painter().layout_no_wrap(label.to_owned(), font, TEXT());
         let width = ui.available_width().min(galley.size().x).max(0.0);
-        let (rect, label_response) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click());
+        let (rect, label_response) = ui.allocate_exact_size(vec2(width, ui.spacing().interact_size.y), Sense::click());
         if label_response.clicked() {
             *checked = !*checked;
             response.mark_changed();

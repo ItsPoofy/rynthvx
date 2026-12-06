@@ -1,3 +1,4 @@
+use super::format::ComponentExport;
 use super::{ExportRequest, Runtime, mixer};
 use crate::synthesis::{
     audio::{AudioLayer, ChannelLayout, OutputGains},
@@ -30,13 +31,29 @@ impl ExportSources {
                 .clone();
         }
         let mut recordings = runtime.recordings.layers.clone();
-        recordings.extend(runtime.morph_layers());
+        let split = request
+            .audio
+            .as_ref()
+            .is_some_and(|audio| audio.components != ComponentExport::Combined);
         let includes_track = |id| {
             request
                 .outputs
                 .iter()
-                .any(|(_, track)| track.is_none() || *track == Some(id))
+                .any(|(_, track, _)| track.is_none() || *track == Some(id))
         };
+        owners.retain(|owner| includes_track(owner.controls.track_id));
+        if split
+            && owners.iter().any(|owner| {
+                owner.controls.rocoflex
+                    && !owner.controls.reference_muted
+                    && mixer::morph_gains(&owner.controls.mixer, &runtime.solo_tracks).is_some()
+            })
+        {
+            return Err("Primary/aspiration export is unavailable for Rocoflex tracks because the morph provider returns combined audio. Disable Rocoflex or select combined output.".into());
+        }
+        if !split {
+            recordings.extend(runtime.morph_layers());
+        }
         recordings.retain(|layer| includes_track(layer.track_id));
         let dry_instruments = if request.bypass_effects {
             let audible: BTreeSet<_> = recordings.iter().map(|layer| layer.track_id).collect();
@@ -48,12 +65,14 @@ impl ExportSources {
             recordings.retain(|layer| !replaced.contains(&layer.track_id));
             dry
         } else {
-            recordings.extend(
-                runtime
-                    .effects
-                    .layers()
-                    .filter(|layer| includes_track(layer.track_id)),
-            );
+            if !split {
+                recordings.extend(
+                    runtime
+                        .effects
+                        .layers()
+                        .filter(|layer| includes_track(layer.track_id)),
+                );
+            }
             Vec::new()
         };
         for layer in &mut recordings {

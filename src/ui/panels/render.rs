@@ -1,4 +1,5 @@
 mod format;
+mod layout;
 
 use super::controls::*;
 use crate::{
@@ -32,11 +33,12 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         .collect();
     let original_tracks = tracks.clone();
     let mut export_clicked = false;
-    padded(ui, |ui| {
-        ui.weak(crate::i18n::t("Destination Folder"));
+    layout::padded(ui, |ui| {
+        layout::label(ui, crate::i18n::t("Destination Folder"));
         let mut directory = string(&config, "destination");
         ui.horizontal(|ui| {
-            let width = (ui.available_width() - 34.0).max(20.0);
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let width = (ui.available_width() - 36.0).max(20.0);
             ui.add_sized(
                 vec2(width, 28.0),
                 TextEdit::singleline(&mut directory)
@@ -56,15 +58,17 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
             }
         });
         config.insert("destination".into(), directory.into());
-        ui.weak(crate::i18n::t("File Name"));
+        ui.add_space(20.0);
+        layout::label(ui, crate::i18n::t("File Name"));
         let mut name = string(&config, "filename");
         field(ui, &mut name);
         config.insert("filename".into(), name.into());
+        ui.add_space(20.0);
         ui.add_enabled_ui(!labels_only, |ui| {
             let mut bypass_levels = ["bypassGain", "bypassPan"]
                 .iter()
                 .any(|key| config.get(*key).and_then(serde_json::Value::as_bool) == Some(true));
-            checkbox(
+            layout::checkbox(
                 ui,
                 &mut bypass_levels,
                 crate::i18n::t("Bypass gain and panning"),
@@ -75,10 +79,10 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
                 .get("bypassEffects")
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false);
-            checkbox(ui, &mut bypass_effects, crate::i18n::t("Bypass effects"));
+            layout::checkbox(ui, &mut bypass_effects, crate::i18n::t("Bypass effects"));
             config.insert("bypassEffects".into(), bypass_effects.into());
         });
-        ui.add_space(12.0);
+        ui.add_space(8.0);
         let effects = config
             .get("bypassEffects")
             .and_then(serde_json::Value::as_bool)
@@ -120,7 +124,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
             }
         }
     });
-    section(ui, crate::i18n::t("Tracks"), |ui| {
+    layout::section(ui, crate::i18n::t("Tracks"), |ui| {
         let mut mix = config
             .get("exportMixDown")
             .and_then(serde_json::Value::as_bool)
@@ -171,7 +175,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
             }
         });
     });
-    section(ui, crate::i18n::t("Format"), |ui| {
+    layout::section(ui, crate::i18n::t("Format"), |ui| {
         format::show(ui, &mut config)
     });
     if config != app.editor.project.render_config || tracks != original_tracks {
@@ -187,7 +191,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     if export_clicked {
         start_export(app);
     }
-    section(ui, crate::i18n::t("Synthesis Status"), |ui| {
+    layout::section(ui, crate::i18n::t("Synthesis Status"), |ui| {
         super::super::synthesis::render_status(app, ui)
     });
 }

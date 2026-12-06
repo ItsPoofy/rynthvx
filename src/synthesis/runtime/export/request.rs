@@ -1,4 +1,4 @@
-use super::format::AudioExport;
+use super::format::{AudioExport, AudioPart};
 use crate::{
     model::{Extra, Project},
     synthesis::audio::AudioFileFormat,
@@ -9,7 +9,7 @@ use std::{
 };
 
 pub struct ExportRequest {
-    pub(super) outputs: Vec<(PathBuf, Option<u64>)>,
+    pub(super) outputs: Vec<(PathBuf, Option<u64>, AudioPart)>,
     pub(super) labels: Vec<(PathBuf, u64)>,
     pub(super) audio: Option<AudioExport>,
     pub(super) mixers: BTreeMap<u64, Extra>,
@@ -101,10 +101,13 @@ impl ExportRequest {
         let mut outputs = Vec::new();
         let mut labels = Vec::new();
         if mixdown && let Some(audio) = &audio {
-            outputs.push((
-                directory.join(format!("{stem}.{}", audio.file_format.id())),
-                None,
-            ));
+            for &(part, suffix) in audio.components.parts() {
+                outputs.push((
+                    directory.join(format!("{stem}{suffix}.{}", audio.file_format.id())),
+                    None,
+                    part,
+                ));
+            }
         }
         for (index, track) in project.tracks.iter().enumerate() {
             let selected = track
@@ -132,10 +135,13 @@ impl ExportRequest {
                 safe.trim_end_matches(['.', ' '])
             );
             if selected && let Some(audio) = &audio {
-                outputs.push((
-                    directory.join(format!("{track_stem}.{}", audio.file_format.id())),
-                    Some(track.id),
-                ));
+                for &(part, suffix) in audio.components.parts() {
+                    outputs.push((
+                        directory.join(format!("{track_stem}{suffix}.{}", audio.file_format.id())),
+                        Some(track.id),
+                        part,
+                    ));
+                }
             }
             if !export_labels || track.is_instrument() || track.is_instrumental() {
                 continue;
@@ -184,7 +190,7 @@ impl ExportRequest {
     pub fn paths(&self) -> impl Iterator<Item = &Path> {
         self.outputs
             .iter()
-            .map(|(path, _)| path.as_path())
+            .map(|(path, _, _)| path.as_path())
             .chain(self.labels.iter().map(|(path, _)| path.as_path()))
     }
 }

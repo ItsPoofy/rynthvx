@@ -39,15 +39,6 @@ pub(super) fn show(ui: &mut Ui, config: &mut Extra) {
             crate::i18n::t("Channels"),
             &[(1, crate::i18n::t("Mono")), (2, crate::i18n::t("Stereo"))],
         );
-        ui.weak(crate::i18n::t("Aspiration Output"));
-        let mut aspiration = string(config, "aspirationFormat");
-        combo(
-            ui,
-            "aspiration-format",
-            &mut aspiration,
-            &[("noAspiration".to_owned(), crate::i18n::t("None"))],
-        );
-        config.insert("aspirationFormat".into(), aspiration.into());
         let depths = [
             (16, crate::i18n::t("16-bit")),
             (24, crate::i18n::t("24-bit")),
@@ -77,6 +68,31 @@ pub(super) fn show(ui: &mut Ui, config: &mut Extra) {
                 ]
             },
         );
+        ui.weak(crate::i18n::t("Aspiration Output"));
+        let mut aspiration = string(config, "aspirationFormat");
+        combo(
+            ui,
+            "aspiration-format",
+            &mut aspiration,
+            &[
+                ("noAspiration".to_owned(), crate::i18n::t("Combined audio")),
+                (
+                    "separateAspiration".to_owned(),
+                    crate::i18n::t("Separate primary and aspiration"),
+                ),
+                ("onlyMain".to_owned(), crate::i18n::t("Primary only")),
+                (
+                    "onlyAspiration".to_owned(),
+                    crate::i18n::t("Aspiration only"),
+                ),
+            ],
+        );
+        config.insert("aspirationFormat".into(), aspiration.into());
+        if string(config, "aspirationFormat") != "noAspiration" {
+            ui.weak(crate::i18n::t(
+                "Audio without separate aspiration components is included in primary.",
+            ));
+        }
     });
     ui.weak(crate::i18n::t("Phoneme labels (.lab)"));
     combo(

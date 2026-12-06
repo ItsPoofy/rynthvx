@@ -1,3 +1,4 @@
+mod components;
 mod format;
 mod labels;
 mod request;
@@ -59,24 +60,40 @@ impl Runtime {
                 let result = (|| {
 
                     snapshot.render_instruments(&request)?;
+                    let split = request.audio.as_ref().is_some_and(|audio| {
+                        audio.components != format::ComponentExport::Combined
+                    });
+                    let components = if split {
+                        Some(components::Components::prepare(&snapshot, &solo)?)
+                    } else {
+                        None
+                    };
                     let owners = snapshot.owners;
                     let recordings = snapshot.recordings;
                     let mut sources = Vec::new();
-                    for (path, track) in request.outputs {
+                    for (path, track, part) in request.outputs {
+                        let (output_owners, output_recordings) = if part == format::AudioPart::Combined {
+                            (&owners, &recordings)
+                        } else {
+                            let source = components.as_ref()
+                                .ok_or("Component export sources are missing")?
+                                .sources(part);
+                            (&source.owners, &source.recordings)
+                        };
                         let audio = if let Some(track) = track {
-                            let stems: Vec<_> = owners
+                            let stems: Vec<_> = output_owners
                                 .iter()
                                 .filter(|owner| owner.controls.track_id == track)
                                 .cloned()
                                 .collect();
-                            let backing: Vec<_> = recordings
+                            let backing: Vec<_> = output_recordings
                                 .iter()
                                 .filter(|layer| layer.track_id == track)
                                 .cloned()
                                 .collect();
                             mixer::mix_with_recordings(&stems, &solo, &backing)?
                         } else {
-                            mixer::mix_with_recordings(&owners, &solo, &recordings)?
+                            mixer::mix_with_recordings(output_owners, &solo, output_recordings)?
                         };
                         let audio = audio.ok_or_else(|| {
                             format!(

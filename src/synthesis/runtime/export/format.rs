@@ -8,6 +8,36 @@ pub(super) struct AudioExport {
     pub format: WaveFormat,
     pub file_format: AudioFileFormat,
     pub converter: Option<PathBuf>,
+    pub components: ComponentExport,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum AudioPart {
+    Combined,
+    Primary,
+    Aspiration,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ComponentExport {
+    Combined,
+    Separate,
+    Primary,
+    Aspiration,
+}
+
+impl ComponentExport {
+    pub fn parts(self) -> &'static [(AudioPart, &'static str)] {
+        match self {
+            Self::Combined => &[(AudioPart::Combined, "")],
+            Self::Separate => &[
+                (AudioPart::Primary, "-primary"),
+                (AudioPart::Aspiration, "-aspiration"),
+            ],
+            Self::Primary => &[(AudioPart::Primary, "-primary")],
+            Self::Aspiration => &[(AudioPart::Aspiration, "-aspiration")],
+        }
+    }
 }
 
 impl AudioExport {
@@ -42,14 +72,19 @@ impl AudioExport {
             2 => ChannelLayout::Stereo,
             _ => return Err("Select a valid channel count".into()),
         };
-        if config
+        let components = match config
             .get("aspirationFormat")
             .and_then(serde_json::Value::as_str)
-            != Some("noAspiration")
+            .unwrap_or("noAspiration")
         {
-            return Err("Separate aspiration export is unsupported".into());
-        }
+            "noAspiration" => ComponentExport::Combined,
+            "separateAspiration" => ComponentExport::Separate,
+            "onlyMain" => ComponentExport::Primary,
+            "onlyAspiration" => ComponentExport::Aspiration,
+            _ => return Err("Select a valid aspiration output mode".into()),
+        };
         Ok(Self {
+            components,
             converter: file_format.converter(converter)?,
             file_format,
             format: WaveFormat {

@@ -2,6 +2,7 @@ mod processing;
 mod analysis;
 mod live;
 mod failure;
+pub(super) use processing::tail as export_tail;
 use super::{Runtime,mixer};
 use crate::synthesis::{audio::{AudioLayer,RenderedAudio},effects::{Configuration,voice::VoiceProcessor},
     plan::{OwnerId,RunEpoch},runtime::mixer::live::spans::ReadySpans};
