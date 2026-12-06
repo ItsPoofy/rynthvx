@@ -26,11 +26,12 @@ pub(super) fn selected_card(app: &mut App, ui: &mut Ui) {
 }
 
 fn selection_card(ui: &mut Ui, entry: Option<&VoiceCatalogEntry>, name: &str) -> Response {
-    let hint = entry.map(source_hint);
+    let hint = entry.map(family_name);
     crate::ui::resource_picker::selection_card(
         ui,
         entry.map_or(name, |entry| entry.localized_display_name()),
-        hint.as_deref(),
+        hint,
+        entry.and_then(super::engine_tag::card_label),
         entry.map(|entry| entry.directory.display().to_string()),
         crate::i18n::t("Select a Voice..."),
         |ui, rect| artwork::paint(ui, rect, entry.and_then(|entry| entry.icon.as_ref())),

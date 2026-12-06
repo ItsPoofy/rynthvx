@@ -24,6 +24,10 @@ const ENTRIES: &[(&str, &str)] = &[
         "Show usage hints when hovering over a control.",
     ),
     (
+        "Show Contextual Tooltips",
+        "Get usage tips when the program detects a situation where a tooltip may be helpful.",
+    ),
+    (
         "Follow Playheads During Playback",
         "Automatically scroll to the next page when the playhead reaches the end of the current view.",
     ),
@@ -199,13 +203,15 @@ pub(super) fn circle(ui: &mut Ui, text: &str) {
     if let Some(shown) = tooltip.show(|ui| {
         ui.set_width(width);
         ui.add(Label::new(text).selectable(false).wrap());
+        ui.painter().clone()
     }) {
         let bubble = shown.response.rect;
         let below = bubble.top() >= rect.bottom();
         let edge = if below { bubble.top() } else { bubble.bottom() };
         let tip = if below { edge - 6.0 } else { edge + 6.0 };
         let x = rect.center().x.clamp(bubble.left() + 12.0, bubble.right() - 12.0);
-        ui.ctx().layer_painter(shown.response.layer_id).add(Shape::convex_polygon(
+        // Keep the arrow hidden during sizing and fade it with the bubble.
+        shown.inner.with_clip_rect(ui.ctx().content_rect()).add(Shape::convex_polygon(
             vec![pos2(x - 6.0, edge), pos2(x, tip), pos2(x + 6.0, edge)],
             CANVAS(),
             Stroke::NONE,

@@ -51,6 +51,7 @@ pub mod missing_voices;
 pub mod sv1_migration;
 pub mod state;
 pub mod synthesis;
+pub(crate) mod contextual_tooltips;
 pub mod tempo_input;
 pub mod theme;
 pub mod time_edit;

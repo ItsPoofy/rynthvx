@@ -52,11 +52,19 @@ pub(super) fn section(
 
 /// Frameless text button used for section actions.
 pub(super) fn text_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
-    ui.add_enabled(
-        enabled,
-        Button::new(RichText::new(label).color(TEXT())).frame_when_inactive(false),
-    )
-    .clicked()
+    ui.scope(|ui| {
+        // egui subtracts border width from button padding. Switching between
+        // an unframed idle state and a fractional hover border nudges the text.
+        let widgets = &mut ui.visuals_mut().widgets;
+        for state in [&mut widgets.inactive, &mut widgets.hovered, &mut widgets.active] {
+            state.bg_stroke = Stroke::NONE;
+            state.expansion = 0.0;
+        }
+        ui.add_enabled(
+            enabled,
+            Button::new(RichText::new(label).color(TEXT())).frame_when_inactive(false),
+        ).clicked()
+    }).inner
 }
 
 pub(super) enum RowAction {

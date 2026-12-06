@@ -14,6 +14,7 @@ pub(crate) fn selection_card(
     ui: &mut Ui,
     name: &str,
     hint: Option<&str>,
+    hint_tag: Option<&str>,
     tooltip: Option<String>,
     label: &str,
     artwork: impl FnOnce(&Ui, Rect),
@@ -43,13 +44,16 @@ pub(crate) fn selection_card(
         TEXT(),
     );
     if let Some(hint) = hint {
-        painter.text(
+        let hint = painter.text(
             label_rect.left_center() + vec2(0.0, 12.0),
             Align2::LEFT_CENTER,
             hint,
             FontId::proportional(10.5),
             MUTED(),
         );
+        if let Some(text) = hint_tag {
+            tag(&painter, pos2(hint.right() + 6.0, hint.center().y), text);
+        }
     }
     Icon::ChevronDown.paint(
         ui,
@@ -63,6 +67,18 @@ pub(crate) fn selection_card(
         response
     };
     response.on_hover_cursor(CursorIcon::Default)
+}
+
+/// Small text pill whose left edge sits at `left_center`; returns its rect.
+pub(crate) fn tag(painter: &Painter, left_center: Pos2, text: &str) -> Rect {
+    let galley = painter.layout_no_wrap(text.to_owned(), FontId::proportional(10.0), TEXT());
+    let rect = Rect::from_min_size(
+        left_center - vec2(0.0, 8.0),
+        vec2(galley.size().x + 8.0, 16.0),
+    );
+    painter.rect_filled(rect, 2, BUTTON_ACTIVE());
+    painter.galley(rect.left_center() + vec2(4.0, -galley.size().y / 2.0), galley, TEXT());
+    rect
 }
 
 pub fn card(ui: &mut Ui, selected: bool, enabled: bool, compact: bool) -> (Response, Rect, Rect) {

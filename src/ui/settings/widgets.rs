@@ -26,8 +26,9 @@ pub(super) fn row_sized(
 ) {
     let hint = hint.or_else(|| super::help::text(label));
     let width = ui.available_width();
-    let control_width = requested_width.min((width - 120.0).max(width * 0.5));
-    let label_width = (width - control_width - 12.0).max(1.0);
+    let stacked = requested_width > (width - 120.0).max(width * 0.5);
+    let control_width = requested_width.min(width);
+    let label_width = if stacked { width } else { (width - control_width - 12.0).max(1.0) };
     let label_height = ui
         .painter()
         .layout(
@@ -38,15 +39,20 @@ pub(super) fn row_sized(
         )
         .size()
         .y;
+    let row_height = if stacked { label_height + 8.0 + 36.0 } else { 36.0_f32.max(label_height + 8.0) };
     let (rect, row_response) = ui.allocate_exact_size(
-        vec2(width, 36.0_f32.max(label_height + 8.0)),
+        vec2(width, row_height),
         Sense::hover(),
     );
     let controls = Rect::from_min_max(
-        pos2(rect.right() - control_width, rect.top() + 4.0),
+        pos2(rect.right() - control_width, if stacked { rect.bottom() - 32.0 } else { rect.top() + 4.0 }),
         rect.max - vec2(0.0, 4.0),
     );
-    let label_rect = Rect::from_min_max(rect.min, pos2(controls.left() - 12.0, rect.bottom()));
+    let label_rect = if stacked {
+        Rect::from_min_size(rect.min, vec2(width, label_height + 8.0))
+    } else {
+        Rect::from_min_max(rect.min, pos2(controls.left() - 12.0, rect.bottom()))
+    };
     let mut title = child(ui, label_rect, row_response.id.with("label"));
     title.with_layout(Layout::left_to_right(Align::Center), |ui| {
         if let Some(hint) = hint {
@@ -82,6 +88,16 @@ pub(super) fn text_field(ui: &mut Ui, edit: TextEdit<'_>) -> Response {
             .vertical_align(Align::Center)
             .margin(vec2(8.0, 0.0)),
     )
+}
+
+/// Reserve each button independently: egui rounds individual text/frame sizes
+/// to physical pixels, so rounding their summed text widths can clip the row.
+pub(super) fn button_width(ui: &Ui, text: &str) -> f32 {
+    let width = ui.painter().layout_no_wrap(
+        text.to_owned(), TextStyle::Body.resolve(ui.style()), TEXT(),
+    ).size().x.ceil();
+    (width + 2.0 * ui.spacing().button_padding.x + 2.0)
+        .max(ui.spacing().interact_size.x)
 }
 
 pub(super) fn toggle_hint(ui: &mut Ui, label: &str, hint: Option<&str>, value: &mut bool) {

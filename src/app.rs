@@ -700,6 +700,7 @@ impl eframe::App for App {
         ui::phonemes::end_frame(self,&ctx);
         ui::panels::end_performance_frame(self, &ctx);
         ui::rocoflex::show(self, &ctx);
+        ui::contextual_tooltips::show(self, &ctx);
         if was_recording && self.recording.active()
             && (!self.editor.transport.playing || self.editor.transport.position != transport_position)
         {

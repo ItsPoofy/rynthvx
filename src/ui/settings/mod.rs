@@ -4,6 +4,7 @@ pub mod appearance;
 mod audio;
 mod checkbox;
 mod pages;
+mod executables;
 mod experiments;
 mod diagnostics;
 mod override_controls;

@@ -75,7 +75,7 @@ pub fn waveform_picker(
     let label = crate::i18n::t("Select Instrument");
     let hint = entry.map(|entry| format!("v{}", entry.selection.revision));
     let anchor = crate::ui::resource_picker::selection_card(
-        ui, entry.map_or(label, |entry| crate::i18n::t(&entry.name)), hint.as_deref(),
+        ui, entry.map_or(label, |entry| crate::i18n::t(&entry.name)), hint.as_deref(), None,
         entry.map(|entry| entry.main.display().to_string()), label,
         |ui, rect| artwork(ui, rect, entry),
     );

@@ -42,27 +42,8 @@ pub(super) fn general(app: &mut App, ui: &mut Ui) {
     section(ui, crate::i18n::t("Help and Guidance"));
     toggle(ui, crate::i18n::t("Show Status Bar"), &mut app.preferences.show_status_bar);
     toggle(ui, crate::i18n::t("Show Control Hints"), &mut app.preferences.control_hints);
-    section(ui, "Rocoflex");
-    let status = crate::ui::rocoflex::status(app).to_owned();
-    let browse = crate::i18n::t("ROCOFLEX_BROWSE");
-    let unload = crate::i18n::t("ROCOFLEX_UNLOAD");
-    let font = TextStyle::Button.resolve(ui.style());
-    let controls_width = [status.as_str(), browse, unload].iter().map(|text| {
-        ui.painter().layout_no_wrap((*text).to_owned(), font.clone(), crate::ui::theme::TEXT()).size().x
-    }).sum::<f32>() + 4.0 * ui.spacing().button_padding.x + 2.0 * ui.spacing().item_spacing.x;
-    row_sized(ui, crate::i18n::t("ROCOFLEX_EXECUTABLE"), None, controls_width, |ui| {
-        if ui.button(crate::i18n::t("ROCOFLEX_BROWSE")).clicked() {
-            crate::ui::rocoflex::choose_executable(app, ui.ctx());
-        }
-        if ui.add_enabled(crate::ui::rocoflex::can_unload(app), Button::new(crate::i18n::t("ROCOFLEX_UNLOAD"))).clicked() {
-            crate::ui::rocoflex::unload(app, ui.ctx());
-        }
-        ui.add(Label::new(status).extend());
-        None
-    });
-    if let Some(error) = crate::ui::rocoflex::diagnostic(app) {
-        ui.label(RichText::new(crate::i18n::message(error)).color(crate::ui::theme::MUTED()));
-    }
+    toggle(ui, crate::i18n::t("Show Contextual Tooltips"), &mut app.preferences.contextual_tooltips);
+    super::executables::rocoflex(app, ui);
 }
 
 pub(super) fn editing(app: &mut App, ui: &mut Ui) {
@@ -233,23 +214,7 @@ pub(super) fn rendering(app: &mut App, ui: &mut Ui) {
     });
 
     section(ui, crate::i18n::t("Audio Export"));
-    row(ui, crate::i18n::t("Audio Converter (FFmpeg)"), |ui| {
-        if let Some(path) = &app.synthesis.library.settings.audio_converter {
-            ui.add(Label::new(path.display().to_string()).wrap());
-        } else {
-            ui.weak(crate::i18n::t("Find Automatically"));
-        }
-        ui.horizontal(|ui| {
-            if ui.button(crate::i18n::t("Choose file…")).clicked()
-                && let Some(path) = rfd::FileDialog::new().set_title("FFmpeg").pick_file() {
-                app.synthesis.set_audio_converter(Some(path));
-            }
-            if app.synthesis.library.settings.audio_converter.is_some()
-                && ui.button(crate::i18n::t("Find Automatically")).clicked() {
-                app.synthesis.set_audio_converter(None);
-            }
-        });
-    });
+    super::executables::audio_converter(app, ui);
     row(ui, crate::i18n::t("Export Settings"), |ui| {
         if ui.button(crate::i18n::t("Open Render Panel")).clicked() {
             if !app.view.columns.contains(&Column::Render) {

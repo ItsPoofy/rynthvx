@@ -1,4 +1,4 @@
-use super::{language, selected_entry, selector, vocal_modes, weak};
+use super::{engine_tag, language, selected_entry, selector, vocal_modes, weak};
 use crate::{
     app::App,
     synthesis::runtime::VoiceState,
@@ -50,6 +50,11 @@ fn version(app: &mut App, ui: &mut Ui) {
     let missing=explicit && app.synthesis.library.catalog().is_some_and(|catalog|
         !catalog.entries.iter().any(|entry|entry.database_id==selected.database_id && entry.revision.to_string()==requested));
     let label = selected.revision.to_string();
+    let revisions = app.synthesis.library.catalog()
+        .map(|catalog| catalog.product_revisions(&selected)).unwrap_or_default();
+    let tagged = engine_tag::mixed(&revisions);
+    let tag = |entry: &crate::synthesis::voice::VoiceCatalogEntry| engine_tag::label(entry).filter(|_| tagged);
+    let selected_tag = revisions.iter().find(|entry| entry.selection() == selected).and_then(|entry| tag(entry));
     let mut choice = None;
     ui.scope(|ui| {
         ui.spacing_mut().interact_size.y = 28.0;
@@ -57,19 +62,22 @@ fn version(app: &mut App, ui: &mut Ui) {
         crate::ui::theme::set_widget_corner_radius(ui, 4);
         let response = crate::ui::theme::dropdown("voice-revision")
             .width(ui.available_width())
-            .selected_text(label)
+            .selected_text(label.clone())
             .show_ui(ui, |ui| {
-                if let Some(catalog) = app.synthesis.library.catalog() {
-                    for entry in catalog.product_revisions(&selected) {
-                        ui.add_enabled_ui(entry.availability.is_loadable(), |ui| {
-                            if ui.selectable_label(entry.selection() == selected,
-                                entry.revision.to_string()).clicked() {choice=Some(entry.selection());ui.close();}
-                        })
-                        .response
-                        .on_disabled_hover_text(crate::i18n::t("Synthesis is not supported for this revision"));
-                    }
+                for entry in &revisions {
+                    let text = entry.revision.to_string();
+                    ui.add_enabled_ui(entry.availability.is_loadable(), |ui| {
+                        let row = ui.selectable_label(entry.selection() == selected, text.clone());
+                        if let Some(tag) = tag(entry) {engine_tag::after_text(ui, row.rect, &text, tag);}
+                        if row.clicked() {choice=Some(entry.selection());ui.close();}
+                    })
+                    .response
+                    .on_disabled_hover_text(crate::i18n::t("Synthesis is not supported for this revision"));
                 }
             });
+        if let Some(tag) = selected_tag {
+            engine_tag::after_text(ui, response.response.rect, &label, tag);
+        }
         if missing {
             response.response.on_hover_text(crate::lformat!("{} (not installed)", requested));
         }
