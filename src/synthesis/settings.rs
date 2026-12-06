@@ -141,9 +141,9 @@ impl SynthesisSettings {
 
     pub fn load() -> Result<Self, String> {
         let path = Self::path()?;
-        crate::settings_store::load(&path).map_err(|_| crate::lformat!(
-            "Your resource settings could not be opened. Voice and instrument paths are temporarily unavailable. Your saved file has been kept and will not be overwritten.\n\nSettings file: {}",
-            path.display()
+        crate::settings_store::load_with_repair(&path, crate::settings_store::recover_fields::<Self>).map_err(|error| crate::lformat!(
+            "Your resource settings could not be opened. Voice and instrument paths are temporarily unavailable. Your saved file has been kept and will not be overwritten.\n\nSettings file: {}\n\nCause: {}",
+            path.display(), error
         ))
     }
 
