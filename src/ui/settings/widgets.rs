@@ -94,12 +94,6 @@ pub(super) fn toggle_hint(ui: &mut Ui, label: &str, hint: Option<&str>, value: &
     });
 }
 
-pub(super) fn fixed(ui: &mut Ui, label: &str, value: &str, reason: &str) {
-    row(ui, label, |ui| {
-        crate::ui::panels::controls::disabled_field(ui, value, true, reason);
-    });
-}
-
 pub(super) fn section(ui: &mut Ui, title: &str) {
     ui.add_space(10.0);
     ui.horizontal(|ui| {

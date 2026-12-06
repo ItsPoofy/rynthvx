@@ -22,16 +22,32 @@ fn main() -> eframe::Result {
         return Ok(());
     }
     rynthvx::platform::file_association::register_in_background();
-    let path = std::env::args_os().nth(1).map(std::path::PathBuf::from);
+    let (preferences, preferences_error) = match rynthvx::settings_store::path("preferences.json")
+        .and_then(|path| ui::settings::Preferences::load(&path))
+    {
+        Ok(preferences) => (preferences, None),
+        Err(error) => (ui::settings::Preferences::default(), Some(error)),
+    };
+    let mut path = None;
+    let mut graphics_backend = preferences.graphics_backend;
+    for argument in std::env::args_os().skip(1) {
+        if let Some(value) = argument.to_str().and_then(|arg| arg.strip_prefix("--graphics=")) {
+            match ui::settings::GraphicsBackend::parse(value).filter(|backend| backend.supported()) {
+                Some(backend) => graphics_backend = backend,
+                None => {
+                    eprintln!("Unsupported graphics backend: {value}");
+                    return Ok(());
+                }
+            }
+        } else if path.is_none() {
+            path = Some(std::path::PathBuf::from(argument));
+        }
+    }
     let mut gpu = eframe::egui_wgpu::WgpuSetupCreateNew::without_display_handle();
+    gpu.instance_descriptor.backends = graphics_backend.backends();
     #[cfg(windows)]
     {
-        gpu.instance_descriptor.backends = wgpu::Backends::DX12;
         gpu.instance_descriptor.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::Fxc;
-    }
-    #[cfg(target_os = "linux")]
-    {
-        gpu.instance_descriptor.backends = wgpu::Backends::VULKAN | wgpu::Backends::GL;
     }
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
@@ -58,6 +74,10 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "RynthVX",
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, path)))),
+        Box::new(move |cc| {
+            Ok(Box::new(app::App::new(
+                cc, path, preferences, preferences_error, graphics_backend,
+            )))
+        }),
     )
 }

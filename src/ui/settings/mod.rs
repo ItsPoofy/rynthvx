@@ -10,6 +10,7 @@ mod override_controls;
 mod vocoder;
 mod waveform;
 mod preferences;
+mod graphics;
 mod recording;
 mod resources;
 mod shortcuts;
@@ -28,6 +29,7 @@ use crate::{
 use eframe::egui::*;
 pub use appearance::Appearance;
 pub use preferences::Preferences;
+pub use graphics::{GraphicsBackend, GraphicsInfo};
 
 fn settings_font(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("Settings".into()))

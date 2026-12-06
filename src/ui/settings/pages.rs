@@ -38,12 +38,7 @@ pub(super) fn general(app: &mut App, ui: &mut Ui) {
             ui.ctx().data_mut(|data| data.remove::<f32>(id));
         }
     });
-    fixed(
-        ui,
-        crate::i18n::t("Graphics Rendering"),
-        "Direct3D 12",
-        crate::i18n::t("GPU rendering is active; switching rendering backends is not implemented"),
-    );
+    super::graphics::show(app, ui);
     section(ui, crate::i18n::t("Help and Guidance"));
     toggle(ui, crate::i18n::t("Show Status Bar"), &mut app.preferences.show_status_bar);
     toggle(ui, crate::i18n::t("Show Control Hints"), &mut app.preferences.control_hints);

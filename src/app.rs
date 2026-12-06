@@ -58,6 +58,7 @@ pub struct App {
     pub synthesis: synthesis::runtime::Runtime,
     pub view: ViewState,
     pub preferences: ui::settings::Preferences,
+    pub graphics: ui::settings::GraphicsInfo,
     pub preset_library: ui::voice_library::PresetLibrary,
     language_detection: language_detection::State,
     sv1_mode_switch: Option<sv1_mode_switch::Pending>,
@@ -191,7 +192,13 @@ impl App {
             });
         }
     }
-    pub fn new(cc: &eframe::CreationContext<'_>, path: Option<PathBuf>) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        path: Option<PathBuf>,
+        preferences: ui::settings::Preferences,
+        preferences_error: Option<String>,
+        graphics_backend: ui::settings::GraphicsBackend,
+    ) -> Self {
         egui_extras::install_image_loaders(&cc.egui_ctx);
         ui::theme::install(&cc.egui_ctx);
         let mut error = ui::theme::fonts(&cc.egui_ctx).err();
@@ -219,20 +226,11 @@ impl App {
                 Err(e) => error = Some(crate::lformat!("Could not read workspace: {e}")),
             }
         }
-        let mut preferences_loaded = true;
-        let preferences = match settings_path
-            .as_ref()
-            .map(|_| rynthvx::settings_store::path("preferences.json")
-                .and_then(|path| ui::settings::Preferences::load(&path)))
-            .transpose()
-        {
-            Ok(preferences) => preferences.unwrap_or_default(),
-            Err(message) => {
-                preferences_loaded = false;
-                error = Some(message);
-                ui::settings::Preferences::default()
-            }
-        };
+        let preferences_loaded = preferences_error.is_none();
+        if let Some(message) = preferences_error {
+            error = Some(message);
+        }
+        let graphics = ui::settings::GraphicsInfo::new(graphics_backend);
         preferences.apply(&cc.egui_ctx);
         cc.egui_ctx.options_mut(|options| {
             options.zoom_with_keyboard = false;
@@ -247,6 +245,7 @@ impl App {
             synthesis: synthesis::runtime::Runtime::new(cc.egui_ctx.clone()),
             view,
             preferences,
+            graphics,
             preset_library: Default::default(),
             copied_voice_preset: None,
             language_detection: Default::default(),
