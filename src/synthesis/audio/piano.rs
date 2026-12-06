@@ -1,5 +1,7 @@
 mod preset;
 mod voice;
+mod cache;
+pub(crate) mod score;
 
 use preset::NotePreset;
 use std::sync::{

@@ -4,6 +4,10 @@ use std::sync::Arc;
 
 impl Runtime {
     pub(super) fn prepare_recordings(&mut self, project: &Project) {
+        if let Err(error) = self.prepare_piano(project) {
+            self.recording_error = Some(error);
+            return;
+        }
         match mixer::recordings(project, &self.instrumentals, &self.solo_tracks) {
             Ok(mut mix) => {
                 if let Err(error)=mixer::append_instruments(&mut mix,project,&self.instruments,&self.solo_tracks){self.recording_error=Some(error);return;}
@@ -19,7 +23,7 @@ impl Runtime {
 
     pub(super) fn refresh_playback(&self) {
         let mut pending = self.recordings.pending.clone();
-        let mut end = self.recordings.end;
+        let mut end = self.recordings.end.max(self.piano.as_ref().map_or(0, |piano| piano.end_frame()));
         let plan = self.planner.plan();
         for (id, request) in &plan.requests {
             let coverage = request.coverage;
@@ -73,6 +77,7 @@ impl Runtime {
                 end.max(self.metronome.end_frames),
             )
             .with_track_gains(&self.track_gains)
+            .with_piano(self.piano.clone())
             .with_morphs(self.morph_playback().into_iter()
                 .map(|(track_id, layer)| layer.with_live_gains(self.track_gains.get(&track_id).cloned()))
                 .collect())

@@ -281,7 +281,10 @@ impl<'a> MixSampler<'a> {
         if self.source.pending.iter().any(|r| r.contains(&frame_idx)) {
             return None;
         }
-        let mut output = [0.0; 2];
+        let mut output = match &self.source.piano {
+            Some(piano) => piano.sample(position)?,
+            None => [0.0; 2],
+        };
         let coeff = self.gain_coeff;
         for (vocal_source, vocal_state) in self.source.vocals.iter().zip(&mut self.state.vocals) {
             let sample = {

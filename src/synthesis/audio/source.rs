@@ -175,6 +175,7 @@ impl MorphLayer {
 }
 
 pub struct PlaybackSource {
+    pub(crate) piano: Option<Arc<super::piano::score::PianoScore>>,
     pub(crate) metronome: Option<Arc<Metronome>>,
     pub(crate) vocals: Vec<Arc<LiveAudio>>,
     pub(crate) layers: Vec<AudioLayer>,
@@ -197,6 +198,7 @@ impl PlaybackSource {
             .max(layers.iter().map(AudioLayer::end_frame).max().unwrap_or(0));
         Self {
             metronome: None,
+            piano: None,
             vocals,
             layer_gains: vec![None; layers.len()],
             layers,
@@ -209,6 +211,12 @@ impl PlaybackSource {
 
     pub fn total_frames(&self) -> usize {
         self.total_frames
+    }
+
+    pub(crate) fn with_piano(mut self, piano: Option<Arc<super::piano::score::PianoScore>>) -> Self {
+        self.total_frames = self.total_frames.max(piano.as_ref().map_or(0, |score| score.end_frame()));
+        self.piano = piano;
+        self
     }
 
     pub(crate) fn with_track_gains(mut self, gains: &BTreeMap<u64, Arc<TrackGains>>) -> Self {

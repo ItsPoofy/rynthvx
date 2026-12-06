@@ -10,6 +10,7 @@ mod output;
 mod rendering_status;
 mod playback;
 mod recordings;
+mod piano;
 mod routing;
 mod rocoflex;
 mod transport;
@@ -64,6 +65,7 @@ pub struct Runtime {
     pending_voices: BTreeSet<OwnerId>,
     project_error: Option<String>,
     recordings: mixer::RecordingMix,
+    piano: Option<std::sync::Arc<super::audio::piano::score::PianoScore>>,
     track_gains: BTreeMap<u64, std::sync::Arc<super::audio::TrackGains>>,
     last_audio_generation: u64,
     metronome: metronome::MetronomeState,
@@ -111,6 +113,7 @@ impl Runtime {
             pending_voices: BTreeSet::new(),
             project_error: None,
             recordings: mixer::RecordingMix::default(),
+            piano: None,
             track_gains: BTreeMap::new(),
             last_audio_generation: 0,
             metronome: metronome::MetronomeState::default(),
@@ -201,6 +204,7 @@ impl Runtime {
         self.clear_voices();
         self.instrumentals = super::instrumental::AudioLibrary::default();
         self.recordings = mixer::RecordingMix::default();
+        self.piano = None;
         self.track_gains.clear();
         self.recording_error = None;
         self.planner.reset();
@@ -250,6 +254,10 @@ impl Runtime {
     pub fn midi_note(&self) -> Option<u8> {
         self.playback.midi_note()
     }
+
+    pub fn midi_notes(&self) -> [u64; 2] {
+        self.playback.midi_notes()
+    }
     pub fn is_loading(&self) -> bool {
         self.voices
             .values()
@@ -267,7 +275,7 @@ impl Runtime {
             })
     }
     pub fn has_audio(&self) -> bool {
-        self.voices.values().any(|v| v.audio.is_some()) || !self.recordings.layers.is_empty()
+        self.voices.values().any(|v| v.audio.is_some()) || !self.recordings.layers.is_empty() || self.piano.is_some()
     }
     pub fn is_synthesizing(&self) -> bool {
         self.effects.busy()
@@ -291,7 +299,7 @@ impl Runtime {
             .values()
             .filter_map(|v| v.audio.as_ref())
             .map(|a| a.duration_seconds())
-            .fold(self.recordings.end as f64 / 48_000.0, f64::max);
+            .fold(self.recordings.end.max(self.piano.as_ref().map_or(0, |piano| piano.end_frame())) as f64 / 48_000.0, f64::max);
         (seconds > 0.0).then_some(seconds)
     }
     pub fn failure_status(&self) -> Option<&'static str> {

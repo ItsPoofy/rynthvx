@@ -200,6 +200,10 @@ impl Playback {
         self.midi.as_ref().and_then(midi::Connection::held_note)
     }
 
+    pub fn midi_notes(&self) -> [u64; 2] {
+        self.midi.as_ref().map_or([0; 2], midi::Connection::held_notes)
+    }
+
     pub fn audition_key(&self, note: Option<u8>) {
 
         self.piano.set_note(note);

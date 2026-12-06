@@ -87,7 +87,7 @@ impl KeyboardLayout {
     pub fn draw(
         &self,
         ui: &Ui,
-        active: Option<u8>,
+        active: [u64; 2],
         scale: ScaleGuide,
         accent: Color32,
         key_labels: super::KeyLabels,
@@ -99,7 +99,7 @@ impl KeyboardLayout {
         let decoration = KeyboardDecoration::new(scale, accent, key_labels);
         let separator = WHITE_KEY_EDGE().lerp_to_gamma(BLACK_KEY(), 0.5);
         let fill = |key: &Key, normal| {
-            if active.is_some_and(|pitch| i32::from(pitch) == key.pitch) {
+            if super::is_auditioned(active, key.pitch) {
                 accent
             } else {
                 normal

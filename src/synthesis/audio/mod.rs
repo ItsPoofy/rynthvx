@@ -4,7 +4,7 @@ mod export;
 pub mod live;
 pub mod metronome;
 pub mod output;
-mod piano;
+pub(crate) mod piano;
 mod playback;
 mod source;
 mod mixing;

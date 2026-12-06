@@ -204,6 +204,7 @@ impl Runtime {
                 self.morphs.reset();
                 self.effects=Default::default();
                 self.recordings = super::mixer::RecordingMix::default();
+                self.piano = None;
                 for voice in self.voices.values_mut() {
                     if let Some(worker) = &voice.worker {
                         worker.send(worker::Command::Reset);

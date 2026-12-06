@@ -161,7 +161,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, all: Rect, canvas: Rect) {
     let accent = TrackColors::new(app.editor.current_track()).accent;
     layout.draw(
         ui,
-        app.piano_audition.note.or_else(|| app.synthesis.midi_note()),
+        audition_notes(app),
         super::scale_guide::effective(app),
         accent,
         app.view.key_labels,
@@ -171,6 +171,18 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, all: Rect, canvas: Rect) {
         response
             .on_hover_cursor(CursorIcon::PointingHand);
     }
+}
+
+pub(super) fn audition_notes(app: &App) -> [u64; 2] {
+    let mut notes = app.synthesis.midi_notes();
+    if let Some(note) = app.piano_audition.note {
+        notes[usize::from(note / 64)] |= 1_u64 << (note % 64);
+    }
+    notes
+}
+
+pub(super) fn is_auditioned(notes: [u64; 2], pitch: i32) -> bool {
+    (0..=127).contains(&pitch) && notes[pitch as usize / 64] & (1_u64 << (pitch % 64)) != 0
 }
 
 pub(super) fn key_labels_rows(app: &mut App, ui: &mut Ui, accent: Color32) -> bool {

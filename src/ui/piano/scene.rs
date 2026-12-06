@@ -111,6 +111,7 @@ pub fn hit_note(
 pub fn draw_notes(app: &App, ui: &Ui, canvas: Rect, groups: &[SceneGroup]) {
     let colors = TrackColors::new(app.editor.current_track());
     let drawing_pitch = app.piano_tool.is_pitch();
+    let audition = super::keyboard::audition_notes(app);
     for g in groups {
         let active = app.editor.reference == Some(g.reference.id);
         let painter = ui.painter().with_clip_rect(
@@ -158,6 +159,10 @@ pub fn draw_notes(app: &App, ui: &Ui, canvas: Rect, groups: &[SceneGroup]) {
                 2.0
             };
             painter.rect_filled(r, corner_radius, color);
+            if super::keyboard::is_auditioned(audition, note.pitch + g.reference.pitch_offset) {
+                painter.rect_filled(r, corner_radius, colors.highlight.gamma_multiply(0.5));
+                painter.rect_stroke(r, corner_radius, Stroke::new(1.5, colors.highlight), StrokeKind::Inside);
+            }
             if !drawing_pitch {
                 painter.rect_stroke(
                     r,
