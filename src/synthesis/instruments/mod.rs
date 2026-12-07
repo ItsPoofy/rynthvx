@@ -43,16 +43,47 @@ pub fn scan_directory(root: PathBuf, accept_any_v4_signature: bool) -> Result<Ca
     native::scan(&settings,std::sync::Arc::default())
 }
 
+pub struct InstrumentPreview {
+    pub pcm: Vec<f32>,
+    pub pitch_hz: Vec<f32>,
+    pub controls: Vec<EffectiveNote>,
+    pub preparation_seconds: f64,
+    pub first_pcm_seconds: f64,
+}
+
 pub fn preview(
     entry: &Entry, notes: Vec<serde_json::Value>, settings: &InstrumentSettings,
 ) -> Result<Vec<f32>,String> {
     preview_with_progress(entry, notes, settings, &mut |_| {})
 }
 
+pub fn preview_with_mix(
+    entry: &Entry, notes: Vec<serde_json::Value>, settings: &InstrumentSettings,
+    room: Option<&str>, mic_params: Option<&serde_json::Value>,
+) -> Result<Vec<f32>, String> {
+    preview_with_pitch(entry, notes, settings, room, mic_params).map(|preview| preview.pcm)
+}
+
 pub fn preview_with_progress(
-    entry: &Entry, mut notes: Vec<serde_json::Value>, settings: &InstrumentSettings,
+    entry: &Entry, notes: Vec<serde_json::Value>, settings: &InstrumentSettings,
     on_audio: &mut impl FnMut(usize),
 ) -> Result<Vec<f32>,String> {
+    preview_inner(entry, notes, settings, None, None, on_audio).map(|preview| preview.pcm)
+}
+
+pub fn preview_with_pitch(
+    entry: &Entry, notes: Vec<serde_json::Value>, settings: &InstrumentSettings,
+    room: Option<&str>, mic_params: Option<&serde_json::Value>,
+) -> Result<InstrumentPreview, String> {
+    preview_inner(entry, notes, settings, room, mic_params, &mut |_| {})
+}
+
+fn preview_inner(
+    entry: &Entry, mut notes: Vec<serde_json::Value>, settings: &InstrumentSettings,
+    room: Option<&str>, mic_params: Option<&serde_json::Value>,
+    on_audio: &mut impl FnMut(usize),
+) -> Result<InstrumentPreview, String> {
+    let started = std::time::Instant::now();
     let cancel: std::sync::Arc<std::sync::atomic::AtomicBool> = std::sync::Arc::default();
     let onsets:std::collections::BTreeSet<_>=notes.iter().filter_map(|n|n.get("start").and_then(serde_json::Value::as_i64)).collect();
     let ends:std::collections::BTreeSet<_>=notes.iter().filter_map(|n| {
@@ -67,20 +98,33 @@ pub fn preview_with_progress(
         object.insert("linked_after".into(),serde_json::Value::Bool(end.is_some_and(|e|onsets.contains(&e))),
         );
     }
-    let mut source = native::prepare(settings,entry,notes,&[],0,1,cancel.clone(),None)?;
+    let group = native::prepare_group(settings, entry, notes, 0, 1, cancel.clone(), None)?;
+    let controls = group.controls;
+    let total_frames = group.frames;
+    let mut source = native::start_window(
+        group.main,
+        group.wave_archive,
+        &group.members,
+        &[],
+        0..total_frames,
+        cancel.clone(),
+    )?;
+    let preparation_seconds = started.elapsed().as_secs_f64();
+    let effective_room = room.or(entry.room.as_deref());
     let mut mic_names = entry.microphones.clone();
     mic_names.sort();
-    let mic_gains = microphones::Configuration::read(None,&entry.microphones,entry.room.as_deref())?
+    let mic_gains = microphones::Configuration::read(mic_params, &entry.microphones, effective_room)?
         .stereo_gains(&mic_names);
     let gains: Vec<[f32; 2]> = mic_names.iter().map(|n| mic_gains.get(n).copied().unwrap_or([0.0; 2])).collect();
     let room_pack = settings.room_pack();
     let mut microphones = native::room_stream::RoomStream::new(
-        &entry.main, &mic_names, entry.room.as_deref().unwrap_or(""),
+        &entry.main, &mic_names, effective_room.unwrap_or(""),
         room_pack.as_deref(), settings.accept_any_v4_signature, &[1],
     )?;
     let gain = 10f32.powf(0.450_000_02);
     let model_gain=performance::model_gain(entry.gain_db);
     let mut pcm = Vec::new();
+    let mut first_pcm_seconds = None;
     let mut publish = |_:usize,stems:Vec<Vec<f32>>| {
         let frames = stems.first().map_or(0, Vec::len);
         let start = pcm.len();
@@ -91,24 +135,53 @@ pub fn preview_with_progress(
                 pcm[start + i * 2 + 1] += sample * right;
             }
         }
-        if frames != 0 { on_audio(pcm.len() / 2); }
+        if frames != 0 {
+            if first_pcm_seconds.is_none() {
+                first_pcm_seconds = Some(started.elapsed().as_secs_f64());
+            }
+            on_audio(pcm.len() / 2);
+        }
         Ok(())
     };
+    let mut pitch_hz = vec![f32::NAN; total_frames];
     loop {
-        let complete = source.advance(cancel.clone(),&mut |_,block| {
-            let mixed:Vec<[f32;4]> = block.as_chunks::<8>().0.iter().map(|v| {
-                    std::array::from_fn(
-                |c| {
-                        ((v[c]*gain)*model_gain)+((v[4+c]*gain)*model_gain)
-                    })
-                }).collect();
-            let frames = mixed.len();
-            microphones.feed(&[mixed],frames,false,&cancel,&mut publish)
-        })?;
+        let complete = source.advance_with_pitch(
+            cancel.clone(),
+            &mut |_,block| {
+                let mixed:Vec<[f32;4]> = block.as_chunks::<8>().0.iter().map(|v| {
+                        std::array::from_fn(
+                    |c| {
+                            ((v[c]*gain)*model_gain)+((v[4+c]*gain)*model_gain)
+                        })
+                    }).collect();
+                let frames = mixed.len();
+                microphones.feed(&[mixed],frames,false,&cancel,&mut publish)
+            },
+            &mut |member, at, values| {
+                if member == 0 {
+                    for (offset, &midi) in values.iter().enumerate() {
+                        if let Some(slot) = pitch_hz.get_mut(at + offset) {
+                            *slot = if midi.is_finite() {
+                                440.0 * 2.0f32.powf((midi - 69.0) / 12.0)
+                            } else {
+                                f32::NAN
+                            };
+                        }
+                    }
+                }
+                Ok(())
+            },
+        )?;
         if complete {break;}
     }
     microphones.feed(&[Vec::new()],0,true,&cancel,&mut publish)?;
-    Ok(pcm)
+    Ok(InstrumentPreview {
+        pcm,
+        pitch_hz,
+        controls,
+        preparation_seconds,
+        first_pcm_seconds: first_pcm_seconds.unwrap_or_else(|| started.elapsed().as_secs_f64()),
+    })
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

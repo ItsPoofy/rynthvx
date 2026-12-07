@@ -391,6 +391,11 @@ pub fn shortcuts(app: &mut App, ctx: &Context) {
     {
         return;
     }
+    if matches!(app.gesture, Some(super::piano::Gesture::Create { .. }))
+        && super::instruments::articulation::shortcuts(app, ctx)
+    {
+        return;
+    }
     if app.gesture.is_some() || app.group_gesture.is_some() {
         if command(Key::Escape, Modifiers::NONE) {
             app.editor.cancel();

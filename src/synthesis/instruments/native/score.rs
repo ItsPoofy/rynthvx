@@ -211,7 +211,7 @@ pub(super) fn validate(notes: &[Note]) -> Result<()> {
                 .is_some_and(|hz| !hz.is_finite() || !(4.0..=8.0).contains(&hz))
             || note
                 .vibrato_phase
-                .is_some_and(|phase| !phase.is_finite() || !(-1.0..=1.0).contains(&phase))
+                .is_some_and(|phase| !phase.is_finite() || !(-std::f32::consts::PI..=std::f32::consts::PI).contains(&phase))
         {
             return fail("Invalid instrument vibrato depth or frequency");
         }

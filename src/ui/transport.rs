@@ -57,9 +57,14 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             app.editor.transport.stop();
         }
         let recording = app.recording.active();
+        let record_label = crate::i18n::t(if app.editor.current_track().is_instrument() {
+            "Record MIDI (*)"
+        } else {
+            "Record MIDI (R)"
+        });
         if ui.add_enabled(
             !app.recording.has_dialog() && (recording || !app.editor.current_track().is_instrumental()),
-            button(Icon::Record, crate::i18n::t("Record MIDI (R)")).selected(recording),
+            button(Icon::Record, record_label).selected(recording),
         ).clicked() {
             app.toggle_midi_recording();
         }

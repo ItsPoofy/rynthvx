@@ -100,6 +100,7 @@ pub(crate) fn active_islands(
 struct SegmentStream {
     seg: Range<usize>,
     s5_begin: usize,
+    total_frames: usize,
     pitch_gen: pitch::PitchStream,
     latent: Graph,
     physical: Graph,
@@ -180,6 +181,7 @@ impl SegmentStream {
         Ok(Self {
             seg,
             s5_begin,
+            total_frames,
             pitch_gen,
             latent,
             physical,
@@ -314,6 +316,12 @@ impl SegmentStream {
                     sources.extend((0..4).map(|channel| value.get(frame * 4 + channel)));
                 }
             }
+            super::completion::apply(
+                &mut sources,
+                self.s5_begin * HOP + self.published + skip,
+                self.total_frames * HOP,
+                8,
+            );
             emit(sources)?;
         }
         self.published = end;

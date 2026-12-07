@@ -136,9 +136,18 @@ pub(super) fn prepare_member_inputs(
             }
         }
     }
-    let width = 8 + entry.articulations.main_channels();
-    let pitch_basic = score::basic(&recs, width, &notes, &entry.articulations.pitch)?;
-    let latent_basic = score::basic(&recs, width, &notes, &entry.articulations.latent)?;
+    let pitch_basic = score::basic(
+        &recs,
+        8 + entry.articulations.pitch_channels(),
+        &notes,
+        &entry.articulations.pitch,
+    )?;
+    let latent_basic = score::basic(
+        &recs,
+        8 + entry.articulations.latent_channels(),
+        &notes,
+        &entry.articulations.latent,
+    )?;
     let cancel_pitch = cancel.clone();
     let (pitch_res, latent_res) = super::compute::join(
         cancel.clone(),

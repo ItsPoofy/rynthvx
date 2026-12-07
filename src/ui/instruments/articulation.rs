@@ -73,11 +73,20 @@ fn current(app: &App) -> BTreeMap<EntityId, Vec<String>> {
         })
         .collect()
 }
+fn creating_note_id(app: &App) -> Option<EntityId> {
+    match app.gesture {
+        Some(crate::ui::piano::Gesture::Create { id, .. }) => Some(id),
+        _ => None,
+    }
+}
+fn is_target_note(app: &App, id: EntityId) -> bool {
+    app.editor.selected.contains(&id) || creating_note_id(app) == Some(id)
+}
 fn selected(app: &App) -> Vec<Vec<String>> {
     app.editor
         .notes()
         .iter()
-        .filter(|n| app.editor.selected.contains(&n.id))
+        .filter(|n| is_target_note(app, n.id))
         .map(|n| super::smart::articulations(app, app.editor.reference.unwrap_or(0), n))
         .collect()
 }
@@ -91,7 +100,30 @@ fn supported(app: &App) -> HashSet<String> {
         .unwrap_or_default()
 }
 fn can_edit(app: &App) -> bool {
-    !app.editor.is_editing() && !app.editor.selected.is_empty()
+    let creating = creating_note_id(app).is_some();
+    (!app.editor.is_editing() || creating) && (!app.editor.selected.is_empty() || creating)
+}
+fn edit_targets(app: &mut App, label: &str, mut change: impl FnMut(&mut Note)) {
+    if let Some(id) = creating_note_id(app) {
+        if let Some(note) = app
+            .editor
+            .group_mut()
+            .and_then(|group| group.notes.iter_mut().find(|note| note.id == id))
+        {
+            change(note);
+        }
+    } else if !app.editor.is_editing() && !app.editor.selected.is_empty() {
+        app.editor.begin(label);
+        let selected = app.editor.selected.clone();
+        if let Some(group) = app.editor.group_mut() {
+            for note in &mut group.notes {
+                if selected.contains(&note.id) {
+                    change(note);
+                }
+            }
+        }
+        app.editor.finish();
+    }
 }
 fn contains(names: &[String], name: &'static str) -> bool {
     rules::stored(name)
@@ -143,14 +175,14 @@ fn enabled(app: &App, name: &'static str) -> bool {
     name != "Slur"
         || connected(app)
             .iter()
-            .any(|id| app.editor.selected.contains(id))
+            .any(|id| is_target_note(app, *id))
 }
 fn toggle(app: &mut App, name: &'static str) {
     let remove = chosen(app, name);
     let current = current(app);
     let connected = connected(app);
     let stored = rules::stored(name);
-    super::controls::edit_notes(app, crate::i18n::t("Articulation"), |n| {
+    edit_targets(app, crate::i18n::t("Articulation"), |n| {
         if name == "Slur" && !connected.contains(&n.id) {
             return;
         }
@@ -198,7 +230,7 @@ fn value(app: &App, group: &Group) -> Option<&'static str> {
 }
 fn choose(app: &mut App, group: &'static Group, item: &'static str) {
     let current = current(app);
-    super::controls::edit_notes(app, crate::i18n::t("Articulation"), |n| {
+    edit_targets(app, crate::i18n::t("Articulation"), |n| {
         let mut next = current.get(&n.id).cloned().unwrap_or_else(|| names(n));
         next.retain(|v| !group.items.iter().any(|(i, _)| i == v));
         if item != group.default {
@@ -268,7 +300,7 @@ fn interval(app: &mut App, ui: &mut Ui) {
     });
     if initial != major {
         let current = current(app);
-        super::controls::edit_notes(app, crate::i18n::t("Articulation"), |n| {
+        edit_targets(app, crate::i18n::t("Articulation"), |n| {
             let mut values = current.get(&n.id).cloned().unwrap_or_else(|| names(n));
             for name in &mut values {
                 if name.starts_with("Trill ") {
@@ -284,7 +316,7 @@ pub(super) fn clear(app: &mut App) {
     if !can_edit(app) {
         return;
     }
-    super::controls::edit_notes(app, crate::i18n::t("Articulation"), |n| {
+    edit_targets(app, crate::i18n::t("Articulation"), |n| {
         n.attributes.remove("articulations");
         n.attributes.insert("articulationsFixed".into(), true.into());
     });
@@ -298,7 +330,7 @@ fn cycle_trill_interval(app: &mut App) {
         .iter()
         .all(|names| names.iter().any(|v| v == "Trill Major"));
     let current = current(app);
-    super::controls::edit_notes(app, crate::i18n::t("Articulation"), |n| {
+    edit_targets(app, crate::i18n::t("Articulation"), |n| {
         let mut values = current.get(&n.id).cloned().unwrap_or_else(|| names(n));
         for name in &mut values {
             if name.starts_with("Trill ") {
@@ -341,7 +373,13 @@ const SHORTCUT_TECHNIQUES: [(&str, usize, &str); 12] = [
 ];
 
 pub fn shortcuts(app: &mut App, ctx: &Context) -> bool {
-    if !app.editor.current_track().is_instrument() || !can_edit(app) {
+    if !app.editor.current_track().is_instrument() {
+        return false;
+    }
+    if app.recording.active() {
+        return ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::R));
+    }
+    if !can_edit(app) {
         return false;
     }
     let bindings = app.preferences.shortcuts.clone();
@@ -359,7 +397,16 @@ pub fn shortcuts(app: &mut App, ctx: &Context) -> bool {
         return true;
     }
     for (id, name) in SHORTCUT_TOGGLES {
-        if shown(&supported, name) && enabled(app, name) && bindings.consume_id(ctx, id) {
+        let trill_default = id == "art-trill"
+            && crate::ui::shortcuts::ALL
+                .iter()
+                .find(|s| s.id == id)
+                .is_some_and(|s| bindings.binding(s).is_none())
+            && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::R));
+        if shown(&supported, name)
+            && enabled(app, name)
+            && (bindings.consume_id(ctx, id) || trill_default)
+        {
             toggle(app, name);
             return true;
         }

@@ -100,8 +100,8 @@ pub fn read(root: &Value, nonce: u64) -> Result<Vocabularies> {
         return Err("Instrument articulation vocabulary container absent/ambiguous".into());
     }
     let container = candidates.remove(0);
-    let (pitch, main_channels) = read_stage(container, PITCH, nonce, None, "pitch")?;
-    let (latent, _) = read_stage(container, LATENT, nonce, Some(main_channels), "latent")?;
+    let (pitch, pitch_channels) = read_stage(container, PITCH, nonce, None, "pitch")?;
+    let (latent, latent_channels) = read_stage(container, LATENT, nonce, None, "latent")?;
     let auxiliary_key = metadata::key(AUXILIARY, nonce);
     let (auxiliary, _) = read_stage(
         container,
@@ -121,7 +121,9 @@ pub fn read(root: &Value, nonce: u64) -> Result<Vocabularies> {
         }
     }
     Ok(Vocabularies {
-        main_channels,
+        main_channels: pitch_channels.max(latent_channels),
+        pitch_channels,
+        latent_channels,
         pitch,
         latent,
         auxiliary,
@@ -232,8 +234,38 @@ mod tests {
         let root = Value::Map([("vocab".to_owned(), container)].into_iter().collect());
         let vocab = read(&root, nonce).unwrap();
         assert_eq!(vocab.main_channels(), 27);
+        assert_eq!(vocab.pitch_channels(), 27);
+        assert_eq!(vocab.latent_channels(), 27);
         assert_eq!(vocab.pitch, vec![(0, 0, 1.0), (20, 31, 1.0)]);
         assert_eq!(vocab.latent, vec![(0, 0, 1.0), (20, 31, 1.0)]);
         assert_eq!(vocab.auxiliary, vec![(2, 4, 1.0)]);
+    }
+
+    #[test]
+    fn reads_distinct_pitch_and_latent_channel_widths() {
+        let nonce = 123u64;
+        let container = Value::Map(
+            [
+                (
+                    metadata::key(PITCH, nonce),
+                    table_value(24, &[(0, 0, 1.0), (23, 30, 1.0)]),
+                ),
+                (
+                    metadata::key(LATENT, nonce),
+                    table_value(29, &[(0, 0, 1.0), (28, 31, 1.0)]),
+                ),
+                (
+                    metadata::key(AUXILIARY, nonce),
+                    table_value(AUXILIARY_CHANNELS as i64, &[(2, 4, 1.0)]),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        let root = Value::Map([("vocab".to_owned(), container)].into_iter().collect());
+        let vocab = read(&root, nonce).unwrap();
+        assert_eq!(vocab.pitch_channels(), 24);
+        assert_eq!(vocab.latent_channels(), 29);
+        assert_eq!(vocab.main_channels(), 29);
     }
 }

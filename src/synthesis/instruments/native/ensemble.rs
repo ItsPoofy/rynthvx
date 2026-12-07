@@ -193,39 +193,6 @@ pub(crate) fn start_window(
     })
 }
 
-/// `tone` holds the per-model-frame tone-shift ratio (empty: no shift).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Native synthesis contract keeps independent signal inputs, output buffers and cancellation explicit"
-)]
-pub fn prepare(
-    settings: &InstrumentSettings,
-    entry: &Entry,
-    notes: Vec<serde_json::Value>,
-    tone: &[f32],
-    ambient: u32,
-    players: usize,
-    cancel: Arc<AtomicBool>,
-    waveform: Option<&std::path::Path>,
-) -> Result<EnsembleStream> {
-    let group = prepare_group(
-        settings,
-        entry,
-        notes,
-        ambient,
-        players,
-        cancel.clone(),
-        waveform,
-    )?;
-    start_window(
-        group.main,
-        group.wave_archive,
-        &group.members,
-        tone,
-        0..group.frames,
-        cancel,
-    )
-}
 impl EnsembleStream {
     pub fn ready(&self) -> usize {
         self.eval_begin * 240 + self.published

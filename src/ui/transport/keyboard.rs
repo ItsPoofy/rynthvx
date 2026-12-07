@@ -30,13 +30,25 @@ pub fn shortcuts(app: &mut App, ctx: &Context) {
     {
         return;
     }
+    let is_instrument = app.editor.current_track().is_instrument();
     let actions = ctx.input_mut(|input| {
         let mut actions = Vec::new();
         let mut space = false;
         input.events.retain(|event| {
+            if is_instrument && matches!(event, Event::Text(text) if text == "*") {
+                actions.push(Action::Record);
+                return false;
+            }
             if let Event::Key { key, modifiers, pressed, repeat, .. } = event
                 && let Some(action) = action(&app.preferences.shortcuts, *key, *modifiers)
             {
+                if matches!(action, Action::Record)
+                    && is_instrument
+                    && *key == Key::R
+                    && *modifiers == Modifiers::NONE
+                {
+                    return true;
+                }
                 space |= *key == Key::Space;
                 if *pressed && !*repeat {
                     actions.push(action);
