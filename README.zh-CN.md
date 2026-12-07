@@ -4,9 +4,9 @@
   <img src="assets/branding/app-icon.png" alt="RynthVX icon" width="96" height="96">
 </p>
 
-基于 Rust 与 egui 构建的歌声与乐器合成引擎。
+基于 Rust 与 egui 构建的歌声与乐器合成引擎，支持 VST3 与 ARA2 插件。
 
-[发布版本](https://github.com/ItsPoofy/rynthvx/releases) · [配置指南](#资源与配置) · [构建指南](#编译与运行) · [VST3 与 ARA2 插件](#vst3-与-ara2-插件) · [English](README.md) · [问题反馈](https://github.com/ItsPoofy/rynthvx/issues)
+[发布版本](https://github.com/ItsPoofy/rynthvx/releases) · [配置指南](#资源与配置) · [构建指南](#编译与运行) · [English](README.md) · [问题反馈](https://github.com/ItsPoofy/rynthvx/issues)
 
 ## 资源与配置
 
@@ -62,21 +62,27 @@
 
 ## 编译与运行
 
-需要 Rust `1.99.0`（已在 `rust-toolchain.toml` 中指定）。
+需要 Rust 1.99.0（见 `rust-toolchain.toml`）。
 
 ### Windows
 
-需要安装 MSVC、Windows SDK 以及支持 DirectX 12（或 Vulkan）的显卡：
+需要 MSVC、Windows SDK 以及支持 DirectX 12 的显卡。
 
 ```powershell
 cargo run --release
 ```
 
-或直接编译独立版发布可执行文件（产物位于 `target\release\rynthvx.exe`）：
+#### VST3 与 ARA2 插件
+
+在 Windows 上编译、打包并安装 `RynthVX Plugin.vst3` 与 `RynthVX ARA.vst3`：
 
 ```powershell
-cargo build --release --locked --bin rynthvx
+cargo build --release -p rynthv_plugin_vst3 -p rynthv_ara_vst3
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\package_vst3.ps1 -Profile release
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\install_vst3.ps1
 ```
+
+请以管理员身份打开 PowerShell 运行 `install_vst3.ps1`，以将 `target\vst3\` 中的插件包复制到 `C:\Program Files\Common Files\VST3`。
 
 ### Linux
 
@@ -106,42 +112,8 @@ cargo build --release --locked --bins
 ./target/release/rynthvx
 ```
 
-### VST3 与 ARA2 插件
+如需查看命令行合成与诊断工具用法，可运行：
 
-工作区内置原生的 VST3 乐器插件与 ARA2 FX 桥接插件 crate（`crates/rynthv_plugin_vst3` 与 `crates/rynthv_ara_vst3`；`crates/ara2_sys` 为纯 Rust 自包含实现，无需额外下载外部 ARA SDK）：
-
-- **`RynthVX Plugin.vst3`**（`rynthv_plugin_vst3`）：VST3 乐器插件，支持宿主走带/曲速同步、宿主虚拟 MIDI 输入、可选的分轨与气声（Aspiration）多总线输出（可在 **设置 → 音频与 MIDI → Host Audio Routing** 中切换）、FL Studio Link 及 ARA Bridge Link。
-- **`RynthVX ARA.vst3`**（`rynthv_ara_vst3`）：ARA2 效果器/时间轴桥接插件，用于在支持的 DAW 中同步时间轴与音频/音符分析提取。
-
-编译 Release 版本的两个插件 DLL：
-
-```powershell
-cargo build --release -p rynthv_plugin_vst3 -p rynthv_ara_vst3
-```
-
-将其打包为标准的 `.vst3` 目录结构（输出到 `target\vst3\RynthVX Plugin.vst3` 与 `target\vst3\RynthVX ARA.vst3`）：
-
-```powershell
-pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\package_vst3.ps1 -Profile release
-```
-
-以 **管理员身份** 打开 PowerShell，将其安装到系统目录 `C:\Program Files\Common Files\VST3`：
-
-```powershell
-pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\install_vst3.ps1
-```
-
-运行插件集成测试：
-
-```powershell
-cargo test -p rynthv_plugin_test
-```
-
-### 命令行工具
-
-如需使用命令行合成或声库/乐器诊断工具，可运行：
-
-```powershell
+```sh
 cargo run --release --locked --bin rynthvx-synth -- --help
-cargo run --release --locked --bin rynthvx-catalog -- --help
 ```

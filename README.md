@@ -4,9 +4,9 @@
   <img src="assets/branding/app-icon.png" alt="RynthVX icon" width="96" height="96">
 </p>
 
-A singing voice and instrument synthesis engine built with Rust and egui.
+A singing voice and instrument synthesis engine built with Rust and egui, with VST3 and ARA2 plugin support.
 
-[Releases](https://github.com/ItsPoofy/rynthvx/releases) · [Setup guide](#resources-and-configuration) · [Build guide](#build-and-run) · [VST3 & ARA2 plugins](#vst3-and-ara2-plugins) · [中文指南](README.zh-CN.md) · [Report an issue](https://github.com/ItsPoofy/rynthvx/issues)
+[Releases](https://github.com/ItsPoofy/rynthvx/releases) · [Setup guide](#resources-and-configuration) · [Build guide](#build-and-run) · [中文指南](README.zh-CN.md) · [Report an issue](https://github.com/ItsPoofy/rynthvx/issues)
 
 ## Resources and configuration
 
@@ -66,17 +66,23 @@ Requires Rust 1.99.0, as specified in `rust-toolchain.toml`.
 
 ### Windows
 
-Requires MSVC, the Windows SDK, and a graphics card that supports DirectX 12 (or Vulkan).
+Requires MSVC, the Windows SDK, and a graphics card that supports DirectX 12.
 
 ```powershell
 cargo run --release
 ```
 
-Or build the release binary directly (`target\release\rynthvx.exe`):
+#### VST3 and ARA2 plugins
+
+Build, package, and install `RynthVX Plugin.vst3` and `RynthVX ARA.vst3` on Windows:
 
 ```powershell
-cargo build --release --locked --bin rynthvx
+cargo build --release -p rynthv_plugin_vst3 -p rynthv_ara_vst3
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\package_vst3.ps1 -Profile release
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\install_vst3.ps1
 ```
+
+Run `install_vst3.ps1` from an Administrator PowerShell prompt to copy the bundles from `target\vst3\` into `C:\Program Files\Common Files\VST3`.
 
 ### Linux
 
@@ -106,42 +112,8 @@ cargo build --release --locked --bins
 ./target/release/rynthvx
 ```
 
-### VST3 and ARA2 plugins
+For command line synthesis and diagnostic tool usage, run:
 
-The workspace includes native VST3 instrument and ARA2 FX plugin crates (`crates/rynthv_plugin_vst3` and `crates/rynthv_ara_vst3`; `crates/ara2_sys` is self-contained with no external ARA SDK required):
-
-- **`RynthVX Plugin.vst3`** (`rynthv_plugin_vst3`): VST3 instrument plugin with DAW transport/tempo sync, host virtual MIDI input, optional per-track/aspiration multi-bus outputs (**Settings → Audio & MIDI → Host Audio Routing**), FL Studio Link, and ARA Bridge Link.
-- **`RynthVX ARA.vst3`** (`rynthv_ara_vst3`): ARA2 FX/bridge plugin for timeline-locked DAW integration and audio/note extraction.
-
-Build both plugin DLLs in release mode:
-
-```powershell
-cargo build --release -p rynthv_plugin_vst3 -p rynthv_ara_vst3
-```
-
-Package them into standard `.vst3` bundles under `target\vst3\` (`RynthVX Plugin.vst3` and `RynthVX ARA.vst3`):
-
-```powershell
-pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\package_vst3.ps1 -Profile release
-```
-
-Install the packaged bundles into `C:\Program Files\Common Files\VST3` from an elevated (Administrator) PowerShell prompt:
-
-```powershell
-pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\install_vst3.ps1
-```
-
-To run the plugin integration tests:
-
-```powershell
-cargo test -p rynthv_plugin_test
-```
-
-### Command line tools
-
-For command line synthesis and catalog/instrument diagnostic tools, run:
-
-```powershell
+```sh
 cargo run --release --locked --bin rynthvx-synth -- --help
-cargo run --release --locked --bin rynthvx-catalog -- --help
 ```
