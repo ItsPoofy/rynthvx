@@ -340,6 +340,12 @@ impl PluginHostBridge {
     }
 
     pub fn new(mode: HostMode) -> Arc<Self> {
+        let mut default_saved = PluginSavedState::default();
+        if !mode.is_plugin() {
+            default_saved.session_configuration.fl_link_enabled = false;
+            default_saved.session_configuration.ara_bridge_enabled = false;
+            default_saved.session_configuration.sync_tempo_with_host = false;
+        }
         Arc::new(Self {
             mode,
             capabilities: RwLock::new(HostCapabilities {
@@ -347,7 +353,7 @@ impl PluginHostBridge {
                 ..HostCapabilities::default()
             }),
             transport: RwLock::new(HostTransportSnapshot::default()),
-            saved_state: RwLock::new(PluginSavedState::default()),
+            saved_state: RwLock::new(default_saved),
             ara_bridge_status: RwLock::new(if mode.is_ara() {
                 AraBridgeUiStatus::Connected {
                     host_name: "ARA2 Host".into(),
@@ -603,12 +609,18 @@ impl PluginHostBridge {
     }
 
     pub fn is_group_ara_synced(&self, group_id: &str) -> bool {
+        if !self.is_plugin() {
+            return false;
+        }
         self.ara_ui
             .read()
             .is_ok_and(|ara| ara.synced_group_ids.iter().any(|id| id == group_id))
     }
 
     pub fn is_tempo_sync_forced_by_link(&self) -> bool {
+        if !self.is_plugin() {
+            return false;
+        }
         let fl_linked = self.capabilities.read().is_ok_and(|c| c.is_fl_studio())
             && self
                 .saved_state
@@ -626,10 +638,34 @@ impl PluginHostBridge {
     }
 
     pub fn effective_sync_tempo_with_host(&self) -> bool {
+        if !self.is_plugin() {
+            return false;
+        }
         self.is_tempo_sync_forced_by_link()
             || self
                 .saved_state
                 .read()
                 .is_ok_and(|s| s.session_configuration.sync_tempo_with_host)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn standalone_never_locks_tempo_or_ara_link() {
+        let host = PluginHostBridge::standalone();
+        assert!(!host.is_plugin());
+        assert!(!host.is_tempo_sync_forced_by_link());
+        assert!(!host.effective_sync_tempo_with_host());
+        assert!(!host.is_group_ara_synced("any"));
+    }
+
+    #[test]
+    fn plugin_defaults_sync_tempo_with_host() {
+        let vst = PluginHostBridge::new(HostMode::Vst3Instrument);
+        assert!(vst.is_plugin());
+        assert!(vst.effective_sync_tempo_with_host());
     }
 }

@@ -206,7 +206,9 @@ fn midi_input(app: &mut App, ui: &mut Ui) {
         devices.ports = Some(app.synthesis.available_midi_inputs());
     }
     devices.last_frame = frame;
-    let before = app.preferences.midi_input.clone();
+    let is_plugin = app.host.is_plugin();
+    let before = app.preferences.active_midi_input(is_plugin).to_owned();
+    let mut chosen = before.clone();
     row(ui, crate::i18n::t("MIDI Input Device"), |ui| {
         let ports = devices.ports.as_ref().and_then(|ports| ports.as_ref().ok());
         let selected = if before.is_empty() {
@@ -221,13 +223,13 @@ fn midi_input(app: &mut App, ui: &mut Ui) {
             .selected_text(selected)
             .show_ui(ui, |ui| {
                 ui.selectable_value(
-                    &mut app.preferences.midi_input,
+                    &mut chosen,
                     String::new(),
                     crate::i18n::t("Off"),
                 );
                 if let Some(ports) = ports {
                     for port in ports {
-                        ui.selectable_value(&mut app.preferences.midi_input, port.clone(), port);
+                        ui.selectable_value(&mut chosen, port.clone(), port);
                     }
                 }
             });
@@ -235,12 +237,11 @@ fn midi_input(app: &mut App, ui: &mut Ui) {
     if ui.button(crate::i18n::t("Refresh MIDI Devices")).clicked() {
         devices.ports = Some(app.synthesis.available_midi_inputs());
     }
-    if app.preferences.midi_input != before {
+    if chosen != before {
         app.stop_midi_recording(false);
-        devices.error = app
-            .synthesis
-            .set_midi_input(&app.preferences.midi_input)
-            .err();
+        app.preferences.set_active_midi_input(is_plugin, chosen);
+        let active = app.preferences.active_midi_input(is_plugin).to_owned();
+        devices.error = app.synthesis.set_midi_input(&active).err();
     }
     if let Some(Err(error)) = &devices.ports {
         ui.colored_label(crate::ui::theme::MUTED(), error);

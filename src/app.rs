@@ -271,9 +271,8 @@ impl App {
         let mut synthesis = synthesis::runtime::Runtime::new(egui_ctx.clone());
         if host.is_plugin() {
             synthesis.set_plugin_host(Arc::clone(&host));
-            if preferences.midi_input.is_empty() {
-                preferences.midi_input = crate::plugin::VIRTUAL_MIDI_PORT.to_owned();
-            }
+        } else if preferences.midi_input == crate::plugin::VIRTUAL_MIDI_PORT {
+            preferences.midi_input.clear();
         }
         let mut app = Self {
             recording: Recording::default(),
@@ -355,7 +354,11 @@ impl App {
         app.sync_rendering_preferences(true);
         app.synthesis.set_metronome(app.preferences.metronome);
         app.synthesis.configure_output(&app.preferences.audio);
-        if let Err(error) = app.synthesis.set_midi_input(&app.preferences.midi_input) {
+        let midi_input = app
+            .preferences
+            .active_midi_input(app.host.is_plugin())
+            .to_owned();
+        if let Err(error) = app.synthesis.set_midi_input(&midi_input) {
             app.error = Some(crate::lformat!("MIDI input: {error}"));
         }
         if !app.host.is_plugin() {

@@ -51,8 +51,10 @@ pub struct Preferences {
     pub trace_pitch_sensitivity: f32,
     pub rocoflex: crate::synthesis::rocoflex::Settings,
     pub audio: crate::synthesis::audio::output::OutputSettings,
-    /// MIDI input port name; empty when MIDI input is off.
+    /// Standalone MIDI input port name; empty when MIDI input is off.
     pub midi_input: String,
+    /// Plugin MIDI input port name override (`None` defaults to host DAW virtual MIDI).
+    pub plugin_midi_input: Option<String>,
     pub recording_quantization: crate::midi::recording::Quantization,
     pub recording_overwrite: bool,
     pub recent_projects: Vec<std::path::PathBuf>,
@@ -109,6 +111,7 @@ impl Default for Preferences {
             rocoflex: Default::default(),
             audio: Default::default(),
             midi_input: String::new(),
+            plugin_midi_input: None,
             recording_quantization: Default::default(),
             recording_overwrite: false,
             recent_projects: Vec::new(),
@@ -120,6 +123,28 @@ impl Default for Preferences {
 pub const RECENT_LIMIT: usize = 20;
 
 impl Preferences {
+    pub fn active_midi_input(&self, is_plugin: bool) -> &str {
+        if is_plugin {
+            self.plugin_midi_input
+                .as_deref()
+                .unwrap_or(crate::plugin::VIRTUAL_MIDI_PORT)
+        } else if self.midi_input == crate::plugin::VIRTUAL_MIDI_PORT {
+            ""
+        } else {
+            &self.midi_input
+        }
+    }
+
+    pub fn set_active_midi_input(&mut self, is_plugin: bool, port: String) {
+        if is_plugin {
+            self.plugin_midi_input = Some(port);
+        } else if port == crate::plugin::VIRTUAL_MIDI_PORT {
+            self.midi_input.clear();
+        } else {
+            self.midi_input = port;
+        }
+    }
+
     /// Moves `path` to the front of the recent project list, dropping duplicates.
     pub fn remember_project(&mut self, path: &Path) {
         let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
@@ -167,6 +192,9 @@ impl Preferences {
         {
             value.render_cache_location = None;
         }
+        if value.midi_input == crate::plugin::VIRTUAL_MIDI_PORT {
+            value.midi_input.clear();
+        }
         Ok(value)
     }
 
@@ -199,6 +227,19 @@ mod tests {
         assert_eq!(prefs.render_cache_max_gb, 500);
         assert_eq!(prefs.live_preview_max_notes, 1);
         assert_eq!(prefs.live_preview_max_quarters, 16);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn standalone_sanitizes_plugin_virtual_midi_port() {
+        let dir = std::env::temp_dir().join(format!("rynthvx-prefs-midi-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("preferences.json");
+        std::fs::write(&path, r#"{"midi_input":"Plugin Virtual Device"}"#).unwrap();
+        let prefs = Preferences::load(&path).unwrap();
+        assert_eq!(prefs.midi_input, "");
+        assert_eq!(prefs.active_midi_input(false), "");
+        assert_eq!(prefs.active_midi_input(true), crate::plugin::VIRTUAL_MIDI_PORT);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
