@@ -80,25 +80,18 @@ pub fn predict(
     }
     score::validate(&notes)?;
     score::assign_performance_origins(&mut notes);
-    let voices = super::super::polyphony::voices(
-        &notes
-            .iter()
-            .map(|note| {
-                (
-                    note.start as i64,
-                    (note.start + note.length) as i64,
-                    note.pitch,
-                )
-            })
-            .collect::<Vec<_>>(),
-    );
+    let voices = score::partition(&mut notes);
     let mut predictions = Vec::new();
-    for voice in voices {
+    for (voice_index, voice) in voices.into_iter().enumerate() {
         let chosen: Vec<_> = voice.iter().map(|&index| selected[index]).collect();
         if !chosen.iter().any(|selected| *selected) {
             continue;
         }
-        let input = voice.iter().map(|&index| notes[index].clone()).collect();
+        let input = voice.iter().map(|&index| {
+            let mut note = notes[index].clone();
+            note.apply_member_seed(voice_index as u32, 0);
+            note
+        }).collect();
         for mut prediction in predict_voice(
             settings,
             entry,

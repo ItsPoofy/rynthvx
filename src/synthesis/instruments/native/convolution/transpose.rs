@@ -3,8 +3,8 @@ use super::forward::Key;
 use rayon::prelude::*;
 use std::ops::Range;
 
-/// Packed 0x801 transposed convolution matching 1.1.0b1 setup/leaf paths (`2e5a80`, `6561b0`, `649620`)
-/// and supporting exact requested output-range evaluation for zero-skirt streaming.
+/// Packed `0x801` transposed convolution supporting exact requested output-range evaluation
+/// for zero-skirt streaming.
 pub(crate) struct Transpose {
     key: Key,
     kernel: Kernel,

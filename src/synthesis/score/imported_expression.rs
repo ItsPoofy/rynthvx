@@ -1,7 +1,7 @@
 use crate::synthesis::{plan::NoteInput, voice::{Result, VoiceError}};
 use serde_json::{Map, Value};
 
-/// R3 RVA aa5850 imports R2 strength multipliers as R3 offsets (value - 1).
+/// Imports R2 strength multipliers as R3 offsets (`value - 1`).
 /// This runs only for an R3 voice; native R2 keeps its original multipliers.
 pub(super) fn prepare(note: &mut NoteInput) -> Result<()> {
     let Some(value) = note.attributes.get("strength") else { return Ok(()); };

@@ -17,6 +17,44 @@ pub(super) fn menu(app: &mut App, ui: &mut Ui, ctx: &Context) {
     if item(ui, crate::i18n::t("Save As..."), "Ctrl+Shift+S", app.can_save_project_as()) {
         app.save_project(true);
     }
+    if app.host.is_plugin() {
+        ui.separator();
+        let in_host = app.host.saves_inside_host();
+        if item(
+            ui,
+            crate::i18n::t("Save Inside Host"),
+            if in_host { "✓" } else { "" },
+            true,
+        ) {
+            app.save_inside_host();
+        }
+        if item(ui, crate::i18n::t("Save to External File..."), "", true) {
+            app.save_to_external_file();
+        }
+        if item(ui, crate::i18n::t("Reload Project"), "", true) {
+            app.reload_external_project();
+        }
+        ui.separator();
+        if item(ui, crate::i18n::t("Reset Window Size"), "", true) {
+            app.reset_plugin_window_size();
+        }
+        let condensed = app
+            .host
+            .saved_state
+            .read()
+            .is_ok_and(|s| s.session_configuration.condensed_menu_bar);
+        if item(
+            ui,
+            crate::i18n::t("Condensed Menu Bar"),
+            if condensed { "✓" } else { "" },
+            true,
+        ) {
+            if let Ok(mut saved) = app.host.saved_state.write() {
+                saved.session_configuration.condensed_menu_bar = !condensed;
+            }
+            app.host.push_command(crate::plugin::HostCommand::MarkStateDirty);
+        }
+    }
     ui.separator();
     if item(ui, crate::i18n::t("Import..."), "Ctrl+Shift+I", true) {
         app.request_file(FileAction::ImportMidi, ctx);

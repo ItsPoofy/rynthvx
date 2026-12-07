@@ -136,7 +136,7 @@ pub(super) fn prepare_member_inputs(
             }
         }
     }
-    let width = 8 + super::super::articulation::Vocabularies::MAIN_CHANNELS;
+    let width = 8 + entry.articulations.main_channels();
     let pitch_basic = score::basic(&recs, width, &notes, &entry.articulations.pitch)?;
     let latent_basic = score::basic(&recs, width, &notes, &entry.articulations.latent)?;
     let cancel_pitch = cancel.clone();
@@ -204,6 +204,20 @@ pub(super) fn build_member_stream(
     Ok(stream)
 }
 
+pub(super) fn preview_pitch(
+    member: &PreparedMember,
+    main: &Arc<Archive>,
+    cancel: Arc<AtomicBool>,
+) -> Result<Vec<f32>> {
+    let features = super::features::PitchFeatures::new(
+        member.notes.clone(), member.records.clone(), member.pitch_encoded.clone(),
+        member.timing.clone(), member.trill_vibrato, member.players, member.explicit_vibrato,
+    );
+    super::wave_stream::preview_pitch(
+        main, &member.notes, &features, member.frames, member.ambient, cancel,
+    )
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum PartialPlan {
     Unchanged,
@@ -221,6 +235,7 @@ fn note_eq(a: &Note, b: &Note) -> bool {
     a.start == b.start
         && a.length == b.length
         && a.pitch.to_bits() == b.pitch.to_bits()
+        && a.pitch_curve == b.pitch_curve
         && a.direction == b.direction
         && a.dynamic.to_bits() == b.dynamic.to_bits()
         && a.automatic_dynamics == b.automatic_dynamics
@@ -258,7 +273,7 @@ fn row_approx_eq(a: &Tensor, row_a: usize, b: &Tensor, row_b: usize, tol: f32) -
     })
 }
 
-/// Converts Instrument X's `+/- 1.0 beat` (`705_600_000` ticks) + `+/- 0.05s` (`10` frames) edit padding into control frames.
+/// Converts `+/- 1.0 beat` (`705_600_000` ticks) + `+/- 0.05s` (`10` frames) edit padding into control frames.
 fn beat_pad_frames(note: &Note) -> usize {
     const TICKS_PER_BEAT: f64 = 705_600_000.0;
     const CONTROL_PAD_FRAMES: usize = 10;
@@ -391,6 +406,10 @@ fn hash_note(h: &mut Fnv1a64, n: &Note) {
     h.write_usize(n.start);
     h.write_usize(n.length);
     h.write_f64(n.pitch);
+    h.write_usize(n.pitch_curve.len());
+    for value in &n.pitch_curve {
+        h.write_u32(value.map_or(u32::MAX, f32::to_bits));
+    }
     h.write_str(&n.direction);
     h.write_f32(n.dynamic);
     h.write(&[n.automatic_dynamics as u8, n.automatic_articulations as u8]);
@@ -422,7 +441,7 @@ fn hash_note(h: &mut Fnv1a64, n: &Note) {
     h.write_f32(n.pitch_dispersion);
 }
 
-/// Computes per-5.0s (`1000`-frame) FNV-1a 64-bit hashes matching Instrument X `e14280`/`ec69a0`.
+/// Computes per-5.0s (`1000`-frame) FNV-1a 64-bit hashes for render-block caching.
 pub(crate) fn block_hashes(
     members: &[PreparedMember],
     tone: &[f32],
@@ -502,6 +521,9 @@ mod tests {
                     start: 100 + i * 200,
                     length: 150,
                     pitch: 60.0,
+                    score_start: None,
+                    score_end: None,
+                    pitch_curve: Vec::new(),
                     direction: String::new(),
                     dynamic: 0.5,
                     automatic_dynamics: false,
@@ -561,6 +583,9 @@ mod tests {
                     start: 100 + i * 200,
                     length: 150,
                     pitch: 60.0,
+                    score_start: None,
+                    score_end: None,
+                    pitch_curve: Vec::new(),
                     direction: String::new(),
                     dynamic: 0.5,
                     automatic_dynamics: false,

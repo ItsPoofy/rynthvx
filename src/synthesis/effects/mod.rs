@@ -2,7 +2,7 @@ pub mod analysis;
 pub mod compressor;
 mod configuration;
 pub mod equalizer;
-mod floating_point;
+pub(crate) mod floating_point;
 pub mod reverb;
 pub mod room;
 pub mod voice;

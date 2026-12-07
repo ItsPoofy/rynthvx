@@ -109,7 +109,7 @@ fn paint_overlay(ui: &Ui, rect: Rect, overlay: &[Shape]) {
 }
 
 fn backdrop_color() -> Color32 {
-    // SV2 2.3.1, RVA 0xaf6870: panel color (0xffff003), alpha 0xb2.
+    // Translucent panel backdrop (`alpha = 0xb2`).
     let panel = PANEL();
     Color32::from_rgba_unmultiplied(panel.r(), panel.g(), panel.b(), 0xb2)
 }

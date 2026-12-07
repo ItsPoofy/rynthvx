@@ -22,6 +22,7 @@ struct BlockSlot {
 
 #[derive(Debug)]
 pub struct LiveAudio {
+    pub track_id: u64,
     total_frames: usize,
     blocks: Vec<BlockSlot>,
     pub(crate) output_gains: super::OutputGains,
@@ -31,6 +32,7 @@ impl LiveAudio {
     pub fn new(total_frames: usize) -> Self {
         let count = total_frames.div_ceil(LIVE_BLOCK_FRAMES);
         Self {
+            track_id: 0,
             total_frames,
             output_gains: super::OutputGains::new([1.0; 2]),
             blocks: (0..count)
@@ -40,6 +42,11 @@ impl LiveAudio {
                 })
                 .collect(),
         }
+    }
+
+    pub fn with_track_id(mut self, track_id: u64) -> Self {
+        self.track_id = track_id;
+        self
     }
 
     pub fn total_frames(&self) -> usize {

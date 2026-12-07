@@ -1,10 +1,10 @@
 //! Overlap prevention when moving, resizing, or drawing notes in the piano roll,
-//! matching Synthesizer V Studio 2's `overlaplessPlacementMode` and `overlaplessResizingMode`.
+//! handling both overlapless placement and overlapless resizing modes.
 
 use crate::model::{EntityId, Note, QUARTER};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Minimum neighbor duration preserved when pushing or trimming an adjacent note (`44_100_000` ticks = 1/16 beat in SV2).
+/// Minimum neighbor duration preserved when pushing or trimming an adjacent note (`44_100_000` ticks = 1/16 beat).
 pub const MIN_OVERLAPLESS_DURATION: i64 = QUARTER / 16;
 
 fn collides(a: &Note, b: &Note, polyphonic: bool) -> bool {
@@ -230,7 +230,7 @@ pub fn resolve_create(
         }
     }
 
-    // Clamp created note's right edge before the next non-contained neighbor, matching SV2 `8c3340.c`.
+    // Clamp created note's right edge before the next non-contained neighbor.
     if let Some(next_n) = baseline_neighbors
         .iter()
         .filter(|n| collides(&created, n, polyphonic) && n.onset > created.onset)

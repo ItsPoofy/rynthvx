@@ -66,7 +66,7 @@ impl VoiceProcessor {
         }
     }
 
-    pub fn decode(&self, primary: [f32; 4], aspiration: [f32; 4]) -> [f32; 2] {
+    pub fn decode_components(&self, primary: [f32; 4], aspiration: [f32; 4]) -> ([f32; 2], [f32; 2]) {
         let decode = |v: [f32; 4]| {
             let z = if self.room.is_some() {
                 v[3] * 0.5
@@ -76,8 +76,11 @@ impl VoiceProcessor {
             let second = z + v[2] * 0.0;
             [second + (-v[1] + v[0]), second + (v[1] + v[0])]
         };
-        let p = decode(primary);
-        let a = decode(aspiration);
+        (decode(primary), decode(aspiration))
+    }
+
+    pub fn decode(&self, primary: [f32; 4], aspiration: [f32; 4]) -> [f32; 2] {
+        let (p, a) = self.decode_components(primary, aspiration);
         [p[0] + a[0], p[1] + a[1]]
     }
 }

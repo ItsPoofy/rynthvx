@@ -100,7 +100,7 @@ impl LegacyPitch {
             // The note's own value, then its group and track voice defaults,
             // then R2's initial voice defaults.
             let read = |name: &str| {
-                // SV1 merges generated attributes only in automatic mode (4e4220).
+                // Generated attributes apply only in automatic mode.
                 let local = read_control(
                     &note.attributes,
                     if instant { generated } else { None },
@@ -247,7 +247,7 @@ impl LegacyPitch {
             .vibrato_envelope
             .as_ref()
             .map_or(1.0, |curve| f64::from(curve.sample(tick, 1.0)));
-        // Native 4e2af0 lets vibrato extend to the next transition offset.
+        // Allow vibrato to extend up to the next transition offset.
         // Later active vibrato overwrites earlier notes, including across ties.
         let vibrato = (0..after)
             .rev()

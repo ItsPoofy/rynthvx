@@ -1,5 +1,4 @@
-//! Instrument X block hashing/caching (`e14280`, `ec69a0`, `ecf510`) and
-//! pitch-synchronous time-warped crossfading (`ecc390`, `ecc610`, `eccb70`, `ecf3f0`).
+//! Instrument block hashing/caching and pitch-synchronous time-warped crossfading.
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -7,7 +6,7 @@ use std::{
 };
 
 pub(super) const BLOCK_CONTROL_FRAMES: usize = 1000;
-/// Instrument X `efc760` fade margin (`0.02s-0.03s`; 6 control frames = 1440 samples = 30ms).
+/// Seam fade margin (`0.02s-0.03s`; 6 control frames = 1440 samples = 30ms).
 pub(super) const FADE_CONTROL_FRAMES: usize = 6;
 /// Seam search + crossfade buffer window on each boundary (`12` control frames = 60ms).
 pub(super) const SEAM_WINDOW_FRAMES: usize = 12;
@@ -182,8 +181,7 @@ fn sample_cubic(buf: &[f32], total: usize, width: usize, ch: usize, pos: f32) ->
 }
 
 /// Stitches `prev` into `next` across a `fade_samples` window chosen inside `0..total`
-/// using Instrument X's lag search (`ecc390`/`ecc2c0`), optimal cut search (`ecc610`),
-/// fine lag warp (`eccb70`), and linear crossfade (`ecf3f0`).
+/// using lag search, optimal cut search, fine lag warp, and linear crossfade.
 /// Preserves exact sample count (`min(prev.len(), next.len())`).
 pub(super) fn stitch_seam(
     prev: &[f32],

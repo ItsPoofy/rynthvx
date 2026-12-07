@@ -92,7 +92,7 @@ impl Features {
                     }
                 }
                 // Field 29: the per-note dynamics curve, averaged over the four frames of each row
-                // (record +0xc in exe 91e88; field 68 carries record +0x10, which is always zero).
+                // (field 68 stays zero).
                 if let Some(curve) = &self.dynamics {
                     for (row, index) in range.clone().enumerate() {
                         let sum: f32 = (index * 4..index * 4 + 4)

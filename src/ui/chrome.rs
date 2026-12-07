@@ -107,191 +107,253 @@ pub fn menus(app: &mut App, ui: &mut Ui) {
     MenuBar::new().ui(ui, |ui| {
         ui.spacing_mut().button_padding = vec2(11.0, 4.0);
         ui.spacing_mut().item_spacing.x = 0.0;
+        let condensed = app.host.is_plugin()
+            && app
+                .host
+                .saved_state
+                .read()
+                .is_ok_and(|s| s.session_configuration.condensed_menu_bar);
         menu::button(ui, crate::i18n::t("File"), |ui| {
             file::menu(app, ui, &ctx);
         });
-        menu::button(ui, crate::i18n::t("Edit"), |ui| {
-            if item(
-                ui,
-                &crate::lformat!("Undo {}", crate::i18n::message(app.editor.undo_label())),
-                "Ctrl+Z",
-                app.editor.can_undo(),
-            ) {
-                app.editor.undo();
-            }
-            if item(ui, crate::i18n::t("Redo"), "Ctrl+Y", app.editor.can_redo()) {
-                app.editor.redo();
-            }
-            ui.separator();
-            if item(ui, crate::i18n::t("Select All"), "Ctrl+A", true) {
-                edit::select_all(app);
-            }
-            ui.checkbox(&mut app.preferences.sync_note_parameters,crate::i18n::t("Sync Parameters with Note Movement"));
-            if item(ui, crate::i18n::t("Unselect"), "Esc", true) {
-                edit::clear(app);
-            }
-            let selected = edit::selected(app);
-            if item(ui, crate::i18n::t("Delete Selection"), "Delete", selected) {
-                edit::delete(app);
-            }
-            ui.separator();
-            if item(ui, crate::i18n::t("Copy"), "Ctrl+C", selected && !app.editor.track_focus) {
-                edit::copy(app, &ctx);
-            }
-            if item(ui, crate::i18n::t("Cut"), "Ctrl+X", selected && !app.editor.track_focus) {
-                edit::cut(app, &ctx);
-            }
-            if item(ui, crate::i18n::t("Paste"), "Ctrl+V", edit::can_paste(app)) {
-                edit::paste(app, &ctx);
-            }
-        });
-        menu::button(ui, crate::i18n::t("View"), |ui| {
-            ui.checkbox(&mut app.show_time_tracks, crate::i18n::t("Show Tempo and Time Signature Tracks"));
-            if ui
-                .checkbox(&mut app.view.arrangement_collapsed, crate::i18n::t("Collapse Arrangement"))
-                .clicked()
-            {
-                ui.close();
-            }
-            ui.checkbox(&mut app.view.arrangement_first, crate::i18n::t("Arrangement Above Piano Roll"));
-            ui.separator();
-            for column in Column::PANELS {
-                let mut active = app.view.columns.contains(&column);
-                if ui.checkbox(&mut active, column.label()).clicked() {
-                    app.view.toggle(column);
+        if !condensed {
+            menu::button(ui, crate::i18n::t("Edit"), |ui| {
+                edit_menu_items(app, ui, &ctx);
+            });
+            menu::button(ui, crate::i18n::t("View"), |ui| {
+                view_menu_items(app, ui);
+            });
+            menu::button(ui, crate::i18n::t("Modify"), |ui| {
+                modify_menu_items(app, ui);
+            });
+            menu::button(ui, crate::i18n::t("Articulation"), |ui| {
+                super::instruments::articulation::menu(app, ui);
+            });
+            menu::button(ui, crate::i18n::t("Auto-Process"), |ui| {
+                auto_process_menu_items(app, ui);
+            });
+            menu::button(ui, crate::i18n::t("Project"), |ui| {
+                project::menu(app, ui, &ctx);
+            });
+            menu::button(ui, crate::i18n::t("Transport"), |ui| {
+                transport::menu(app, ui);
+            });
+            menu::button(ui, crate::i18n::t("Scripts"), |ui| {
+                super::scripts::menu(app, ui);
+            });
+            menu::button(ui, crate::i18n::t("Help"), |ui| {
+                if item(ui, crate::i18n::t("About RynthVX"), "", true) {
+                    app.about = true;
                 }
-            }
-            ui.separator();
-            if item(ui, crate::i18n::t("Settings"), "", true) {
-                app.settings = true;
-            }
-        });
-        menu::button(ui, crate::i18n::t("Modify"), |ui| {
-            let notes = edit::notes_selected(app);
-            let vocal = edit::vocal_notes_selected(app);
-            section_header(ui, "Notes");
-            if item(ui, crate::i18n::t("Insert Lyrics..."), "Ctrl+L", vocal) {
-                super::fill_lyrics::open(app);
-            }
-            if item(ui, crate::i18n::t("Shift Lyrics to the Right"), "Ctrl+Shift+→", vocal) {
-                app.commit_lyric();
-                app.editor.shift_lyrics(1);
-            }
-            if item(ui, crate::i18n::t("Shift Lyrics to the Left"), "Ctrl+Shift+←", vocal) {
-                app.commit_lyric();
-                app.editor.shift_lyrics(-1);
-            }
-            ui.separator();
-            if item(ui, crate::i18n::t("Reset Phonemes"), "", vocal) {
-                app.commit_lyric();
-                app.editor.reset_phonemes();
-            }
-            if item(ui, crate::i18n::t("Reset Pitch"), "", vocal) {
-                app.commit_lyric();
-                app.editor.reset_pitch();
-            }
-            if item(ui, crate::i18n::t("Reset Timing and Phonemes"), "", vocal) {
-                app.commit_lyric();
-                app.editor.reset_timing_and_phonemes();
-            }
-            if item(ui, crate::i18n::t(edit::mute_label(app)), "Ctrl+M", edit::can_toggle_mute(app)) {
-                edit::toggle_mute(app);
-            }
-            if item(ui, crate::i18n::t("Reset Detuned Notes"), "", notes) {
-                app.commit_lyric();
-                app.editor.reset_detuned_notes();
-            }
-            ui.separator();
-            section_header(ui, "Parameters");
-            if item(ui, crate::i18n::t("Simplify Parameters"), "Alt+S", super::lanes::can_simplify(app)) {
-                super::lanes::simplify_selected(app);
-            }
-            if item(ui, crate::i18n::t("Create Anchor Points"), "Alt+A", vocal) {
-                edit::create_anchor_points(app);
-            }
-            if item(ui, crate::i18n::t("Trace Pitch into Control Points"), "", vocal) {
-                super::modify_dialogs::open_trace_pitch(app);
-            }
-            ui.separator();
-            section_header(ui, "Score Making");
-            if item(ui, crate::i18n::t("Snap to Grid"), "Ctrl+G", edit::can_snap_to_grid(app)) {
-                edit::snap_to_grid(app);
-            }
-            if item(ui, crate::i18n::t("Smart Quantization..."), "", notes) {
-                super::modify_dialogs::open_smart_quantize(app);
-            }
-            if item(ui, crate::i18n::t("Remove Short Silences..."), "", notes) {
-                super::modify_dialogs::open_remove_silences(app);
-            }
-            ui.separator();
-            let can_transpose = edit::can_transpose(app);
-            if item(ui, crate::i18n::t("Transpose..."), "Ctrl+T", can_transpose) {
-                super::modify_dialogs::open_transpose(app);
-            }
-            if item(ui, crate::i18n::t("Shift Up by one semitone"), "↑", can_transpose) {
-                edit::transpose_semitones(app, 1);
-            }
-            if item(ui, crate::i18n::t("Shift Down by one semitone"), "↓", can_transpose) {
-                edit::transpose_semitones(app, -1);
-            }
-            if item(ui, crate::i18n::t("Shift Up by an Octave"), "Ctrl+↑", can_transpose) {
-                edit::transpose(app, true);
-            }
-            if item(ui, crate::i18n::t("Shift Down by an Octave"), "Ctrl+↓", can_transpose) {
-                edit::transpose(app, false);
-            }
-            ui.separator();
-            if item(ui, crate::i18n::t("Merge Groups"), "", app.editor.can_merge_groups()) {
-                app.commit_lyric();
-                app.editor.merge_selected_groups();
-            }
-            if item(ui, crate::i18n::t("Unlink Group"), "", edit::can_unlink_groups(app)) {
-                edit::unlink_groups(app);
-            }
-            let can_split_unison = !app.editor.is_editing()
-                && app.editor.unison_split_count().is_ok_and(|count| count > 1)
-                && app.voice_inventory().and_then(|voice| voice.configuration.as_ref())
-                    .is_some_and(|config| config.family == crate::synthesis::voice::VoiceFamily::Sv2);
-            if item(ui, crate::i18n::t("Split Unison into Tracks"), "", can_split_unison) {
-                super::unison_split::open(app);
-            }
-        });
-        menu::button(ui, crate::i18n::t("Auto-Process"), |ui| {
-            section_header(ui, "Melody");
-            if item(ui, crate::i18n::t("Ornament Selected Notes..."), "", edit::vocal_notes_selected(app)) {
-                super::modify_dialogs::open_ornament(app);
-            }
-            ui.separator();
-            section_header(ui, "AI Retakes");
-            super::retakes::commands(app, ui);
-            ui.separator();
-            section_header(ui, "Audio Analysis");
-            let audio_track = app.target_audio_track();
-            let can_analyze = audio_track.is_some() && !app.editor.is_editing();
-            if item(ui, crate::i18n::t("Extract Notes from Audio..."), "", can_analyze)
-                && let Some(track_id) = audio_track {
-                    app.open_extract_notes(track_id, ui.ctx());
+            });
+        } else {
+            menu::button(ui, crate::i18n::t("Menu"), |ui| {
+                ui.menu_button(crate::i18n::t("Edit"), |ui| {
+                    edit_menu_items(app, ui, &ctx);
+                });
+                ui.menu_button(crate::i18n::t("View"), |ui| {
+                    view_menu_items(app, ui);
+                });
+                ui.menu_button(crate::i18n::t("Modify"), |ui| {
+                    modify_menu_items(app, ui);
+                });
+                ui.menu_button(crate::i18n::t("Articulation"), |ui| {
+                    super::instruments::articulation::menu(app, ui);
+                });
+                ui.menu_button(crate::i18n::t("Auto-Process"), |ui| {
+                    auto_process_menu_items(app, ui);
+                });
+                ui.menu_button(crate::i18n::t("Project"), |ui| {
+                    project::menu(app, ui, &ctx);
+                });
+                ui.menu_button(crate::i18n::t("Transport"), |ui| {
+                    transport::menu(app, ui);
+                });
+                ui.menu_button(crate::i18n::t("Scripts"), |ui| {
+                    super::scripts::menu(app, ui);
+                });
+                if item(ui, crate::i18n::t("About RynthVX"), "", true) {
+                    app.about = true;
                 }
-            if item(ui, crate::i18n::t("Detect Tempo"), "", can_analyze)
-                && let Some(track_id) = audio_track {
-                    app.detect_track_tempo(track_id, ui.ctx());
-                }
-        });
-        menu::button(ui, crate::i18n::t("Project"), |ui| {
-            project::menu(app, ui, &ctx);
-        });
-        menu::button(ui, crate::i18n::t("Transport"), |ui| {
-            transport::menu(app, ui);
-        });
-        menu::button(ui, crate::i18n::t("Scripts"), |ui| {
-            super::scripts::menu(app,ui);
-        });
-        menu::button(ui, crate::i18n::t("Help"), |ui| {
-            if item(ui, crate::i18n::t("About RynthVX"), "", true) {
-                app.about = true;
-            }
+            });
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            super::plugin_bar::show(app, ui);
         });
     });
+}
+
+fn edit_menu_items(app: &mut App, ui: &mut Ui, ctx: &Context) {
+    if item(
+        ui,
+        &crate::lformat!("Undo {}", crate::i18n::message(app.editor.undo_label())),
+        "Ctrl+Z",
+        app.editor.can_undo(),
+    ) {
+        app.editor.undo();
+    }
+    if item(ui, crate::i18n::t("Redo"), "Ctrl+Y", app.editor.can_redo()) {
+        app.editor.redo();
+    }
+    ui.separator();
+    if item(ui, crate::i18n::t("Select All"), "Ctrl+A", true) {
+        edit::select_all(app);
+    }
+    ui.checkbox(&mut app.preferences.sync_note_parameters, crate::i18n::t("Sync Parameters with Note Movement"));
+    if item(ui, crate::i18n::t("Unselect"), "Esc", true) {
+        edit::clear(app);
+    }
+    let selected = edit::selected(app);
+    if item(ui, crate::i18n::t("Delete Selection"), "Delete", selected) {
+        edit::delete(app);
+    }
+    ui.separator();
+    if item(ui, crate::i18n::t("Copy"), "Ctrl+C", selected && !app.editor.track_focus) {
+        edit::copy(app, ctx);
+    }
+    if item(ui, crate::i18n::t("Cut"), "Ctrl+X", selected && !app.editor.track_focus) {
+        edit::cut(app, ctx);
+    }
+    if item(ui, crate::i18n::t("Paste"), "Ctrl+V", edit::can_paste(app)) {
+        edit::paste(app, ctx);
+    }
+}
+
+fn view_menu_items(app: &mut App, ui: &mut Ui) {
+    ui.checkbox(&mut app.show_time_tracks, crate::i18n::t("Show Tempo and Time Signature Tracks"));
+    if ui
+        .checkbox(&mut app.view.arrangement_collapsed, crate::i18n::t("Collapse Arrangement"))
+        .clicked()
+    {
+        ui.close();
+    }
+    ui.checkbox(&mut app.view.arrangement_first, crate::i18n::t("Arrangement Above Piano Roll"));
+    ui.separator();
+    for column in Column::PANELS {
+        let mut active = app.view.columns.contains(&column);
+        if ui.checkbox(&mut active, column.label()).clicked() {
+            app.view.toggle(column);
+        }
+    }
+    ui.separator();
+    if item(ui, crate::i18n::t("Settings"), "", true) {
+        app.settings = true;
+    }
+}
+
+fn modify_menu_items(app: &mut App, ui: &mut Ui) {
+    let notes = edit::notes_selected(app);
+    let vocal = edit::vocal_notes_selected(app);
+    section_header(ui, "Notes");
+    if item(ui, crate::i18n::t("Insert Lyrics..."), "Ctrl+L", vocal) {
+        super::fill_lyrics::open(app);
+    }
+    if item(ui, crate::i18n::t("Shift Lyrics to the Right"), "Ctrl+Shift+→", vocal) {
+        app.commit_lyric();
+        app.editor.shift_lyrics(1);
+    }
+    if item(ui, crate::i18n::t("Shift Lyrics to the Left"), "Ctrl+Shift+←", vocal) {
+        app.commit_lyric();
+        app.editor.shift_lyrics(-1);
+    }
+    ui.separator();
+    if item(ui, crate::i18n::t("Reset Phonemes"), "", vocal) {
+        app.commit_lyric();
+        app.editor.reset_phonemes();
+    }
+    if item(ui, crate::i18n::t("Reset Pitch"), "", vocal) {
+        app.commit_lyric();
+        app.editor.reset_pitch();
+    }
+    if item(ui, crate::i18n::t("Reset Timing and Phonemes"), "", vocal) {
+        app.commit_lyric();
+        app.editor.reset_timing_and_phonemes();
+    }
+    if item(ui, crate::i18n::t(edit::mute_label(app)), "Ctrl+M", edit::can_toggle_mute(app)) {
+        edit::toggle_mute(app);
+    }
+    if item(ui, crate::i18n::t("Reset Detuned Notes"), "", notes) {
+        app.commit_lyric();
+        app.editor.reset_detuned_notes();
+    }
+    ui.separator();
+    section_header(ui, "Parameters");
+    if item(ui, crate::i18n::t("Simplify Parameters"), "Alt+S", super::lanes::can_simplify(app)) {
+        super::lanes::simplify_selected(app);
+    }
+    if item(ui, crate::i18n::t("Create Anchor Points"), "Alt+A", vocal) {
+        edit::create_anchor_points(app);
+    }
+    if item(ui, crate::i18n::t("Trace Pitch into Control Points"), "", vocal) {
+        super::modify_dialogs::open_trace_pitch(app);
+    }
+    ui.separator();
+    section_header(ui, "Score Making");
+    if item(ui, crate::i18n::t("Snap to Grid"), "Ctrl+G", edit::can_snap_to_grid(app)) {
+        edit::snap_to_grid(app);
+    }
+    if item(ui, crate::i18n::t("Smart Quantization..."), "", notes) {
+        super::modify_dialogs::open_smart_quantize(app);
+    }
+    if item(ui, crate::i18n::t("Remove Short Silences..."), "", notes) {
+        super::modify_dialogs::open_remove_silences(app);
+    }
+    ui.separator();
+    let can_transpose = edit::can_transpose(app);
+    if item(ui, crate::i18n::t("Transpose..."), "Ctrl+T", can_transpose) {
+        super::modify_dialogs::open_transpose(app);
+    }
+    if item(ui, crate::i18n::t("Shift Up by one semitone"), "↑", can_transpose) {
+        edit::transpose_semitones(app, 1);
+    }
+    if item(ui, crate::i18n::t("Shift Down by one semitone"), "↓", can_transpose) {
+        edit::transpose_semitones(app, -1);
+    }
+    if item(ui, crate::i18n::t("Shift Up by an Octave"), "Ctrl+↑", can_transpose) {
+        edit::transpose(app, true);
+    }
+    if item(ui, crate::i18n::t("Shift Down by an Octave"), "Ctrl+↓", can_transpose) {
+        edit::transpose(app, false);
+    }
+    ui.separator();
+    if item(ui, crate::i18n::t("Merge Groups"), "", app.editor.can_merge_groups()) {
+        app.commit_lyric();
+        app.editor.merge_selected_groups();
+    }
+    if item(ui, crate::i18n::t("Unlink Group"), "", edit::can_unlink_groups(app)) {
+        edit::unlink_groups(app);
+    }
+    let can_split_unison = !app.editor.is_editing()
+        && app.editor.unison_split_count().is_ok_and(|count| count > 1)
+        && app.voice_inventory().and_then(|voice| voice.configuration.as_ref())
+            .is_some_and(|config| config.family == crate::synthesis::voice::VoiceFamily::Sv2);
+    if item(ui, crate::i18n::t("Split Unison into Tracks"), "", can_split_unison) {
+        super::unison_split::open(app);
+    }
+}
+
+fn auto_process_menu_items(app: &mut App, ui: &mut Ui) {
+    section_header(ui, "Melody");
+    if item(ui, crate::i18n::t("Ornament Selected Notes..."), "", edit::vocal_notes_selected(app)) {
+        super::modify_dialogs::open_ornament(app);
+    }
+    ui.separator();
+    section_header(ui, "AI Retakes");
+    super::retakes::commands(app, ui);
+    ui.separator();
+    section_header(ui, "Audio Analysis");
+    let audio_track = app.target_audio_track();
+    let can_analyze = audio_track.is_some() && !app.editor.is_editing();
+    if item(ui, crate::i18n::t("Extract Notes from Audio..."), "", can_analyze)
+        && let Some(track_id) = audio_track
+    {
+        app.open_extract_notes(track_id, ui.ctx());
+    }
+    if item(ui, crate::i18n::t("Detect Tempo"), "", can_analyze)
+        && let Some(track_id) = audio_track
+    {
+        app.detect_track_tempo(track_id, ui.ctx());
+    }
 }
 pub fn shortcuts(app: &mut App, ctx: &Context) {
     if app.editor.has_performance_edit() {
@@ -359,6 +421,9 @@ pub fn shortcuts(app: &mut App, ctx: &Context) {
     }
     if !app.editor.current_track().is_instrument() && !super::lanes::parameter_active(app) && !super::phonemes::phoneme_active(app)
         && super::piano::anchor_keyboard(app, ctx) {
+        return;
+    }
+    if super::instruments::articulation::shortcuts(app, ctx) {
         return;
     }
     if command(Key::T, Modifiers::ALT | Modifiers::SHIFT) {
@@ -433,14 +498,14 @@ pub fn shortcuts(app: &mut App, ctx: &Context) {
         app.piano_tool = super::piano::Tool::NoteDraw;
         app.status.clear();
     }
-    if !app.editor.current_track().is_instrument() && command(Key::Num3, Modifiers::ALT) {
+    if command(Key::Num3, Modifiers::ALT) {
         app.commit_lyric();
         app.editor.selected.clear();
         app.piano_tool = super::piano::Tool::PitchAnchor;
         app.show_pitch = true;
         app.status.clear();
     }
-    if !app.editor.current_track().is_instrument() && command(Key::Num4, Modifiers::ALT) {
+    if command(Key::Num4, Modifiers::ALT) {
         app.commit_lyric();
         app.piano_tool = super::piano::Tool::PitchDraw;
         app.show_pitch = true;

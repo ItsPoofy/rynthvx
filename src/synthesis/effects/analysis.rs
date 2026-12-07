@@ -83,7 +83,7 @@ impl Analyzer {
                     .map(magnitude)
                     .fold(-120.0_f32, f32::max)
             } else {
-                // SV2 bc2150 uses a cubic B-spline between neighboring FFT bins.
+                // Use a cubic B-spline between neighboring FFT bins.
                 let center = bin.floor() as usize;
                 let t = bin.fract();
                 let t2 = t * t;

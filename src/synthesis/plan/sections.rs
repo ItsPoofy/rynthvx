@@ -13,7 +13,7 @@ impl OwnerInput {
             return super::standard_sections::sections(self);
         }
         // Phrase boundaries apply to every neural voice, including imported
-        // SV1 projects whose database still declares the SVR2AI backend.
+        // legacy projects whose database still declares the older AI backend.
         let seconds = |blick: i64| {
             self.tempo
                 .seconds_at(GlobalBlick(blick.saturating_add(self.content_offset.0)))

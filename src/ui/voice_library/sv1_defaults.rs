@@ -20,8 +20,7 @@ pub(super) fn features(app: &App) -> Option<Sv1VoiceFeatures> {
         .map(|configuration| configuration.sv1_features.clone())
 }
 
-/// R2 enables Vibrato Modulation and improvisation only for voices built with
-/// them (RVA 678ce0).
+/// R2 enables Vibrato Modulation and improvisation only for voices built with them.
 pub(super) fn sing_mode(app: &mut App, ui: &mut Ui, features: &Sv1VoiceFeatures) {
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -34,7 +33,7 @@ pub(super) fn sing_mode(app: &mut App, ui: &mut Ui, features: &Sv1VoiceFeatures)
         .on_disabled_hover_text(crate::i18n::t("This voice does not support improvisation"));
 }
 
-/// R2 sends this to the pitch model; "default" means on (RVA 4581f0).
+/// R2 sends this to the pitch model; "default" means on.
 fn improvise(app: &mut App, ui: &mut Ui) {
     match app.editor.voice_toggle(IMPROVISE_KEY, true, true) {
         Ok((reference, mut enabled)) => {

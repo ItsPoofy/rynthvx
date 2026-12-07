@@ -81,7 +81,7 @@ fn configuration(hash: &mut Sha256, configuration: &VoiceConfiguration) -> Resul
     let encoded =
         serde_json::to_vec(configuration).map_err(|error| VoiceError::new(error.to_string()))?;
     bytes(hash, &encoded);
-    // An omitted SV1 setting inherits the model payload, which can differ from
+    // An omitted legacy setting inherits the model payload, which can differ from
     // the displayed default. Keep omission distinct from an explicit override.
     if configuration.family == super::VoiceFamily::Sv1 {
         let config = &configuration.sv1_features.f0_configs;

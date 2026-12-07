@@ -1,9 +1,5 @@
 //! R2 voice-level note defaults shown in the Voice panel's "Defaults - Sing
 //! Mode" and "Defaults - Manual Mode" sections.
-//!
-//! Initial values come from the R2 VoiceInfo constructor (RVA 5744d0) and the
-//! fallback in its group-to-track resolution (RVA 56e0c0). Ranges, steps and
-//! display precision come from the Voice panel constructor (RVA 680cc0).
 
 #[derive(Clone, Copy, Debug)]
 pub struct Sv1Default {
@@ -44,8 +40,7 @@ const fn control(
 }
 
 /// Sing Mode switch for the pitch model's improvisation input. R2 stores
-/// "default", "true" or "false"; "default" and a missing value mean on
-/// (RVA 4581f0 reads it, RVA 3396d0 feeds it to the pitch model).
+/// "default", "true" or "false"; "default" and a missing value mean on.
 pub const IMPROVISE_KEY: &str = "improviseAttackRelease";
 
 /// Resolves a stored improvisation switch. Validation has already rejected
@@ -104,8 +99,7 @@ pub const PITCH_OFFSET: Sv1Default =
     control("tF0Offset", "Offset", (-0.5, 0.5, 0.005), 0.0, "sec", 3);
 pub const VIBRATO_PHASE: Sv1Default = control("pF0Vbr", "Phase", (-1.0, 1.0, 0.005), 0.0, "", 3);
 /// Per-note STD source-pitch fluctuation, separate from AI pitch and manual
-/// vibrato. The SV1 Notes panel exposes it at RVA 64d360; the AI manual
-/// record constructor (4e38a0) correctly does not consume it.
+/// vibrato. Exposed in the Notes panel, while the AI manual path ignores it.
 pub const JITTER: Sv1Default = control("dF0Jitter", "Jitter", (0.0, 2.0, 0.005), 1.0, "", 3);
 
 pub fn lookup(key: &str) -> Option<Sv1Default> {
@@ -122,7 +116,7 @@ pub fn initial(key: &str) -> Option<f64> {
 }
 
 /// Resolve a note's STD jitter. An explicit null restores the original contour;
-/// it also masks cached automatic attributes, just like the other SV1 controls.
+/// it also masks cached automatic attributes, like the other legacy controls.
 pub fn note_jitter(
     attributes: &crate::model::Extra,
     extensions: &crate::model::Extra,

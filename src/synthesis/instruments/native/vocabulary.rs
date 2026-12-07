@@ -5,14 +5,14 @@ use super::{
 use super::super::articulation::{Row, Vocabularies};
 use std::collections::BTreeMap;
 
-const MAIN_CHANNELS: usize = Vocabularies::MAIN_CHANNELS;
+const MAX_MAIN_CHANNELS: usize = 256;
 const AUXILIARY_CHANNELS: usize = Vocabularies::AUXILIARY_CHANNELS;
 
 const PITCH: &str = "05b00684ee99193d0277c67e2d9127d7";
 const LATENT: &str = "a8d6181fbf323a1b94b5b2cd2b4786ff";
 const AUXILIARY: &str = "e6db42f8367e8a8019d457fd12862774";
 
-fn parse_table(value: &Value, expected_channels: usize) -> Option<Vec<Row>> {
+fn parse_table(value: &Value, expected_channels: Option<usize>) -> Option<(Vec<Row>, usize)> {
     let Value::Array(array) = value else {
         return None;
     };
@@ -30,7 +30,11 @@ fn parse_table(value: &Value, expected_channels: usize) -> Option<Vec<Row>> {
     else {
         return None;
     };
-    if *channels as usize != expected_channels {
+    let channel_count = usize::try_from(*channels).ok()?;
+    if channel_count == 0 || channel_count > MAX_MAIN_CHANNELS {
+        return None;
+    }
+    if expected_channels.is_some_and(|expected| channel_count != expected) {
         return None;
     }
     let mut rows = Vec::new();
@@ -41,7 +45,7 @@ fn parse_table(value: &Value, expected_channels: usize) -> Option<Vec<Row>> {
         else {
             return None;
         };
-        if !(0..expected_channels as i64).contains(channel)
+        if !(0..channel_count as i64).contains(channel)
             || !(0..u32::MAX as i64).contains(id)
             || !value.is_finite()
         {
@@ -50,7 +54,7 @@ fn parse_table(value: &Value, expected_channels: usize) -> Option<Vec<Row>> {
         rows.push((*channel as usize, *id as u32, *value as f32));
     }
     rows.sort_by_key(|v| (v.0, v.1));
-    (!rows.is_empty()).then_some(rows)
+    (!rows.is_empty()).then_some((rows, channel_count))
 }
 
 fn collect_containers<'a>(
@@ -63,7 +67,7 @@ fn collect_containers<'a>(
     };
     if map
         .get(pitch_key)
-        .is_some_and(|v| parse_table(v, MAIN_CHANNELS).is_some())
+        .is_some_and(|v| parse_table(v, None).is_some())
     {
         out.push(map);
     }
@@ -76,14 +80,14 @@ fn read_stage(
     container: &BTreeMap<String, Value>,
     field: &str,
     nonce: u64,
-    channels: usize,
+    expected_channels: Option<usize>,
     label: &str,
-) -> Result<Vec<Row>> {
+) -> Result<(Vec<Row>, usize)> {
     let hashed = metadata::key(field, nonce);
     let table = container
         .get(&hashed)
         .ok_or_else(|| format!("Instrument {label} articulation vocabulary missing"))?;
-    parse_table(table, channels)
+    parse_table(table, expected_channels)
         .ok_or_else(|| format!("Instrument {label} articulation vocabulary malformed"))
 }
 
@@ -96,21 +100,28 @@ pub fn read(root: &Value, nonce: u64) -> Result<Vocabularies> {
         return Err("Instrument articulation vocabulary container absent/ambiguous".into());
     }
     let container = candidates.remove(0);
-    let pitch = read_stage(container, PITCH, nonce, MAIN_CHANNELS, "pitch")?;
-    let latent = read_stage(container, LATENT, nonce, MAIN_CHANNELS, "latent")?;
+    let (pitch, main_channels) = read_stage(container, PITCH, nonce, None, "pitch")?;
+    let (latent, _) = read_stage(container, LATENT, nonce, Some(main_channels), "latent")?;
     let auxiliary_key = metadata::key(AUXILIARY, nonce);
-    let auxiliary = read_stage(container, AUXILIARY, nonce, AUXILIARY_CHANNELS, "auxiliary")?;
+    let (auxiliary, _) = read_stage(
+        container,
+        AUXILIARY,
+        nonce,
+        Some(AUXILIARY_CHANNELS),
+        "auxiliary",
+    )?;
     for (key, value) in container {
         if key == &auxiliary_key {
             continue;
         }
-        if let Some(second) = parse_table(value, AUXILIARY_CHANNELS)
+        if let Some((second, _)) = parse_table(value, Some(AUXILIARY_CHANNELS))
             && second != auxiliary
         {
             return Err("Instrument auxiliary articulation vocabularies disagree".into());
         }
     }
     Ok(Vocabularies {
+        main_channels,
         pitch,
         latent,
         auxiliary,
@@ -155,11 +166,11 @@ mod tests {
             [
                 (
                     metadata::key(PITCH, nonce),
-                    table_value(MAIN_CHANNELS as i64, &[(0, 0, 1.0)]),
+                    table_value(Vocabularies::MAIN_CHANNELS as i64, &[(0, 0, 1.0)]),
                 ),
                 (
                     metadata::key(LATENT, nonce),
-                    table_value(MAIN_CHANNELS as i64, &[(0, 0, 1.0), (16, 30, 1.0)]),
+                    table_value(Vocabularies::MAIN_CHANNELS as i64, &[(0, 0, 1.0), (16, 30, 1.0)]),
                 ),
                 (
                     metadata::key(AUXILIARY, nonce),
@@ -191,8 +202,38 @@ mod tests {
             .collect(),
         );
         let vocab = read(&root, nonce).unwrap();
+        assert_eq!(vocab.main_channels(), Vocabularies::MAIN_CHANNELS);
         assert_eq!(vocab.pitch, vec![(0, 0, 1.0)]);
         assert_eq!(vocab.latent, vec![(0, 0, 1.0), (16, 30, 1.0)]);
+        assert_eq!(vocab.auxiliary, vec![(2, 4, 1.0)]);
+    }
+
+    #[test]
+    fn reads_expanded_main_channel_vocabularies() {
+        let nonce = 99u64;
+        let container = Value::Map(
+            [
+                (
+                    metadata::key(PITCH, nonce),
+                    table_value(27, &[(0, 0, 1.0), (20, 31, 1.0)]),
+                ),
+                (
+                    metadata::key(LATENT, nonce),
+                    table_value(27, &[(0, 0, 1.0), (20, 31, 1.0)]),
+                ),
+                (
+                    metadata::key(AUXILIARY, nonce),
+                    table_value(AUXILIARY_CHANNELS as i64, &[(2, 4, 1.0)]),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        let root = Value::Map([("vocab".to_owned(), container)].into_iter().collect());
+        let vocab = read(&root, nonce).unwrap();
+        assert_eq!(vocab.main_channels(), 27);
+        assert_eq!(vocab.pitch, vec![(0, 0, 1.0), (20, 31, 1.0)]);
+        assert_eq!(vocab.latent, vec![(0, 0, 1.0), (20, 31, 1.0)]);
         assert_eq!(vocab.auxiliary, vec![(2, 4, 1.0)]);
     }
 }

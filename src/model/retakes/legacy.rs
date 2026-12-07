@@ -1,7 +1,7 @@
 use super::{Extra, Take, TakeSet};
 use serde_json::Value;
 
-/// R3 RVA ab8210: retain the active legacy pair as modern Take 1.
+/// Retain the active legacy pair as modern Take 1.
 /// Inactive legacy takes and their expression/liked values are not copied.
 pub(super) fn import(extra: &Extra) -> Result<TakeSet, String> {
     let (pitch_id, pitch_seed) = active_seed(extra.get("pitchTakes"))?;

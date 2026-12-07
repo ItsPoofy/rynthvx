@@ -5,7 +5,7 @@ pub(crate) struct Shortcut {
     pub id: &'static str,
     pub category: &'static str,
     pub label: &'static str,
-    pub default: Binding,
+    pub default: Option<Binding>,
 }
 
 macro_rules! shortcut {
@@ -14,7 +14,18 @@ macro_rules! shortcut {
             id: $id,
             category: $category,
             label: $label,
-            default: Binding::new(Key::$key, $command, $shift, $alt),
+            default: Some(Binding::new(Key::$key, $command, $shift, $alt)),
+        }
+    };
+}
+
+macro_rules! unassigned {
+    ($id:literal, $category:literal, $label:literal) => {
+        Shortcut {
+            id: $id,
+            category: $category,
+            label: $label,
+            default: None,
         }
     };
 }
@@ -218,4 +229,32 @@ pub(crate) const ALL: &[Shortcut] = &[
         false,
         true
     ),
+    unassigned!("art-clear", "Articulation", "Clear Articulations"),
+    unassigned!("art-smart", "Articulation", "Smart Articulations"),
+    unassigned!("art-trill", "Articulation", "Trill"),
+    unassigned!("art-trill-interval", "Articulation", "Switch Trill Interval"),
+    shortcut!("art-toggle-staccato", "Articulation", "Articulation: Staccato", S, false, false, false),
+    shortcut!("art-toggle-tenuto", "Articulation", "Articulation: Tenuto", T, false, false, false),
+    shortcut!("art-toggle-accent", "Articulation", "Articulation: Accent", A, false, false, false),
+    shortcut!("art-toggle-slur", "Articulation", "Articulation: Slur", S, false, true, false),
+    shortcut!("art-toggle-portamento", "Articulation", "Articulation: Portamento", P, false, false, false),
+    shortcut!("art-toggle-tremolo", "Articulation", "Articulation: Tremolo", M, false, false, false),
+    shortcut!("art-toggle-breath", "Articulation", "Articulation: Breath", B, false, false, false),
+    shortcut!("art-toggle-harmonics", "Articulation", "Articulation: Harmonics", H, false, false, false),
+    shortcut!("art-toggle-scoop", "Articulation", "Articulation: Scoop", C, false, false, false),
+    shortcut!("art-toggle-doit", "Articulation", "Articulation: Doit", D, false, false, false),
+    shortcut!("art-toggle-fall", "Articulation", "Articulation: Fall", F, false, false, false),
+    shortcut!("art-toggle-stopped", "Articulation", "Articulation: Stopped", G, false, false, false),
+    unassigned!("art-tech-arco", "Articulation", "Technique: Arco"),
+    unassigned!("art-tech-c-legno", "Articulation", "Technique: C. Legno"),
+    unassigned!("art-tech-pizz", "Articulation", "Technique: Pizz."),
+    unassigned!("art-tech-fingerb", "Articulation", "Technique: Fingerb."),
+    unassigned!("art-tech-center", "Articulation", "Technique: Center"),
+    unassigned!("art-tech-bridge", "Articulation", "Technique: Bridge"),
+    unassigned!("art-tech-open", "Articulation", "Technique: Open"),
+    unassigned!("art-tech-straight", "Articulation", "Technique: Straight"),
+    unassigned!("art-tech-cup", "Articulation", "Technique: Cup"),
+    unassigned!("art-tech-stem", "Articulation", "Technique: Stem"),
+    unassigned!("art-tech-senza-sordino", "Articulation", "Technique: Senza Sordino"),
+    unassigned!("art-tech-con-sordino", "Articulation", "Technique: Con Sordino"),
 ];

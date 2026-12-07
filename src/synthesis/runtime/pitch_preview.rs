@@ -5,7 +5,7 @@ impl Runtime {
     /// Finish the current pitch prediction before submitting the latest pointer
     /// position. Cancelling it on every mouse frame can starve visual publication.
     pub fn sync_pitch_preview(&mut self, project: &Project, revision: u64) {
-        let pending = self.last_revision.is_some()
+        let pending = self.instruments.pitch_preview_pending() || self.last_revision.is_some()
             && self.voices.iter().any(|(key, voice)| {
                 voice.pitch_preview
                     && voice.ready

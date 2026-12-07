@@ -180,28 +180,29 @@ impl ExplicitScore {
             .map(|(begin, _, _)| seconds_at(&input.tempo, GlobalBlick(*begin)))
             .transpose()?
             .unwrap_or(visible_begin_seconds);
-        let mut score = Self {
-            vocal_modes: crate::synthesis::vocal_modes::from_owner(input, family)?,
-            start_seconds,
-            visible_begin_seconds,
-            visible_end_seconds,
-            notes: Vec::new(),
-        };
-        let native_clock=matches!(family,VoiceFamily::Sv1|VoiceFamily::Sv2);
-        let mut previous_time = if native_clock {
+        let cumulative_clock = family == VoiceFamily::Sv1;
+        let initial_time = if cumulative_clock {
             start_seconds
         } else {
             quantized_seconds(start_seconds)?
         };
+        let mut score = Self {
+            vocal_modes: crate::synthesis::vocal_modes::from_owner(input, family)?,
+            start_seconds: initial_time,
+            visible_begin_seconds,
+            visible_end_seconds,
+            notes: Vec::new(),
+        };
+        let mut previous_time = initial_time;
         let mut previous_end_seconds = start_seconds;
         let mut previous_pitch = 60.0;
         for ((begin, end, note), pronunciation) in sources.into_iter().zip(pronunciations) {
             let super::pronunciation::ResolvedNote { language: note_language, placeholder_language, syllables, vietnamese, kind, error, xsampa,.. } = pronunciation;
             let begin_seconds = seconds_at(&input.tempo, GlobalBlick(begin))?;
             let end_seconds = seconds_at(&input.tempo, GlobalBlick(end))?;
-            let begin_time = if native_clock {begin_seconds} else {quantized_seconds(begin_seconds)?};
-            let end_time = if native_clock {end_seconds} else {quantized_seconds(end_seconds)?};
-            let (duration_seconds, gap_seconds) = if native_clock {
+            let begin_time = if cumulative_clock {begin_seconds} else {quantized_seconds(begin_seconds)?};
+            let end_time = if cumulative_clock {end_seconds} else {quantized_seconds(end_seconds)?};
+            let (duration_seconds, gap_seconds) = if cumulative_clock {
                 (
                     end_seconds - begin_seconds,
                     begin_seconds - previous_end_seconds,

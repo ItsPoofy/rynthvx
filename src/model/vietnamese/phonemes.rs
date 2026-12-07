@@ -1,7 +1,7 @@
 use crate::model::Language;
 
 /// The voice phone that sings a Vietnamese phoneme, spelled for each phoneme
-/// catalogue format: SV2 system symbols (`phoneme-table.tsv`) and the original
+/// catalogue format: unified system symbols (`phoneme-table.tsv`) and the original
 /// per-language phone tables (`<language>-<alphabet>-phones.txt`).
 #[derive(Clone, Copy, Debug)]
 pub struct PhoneSource {
@@ -42,7 +42,7 @@ const fn phoneme(
 }
 
 /// Every Vietnamese phoneme of both dialects. Each source is the closest phone
-/// that the six languages shared by all SV2 voices provide. Older voices merge
+/// that the six shared base languages provide. Older voices merge
 /// some sources (h and x, z and zr); the earlier, more frequent phoneme then
 /// names the shared phone.
 pub const VIETNAMESE_PHONEMES: [VietnamesePhoneme; 45] = [

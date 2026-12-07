@@ -15,10 +15,10 @@ impl Shortcuts {
         self.0
             .get(shortcut.id)
             .copied()
-            .unwrap_or(Some(shortcut.default))
+            .unwrap_or(shortcut.default)
     }
     pub(crate) fn set(&mut self, shortcut: &Shortcut, binding: Option<Binding>) {
-        if binding == Some(shortcut.default) {
+        if binding == shortcut.default {
             self.0.remove(shortcut.id);
         } else {
             self.0.insert(shortcut.id.into(), binding);
@@ -31,13 +31,27 @@ impl Shortcuts {
     fn resolve(&self, key: Key, modifiers: Modifiers) -> Option<Binding> {
         let default = Binding::capture(key, modifiers);
         ALL.iter()
-            .find(|shortcut| shortcut.default == default)
+            .find(|shortcut| shortcut.default == Some(default))
             .map_or(Some(default), |shortcut| self.binding(shortcut))
     }
     pub(crate) fn consume(&self, ctx: &Context, key: Key, modifiers: Modifiers) -> bool {
         self.resolve(key, modifiers).is_some_and(|binding| {
             ctx.input_mut(|input| input.consume_key(binding.modifiers(), binding.key))
         })
+    }
+    pub(crate) fn consume_id(&self, ctx: &Context, id: &str) -> bool {
+        ALL.iter()
+            .find(|shortcut| shortcut.id == id)
+            .and_then(|shortcut| self.binding(shortcut))
+            .is_some_and(|binding| {
+                ctx.input_mut(|input| input.consume_key(binding.modifiers(), binding.key))
+            })
+    }
+    pub(crate) fn id_label(&self, id: &str) -> String {
+        ALL.iter()
+            .find(|shortcut| shortcut.id == id)
+            .and_then(|shortcut| self.binding(shortcut))
+            .map_or_else(String::new, Binding::label)
     }
     pub(crate) fn matches(
         &self,
@@ -63,7 +77,11 @@ pub(crate) fn menu_label(ctx: &Context, text: &str) -> String {
         .data(|data| data.get_temp::<Shortcuts>(eframe::egui::Id::new("shortcut-menu-bindings")))
         .unwrap_or(defaults);
     ALL.iter()
-        .find(|shortcut| shortcut.default.label() == crate::ui::chrome::shortcut_text(&normalized))
+        .find(|shortcut| {
+            shortcut
+                .default
+                .is_some_and(|binding| binding.label() == crate::ui::chrome::shortcut_text(&normalized))
+        })
         .map(|shortcut| {
             bindings
                 .binding(shortcut)

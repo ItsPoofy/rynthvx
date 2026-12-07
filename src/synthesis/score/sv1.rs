@@ -32,7 +32,7 @@ pub(super) fn inherit_voice_properties(voice: &mut crate::synthesis::plan::Voice
 }
 
 /// R2 notes without their own vibrato modulation use the Sing Mode default of
-/// their group, then their track (RVA 56e0c0). Writing it onto the note lets
+/// their group, then their track. Writing it onto the note lets
 /// every vibrato reader see the same resolved value.
 pub(super) fn inherit_note_defaults(owner: &mut OwnerInput) {
     let key = crate::synthesis::sv1_defaults::VIBRATO_MODULATION.key;

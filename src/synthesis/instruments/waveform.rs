@@ -12,7 +12,7 @@ pub(super) fn from_mixed(origin: i64, samples: Vec<f32>) -> Result<Option<Arc<Wa
 }
 
 pub(super) fn accumulate(frames: &[[f32; 4]], samples: &mut [f32]) {
-    // Inst RVA 0xef4bf0 displays the signed source sum / sqrt(channel_count / 2).
+    // Displays the signed source sum / sqrt(channel_count / 2).
     // Performance already applied 1/sqrt(players) and the +9 dB playback preamp.
     let normalization = 1.0 / (2.0 * 10f32.powf(0.450_000_02));
     for (frame, sample) in frames.iter().zip(samples) {

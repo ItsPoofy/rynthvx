@@ -47,7 +47,7 @@ fn persist(bytes: &[u8]) {
 }
 
 impl PhoneConversion {
-    /// Prefer valid overrides and loose data, then read the user's installed SV2 module.
+    /// Prefer valid overrides and loose data, then read the user's installed conversion module.
     /// Extracted data is validated by its format and full digest before use or caching.
     pub fn discover(directory: &Path, explicit: Option<&Path>) -> Result<Arc<Self>> {
         let mut candidates: Vec<PathBuf> = explicit.into_iter().map(Path::to_owned).collect();

@@ -2,7 +2,7 @@ use crate::model::Project;
 use serde_json::Value;
 
 /// Resolve the old project's implicit note mode before its container version
-/// is replaced. This preserves SV1 playback when saving and reopening as RVP.
+/// is replaced. This preserves legacy playback when saving and reopening as RVP.
 pub(super) fn prepare(project: &mut Project) {
     if !(113..=super::SV1_VERSION_MAX).contains(&project.version) {
         return;

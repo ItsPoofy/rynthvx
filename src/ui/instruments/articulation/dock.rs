@@ -37,10 +37,7 @@ pub fn toolbar(app: &mut App, ui: &mut Ui, canvas: Rect) {
                                 let button=|icon,label|IconButton::new(icon,label).size(vec2(30.0,30.0)).icon_size(24.0).tint(color);
                                 let can_edit=!app.editor.is_editing()&&!app.editor.selected.is_empty();
                                 if ui.add_enabled(can_edit,button(Icon::Reset,crate::i18n::t("Clear"))).clicked() {
-                                    super::super::controls::edit_notes(app,crate::i18n::t("Articulation"),|n| {
-                                        n.attributes.remove("articulations");
-                                        n.attributes.insert("articulationsFixed".into(),true.into());
-                                    });
+                                    super::clear(app);
                                 }
                                 if ui.add_enabled(super::super::smart::can_toggle(app),button(Icon::SmartArticulation,
                                     crate::i18n::t("Smart Articulations")).selected(super::super::smart::chosen(app))).clicked() {

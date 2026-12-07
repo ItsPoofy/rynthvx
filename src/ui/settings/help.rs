@@ -1,7 +1,7 @@
 use crate::{i18n::t, ui::theme::*};
 use eframe::egui::*;
 
-// Vanilla explanations are taken from SV2's General, Editor and Rendering settings builders.
+// Settings tooltips for General, Editor, and Rendering options.
 const ENTRIES: &[(&str, &str)] = &[
     (
         "Horizontal Scroll Speed",
@@ -179,7 +179,7 @@ pub(super) fn circle(ui: &mut Ui, text: &str) {
         return;
     }
 
-    // SV2 .tooltip-content uses max-content width, capped at 300px.
+    // Tooltip content uses intrinsic text width, capped at 300 px.
     let maximum_width = 300.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(1.0));
     let width = ui.painter().layout_no_wrap(
         text.to_owned(),

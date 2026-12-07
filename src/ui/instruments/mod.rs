@@ -102,6 +102,8 @@ pub fn toolbar(app: &mut App, ui: &mut eframe::egui::Ui) {
     for (tool, icon, label) in [
         (Tool::NoteSelect, Icon::NoteSelect, "Select Notes"),
         (Tool::NoteDraw, Icon::NoteDraw, "Draw Notes"),
+        (Tool::PitchAnchor, Icon::PitchAnchor, "Edit Pitch Control Points (Alt+3)"),
+        (Tool::PitchDraw, Icon::PitchDraw, "Freehand Pitch (Alt+4): left-drag to draw, right-drag to erase"),
     ] {
         if ui
             .add(
@@ -113,10 +115,11 @@ pub fn toolbar(app: &mut App, ui: &mut eframe::egui::Ui) {
         {
             app.commit_lyric();
             app.piano_tool = tool;
+            if tool.is_pitch() {
+                app.show_pitch = true;
+                app.editor.selected.clear();
+            }
+            app.status.clear();
         }
     }
-    ui.add_enabled(
-        false,
-        IconButton::new(Icon::PitchDraw, crate::i18n::t("Pitch")),
-    );
 }

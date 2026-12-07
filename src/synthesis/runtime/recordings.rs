@@ -4,6 +4,12 @@ use std::sync::Arc;
 
 impl Runtime {
     pub(super) fn prepare_recordings(&mut self, project: &Project) {
+        let track_buses = project
+            .tracks
+            .iter()
+            .map(|track| (track.id, track.output_bus()))
+            .collect();
+        self.playback.set_track_output_buses(track_buses);
         if let Err(error) = self.prepare_piano(project) {
             self.recording_error = Some(error);
             return;

@@ -21,19 +21,43 @@ use std::{
     },
 };
 
-/// Instrument X 1.1.0b1 constructor 91ae0 initializes the request to 128 frames.
+/// Default streaming block length (128 frames).
 const BLOCK: usize = 128;
-/// Native pitch pass 73380 selects the 128-frame floor profile.
+/// Stage-4 floor block profile size (128 frames).
 const STAGE4_BLOCK: usize = 128;
 const HOP: usize = 240;
-/// Instrument X 91ae0.c:503 uses 32 frames (0x20, aligned down to 4) of warmup for Stage 5+6+Wave.
+/// Warmup length in frames for Stage 5+6+Wave (aligned to 4).
 const WAVE_WARMUP_FRAMES: usize = 32;
-/// Instrument X 91ae0.c:1485-1554 splits silent gaps >= 201 frames and pads active spans by +/-100 frames.
+/// Split silent gaps >= 201 frames and pad active spans by +/-100 frames.
 const SILENCE_GAP_FRAMES: usize = 200;
 const ISLAND_PAD_FRAMES: usize = 100;
 
+/// The same pitch graph, island clock and assembler as waveform synthesis,
+/// without running excitation, timbre or waveform stages during an edit.
+pub(super) fn preview_pitch(
+    main: &Arc<Archive>,
+    notes: &[Note],
+    features: &PitchFeatures,
+    frames: usize,
+    ambient: u32,
+    cancel: Arc<AtomicBool>,
+) -> Result<Vec<f32>> {
+    let mut values = vec![f32::NAN; frames];
+    for island in active_islands(notes, 0..frames, frames) {
+        let mut stream = pitch::PitchStream::new(
+            main, notes, features, frames, island.clone(), ambient, false, cancel.clone(),
+        )?;
+        let visible_start = island.start - stream.s4_begin;
+        stream.ensure_s5(visible_start + island.len() - stream.s4_lead, &[], &cancel)?;
+        values[island.clone()].copy_from_slice(
+            &stream.display_midi[visible_start..visible_start + island.len()],
+        );
+    }
+    Ok(values)
+}
+
 /// Splits `window` into active note islands separated by silences longer than `SILENCE_GAP_FRAMES`,
-/// padding each merged note span by `+/-ISLAND_PAD_FRAMES` as in Instrument X `91ae0.c`.
+/// padding each merged note span by `+/-ISLAND_PAD_FRAMES`.
 pub(crate) fn active_islands(
     notes: &[Note],
     window: Range<usize>,
@@ -306,7 +330,7 @@ impl SegmentStream {
             .min(target_len);
         if avail > self.pitch_emitted {
             pitch_out.extend_from_slice(
-                &self.pitch_gen.pitch[target_offset + self.pitch_emitted..target_offset + avail],
+                &self.pitch_gen.display_midi[target_offset + self.pitch_emitted..target_offset + avail],
             );
             self.pitch_emitted = avail;
         }
@@ -446,7 +470,7 @@ impl WaveStream {
                 let end_frame = self.eval_window.start + end.div_ceil(HOP);
                 if end_frame > self.eval_window.start + self.pitch_buf.len() {
                     let need = end_frame - (self.eval_window.start + self.pitch_buf.len());
-                    self.pitch_buf.resize(self.pitch_buf.len() + need, 0.0);
+                    self.pitch_buf.resize(self.pitch_buf.len() + need, f32::NAN);
                 }
                 let _ = cur_frame;
                 emit(self.cursor_sample, vec![0.0; count * 8])?;
@@ -493,6 +517,9 @@ mod tests {
             start,
             length,
             pitch: 60.0,
+            score_start: None,
+            score_end: None,
+            pitch_curve: Vec::new(),
             direction: String::new(),
             dynamic: 0.5,
             automatic_dynamics: false,

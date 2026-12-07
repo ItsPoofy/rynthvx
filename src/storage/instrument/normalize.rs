@@ -8,7 +8,7 @@ fn takes(owner: &mut Value) {
     else {
         return;
     };
-    // Inst stores pitch/timbre seeds; the shared editor model also
+    // External instrument projects store pitch/timbre seeds; the shared editor model also
     // requires a duration seed. Zero leaves instrument performance unchanged.
     for row in rows {
         if let Some(row) = row.as_object_mut() {

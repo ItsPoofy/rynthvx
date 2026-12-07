@@ -1,9 +1,8 @@
 use eframe::egui::*;
 use std::sync::Arc;
 
-/// SV2 ba2d89/ba2ebf reserve min(note_width / 4, 8) at the left,
-/// cap the text box at 128, and c28860/c27a60 fit complete glyphs
-/// into one line with ellipsis disabled.
+/// Reserve `min(note_width / 4, 8)` at the left, cap the text box at 128 px,
+/// and fit complete glyphs on a single line with ellipsis disabled.
 pub(super) fn bounds(note: Rect) -> Rect {
     let inset = (note.width().floor() * 0.25).floor().min(8.0);
     Rect::from_min_size(

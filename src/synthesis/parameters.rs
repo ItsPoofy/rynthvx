@@ -98,7 +98,7 @@ pub fn sample_sv1(p: VoiceParameters, curves: Option<&crate::synthesis::score::P
     let curve = |name| curves.map_or(0.0, |curves| curves.value(name, seconds, 0.0));
     let tension = f64::from(p.tension + curve("tension"));
     let loudness = f64::from(p.loudness + curve("loudness"));
-    // R2 RVA 06a5d0: its tension response is asymmetric and includes a
+    // Legacy tension response is asymmetric and includes a
     // small loudness term. R3 controls retain their own response.
     let amount = tension * if tension > 0.0 { 0.5 } else { 0.8 };
     parameters.shape_control = -((loudness / 12.0) * 0.1 + amount).clamp(-1.0, 1.0) as f32;

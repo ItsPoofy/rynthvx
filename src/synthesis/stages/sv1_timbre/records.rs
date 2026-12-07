@@ -69,8 +69,7 @@ pub(super) fn prepare(
                 let mut seed = note.timbre_seed.unwrap_or(0);
                 let expression = input.sv1_controls.map_or(0.0, |controls| controls.timbre_expression[phone.note_index]);
                 let alternative = input.sv1_controls.map_or(0, |controls| controls.phone_alternatives[phone_index]);
-                // R2 RVA 32cc34..32cd5c: alternatives perturb the per-phone
-                // acoustic seed, without changing its linguistic symbol.
+                // Alternatives perturb the per-phone acoustic seed without changing its symbol.
                 if alternative > 0 && !phone.token.is_empty() {
                     seed ^= alternative.wrapping_add(0x2b5a5);
                 }
@@ -105,8 +104,8 @@ pub(super) fn prepare(
     })
 }
 
-// R2 RVA 32cdca..32cec7. The legacy take stores expression relative to
-// the neutral factor of one; the default seed has a different sampler prior.
+// The legacy take stores expression relative to the neutral factor of one;
+// the default seed has a different sampler prior.
 fn native_controls(seed: u32, expression: f32) -> [f32; 3] {
     let factor = 1.0 + expression;
     if seed == 0 {

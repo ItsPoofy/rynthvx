@@ -1,5 +1,5 @@
-mod preset;
-mod voice;
+pub(crate) mod preset;
+pub(crate) mod voice;
 mod cache;
 pub(crate) mod score;
 

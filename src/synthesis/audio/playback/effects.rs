@@ -5,7 +5,8 @@ use std::sync::{Arc, mpsc::SyncSender};
 struct Block {
     start: usize,
     frames: usize,
-    samples: [[f32; 2]; BLOCK_FRAMES],
+    primary: [[f32; 2]; BLOCK_FRAMES],
+    aspiration: [[f32; 2]; BLOCK_FRAMES],
 }
 
 impl Default for Block {
@@ -13,17 +14,18 @@ impl Default for Block {
         Self {
             start: 0,
             frames: 0,
-            samples: [[0.0; 2]; BLOCK_FRAMES],
+            primary: [[0.0; 2]; BLOCK_FRAMES],
+            aspiration: [[0.0; 2]; BLOCK_FRAMES],
         }
     }
 }
 
 impl Block {
-    fn sample(&self, frame: usize) -> Option<[f32; 2]> {
+    fn sample_components(&self, frame: usize) -> Option<([f32; 2], [f32; 2])> {
         frame
             .checked_sub(self.start)
             .filter(|offset| *offset < self.frames)
-            .map(|offset| self.samples[offset])
+            .map(|offset| (self.primary[offset], self.aspiration[offset]))
     }
 }
 
@@ -74,30 +76,39 @@ impl EffectState {
         start: usize,
         next: bool,
         drop_tx: &SyncSender<Retired>,
-    ) -> Option<[f32; 2]> {
+    ) -> Option<([f32; 2], [f32; 2])> {
         let input = self.input.as_deref()?;
         if start >= input.end_frame() {
-            return Some([0.0; 2]);
+            return Some(([0.0; 2], [0.0; 2]));
         }
         let block = if next {
             &mut self.next
         } else {
             &mut self.current
         };
-        let (frames, retired) = self.source.process(input, start, &mut block.samples)?;
+        let (frames, retired) = self.source.process_components(
+            input,
+            start,
+            &mut block.primary,
+            &mut block.aspiration,
+        )?;
         if let Some(processor) = retired {
             let _ = drop_tx.try_send(Retired::EffectProcessor(processor));
         }
         block.start = start;
         block.frames = frames;
-        block.sample(start)
+        block.sample_components(start)
     }
 
-    fn frame(&mut self, frame: usize, drop_tx: &SyncSender<Retired>) -> Option<[f32; 2]> {
-        if let Some(sample) = self.current.sample(frame) {
+    fn frame(
+        &mut self,
+        frame: usize,
+        drop_tx: &SyncSender<Retired>,
+    ) -> Option<([f32; 2], [f32; 2])> {
+        if let Some(sample) = self.current.sample_components(frame) {
             return Some(sample);
         }
-        if let Some(sample) = self.next.sample(frame) {
+        if let Some(sample) = self.next.sample_components(frame) {
             std::mem::swap(&mut self.current, &mut self.next);
             self.next.frames = 0;
             return Some(sample);
@@ -112,18 +123,28 @@ impl EffectState {
         coefficient: f32,
         drop_tx: &SyncSender<Retired>,
     ) -> Option<[f32; 2]> {
+        let (p, a) = self.sample_components(position, coefficient, drop_tx)?;
+        Some([p[0] + a[0], p[1] + a[1]])
+    }
+
+    pub fn sample_components(
+        &mut self,
+        position: f64,
+        coefficient: f32,
+        drop_tx: &SyncSender<Retired>,
+    ) -> Option<([f32; 2], [f32; 2])> {
         let frame = position.floor() as usize;
-        let first = self.frame(frame, drop_tx)?;
+        let (mut p_val, mut a_val) = self.frame(frame, drop_tx)?;
         let fraction = position.fract() as f32;
-        let mut value = first;
         if fraction > 0.0 {
-            let next = self
+            let (next_p, next_a) = self
                 .current
-                .sample(frame + 1)
-                .or_else(|| self.next.sample(frame + 1))
+                .sample_components(frame + 1)
+                .or_else(|| self.next.sample_components(frame + 1))
                 .or_else(|| self.load(frame + 1, true, drop_tx))?;
             for channel in 0..2 {
-                value[channel] += (next[channel] - first[channel]) * fraction;
+                p_val[channel] += (next_p[channel] - p_val[channel]) * fraction;
+                a_val[channel] += (next_a[channel] - a_val[channel]) * fraction;
             }
         }
         let target = self
@@ -136,8 +157,9 @@ impl EffectState {
         let gains = self.gains.get_or_insert(target);
         for channel in 0..2 {
             gains[channel] += (target[channel] - gains[channel]) * coefficient;
-            value[channel] *= gains[channel];
+            p_val[channel] *= gains[channel];
+            a_val[channel] *= gains[channel];
         }
-        Some(value)
+        Some((p_val, a_val))
     }
 }

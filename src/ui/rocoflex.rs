@@ -29,6 +29,14 @@ struct TrackWindow {
 impl Integration {
     pub fn new(gpu: Option<RenderState>) -> Self { Self { gpu, ..Default::default() } }
 
+    pub fn reattach_gpu(&mut self, gpu: Option<RenderState>) {
+        for window in self.tracks.values_mut() {
+            window.editor.disconnect();
+        }
+        self.lab.disconnect();
+        self.gpu = gpu;
+    }
+
     pub fn refresh(&mut self, settings: &Settings, ctx: &Context) {
         self.settings = Some(settings.clone());
         self.provider_changed |= self.provider.take().is_some();

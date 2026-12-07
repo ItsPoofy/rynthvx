@@ -7,8 +7,8 @@ pub(crate) struct StreamProfile {
     pub nodes: Arc<[[u32; 4]]>,
 }
 
-/// Instrument X 1.1.0b1 RVA 211410 selects the nearest profile above the request, clamping
-/// requests outside the available range. Its alternate mode prefers the floor.
+/// Selects the nearest profile above the request, clamping requests outside
+/// the available range. Its alternate mode prefers the floor.
 pub(crate) fn select(
     profiles: &[StreamProfile],
     requested_frames: usize,

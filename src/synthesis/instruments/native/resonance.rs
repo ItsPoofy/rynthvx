@@ -1,4 +1,4 @@
-//! Sympathetic string resonance inputs of the explicit-vibrato waveform programme (Inst 1.1).
+//! Sympathetic string resonance inputs of the explicit-vibrato waveform programme.
 //!
 //! The model description lists resonator frequencies (open-string harmonics; zero marks an unused
 //! slot) with a per-resonator cents spread. Each player detunes them once by a Gaussian draw and

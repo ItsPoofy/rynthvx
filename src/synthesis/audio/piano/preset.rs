@@ -1,16 +1,16 @@
 use std::f64::consts::{PI, TAU};
 
-pub(super) const PARTIALS: usize = 48;
+pub(crate) const PARTIALS: usize = 48;
 
 #[derive(Clone, Copy, Default)]
-pub(super) struct Partial {
+pub(crate) struct Partial {
     pub real: f32,
     pub imaginary: f32,
     pub rotation_real: f32,
     pub rotation_imaginary: f32,
 }
 
-pub(super) struct NotePreset {
+pub(crate) struct NotePreset {
     pub partials: [Partial; PARTIALS],
     pub count: usize,
     pub maximum_frames: u32,

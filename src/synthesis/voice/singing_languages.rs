@@ -2,8 +2,8 @@ use super::{VoiceConfiguration, VoiceFamily};
 use crate::model::Language;
 
 impl VoiceConfiguration {
-    /// Language ids the voice sings: those it declares, plus Vietnamese on SV2
-    /// voices that declare Vietnamese's host language.
+    /// Language ids the voice sings: those it declares, plus Vietnamese on
+    /// second-generation voices that declare Vietnamese's host language.
     pub fn singing_languages(&self) -> Vec<String> {
         let mut languages = self.supported_languages.clone();
         let host = Language::Vietnamese.model_language();

@@ -85,7 +85,7 @@ impl LiveMixer {
             track_gains
                 .into_iter()
                 .map(|(track_id, gains)| {
-                    let source = Arc::new(LiveAudio::new(total_frames));
+                    let source = Arc::new(LiveAudio::new(total_frames).with_track_id(track_id));
                     source.output_gains.set(gains);
                     (track_id, source)
                 })

@@ -23,8 +23,8 @@ impl VoiceCatalog {
 }
 
 impl VoiceCatalogEntry {
-    /// Compatible SV2 packages are revisions of the original R2 product.
-    /// Flat's separately named custom products retain their own identities.
+    /// Repackaged compatible bundles are revisions of the original R2 product.
+    /// Separately named custom builds retain their own identities.
     pub fn product_key(&self) -> VoiceProductKey {
         if self.family == Some(VoiceFamily::Sv2Compatible)
             || self.family == Some(VoiceFamily::Sv1) && !self.database_id.starts_with("flat:")

@@ -97,8 +97,8 @@ impl<'a> Sv1F0Stage<'a> {
             .tensor(root.children[1])?
             .vector()
             .ok_or_else(|| VoiceError::new("Compatible F0 style is not a float vector"))?;
-        // R2 projects the improvisation switch (1 or 0) onto the stored style
-        // before each pitch request (RVA 3396d0).
+        // Project the improvisation switch (1 or 0) onto the stored style
+        // before each pitch request.
         let mut runtime = ModelRuntime::new(tree);
         let mut style = |input: f32| -> Result<Vec<f32>> {
             let projection =
@@ -417,7 +417,7 @@ impl<'a> Sv1F0Stage<'a> {
     }
 }
 
-/// Applies R2 weighted pitch centering (`FUN_1401d8550`) for active non-sustained notes
+/// Applies R2 weighted pitch centering for active non-sustained notes
 /// longer than 0.3 seconds whose interior weighted mean drifts beyond 0.2 semitones.
 fn center_native_pitch(pitch: &mut [f32], notes: &[FrontendNote], frame_seconds: f64) -> Result<()> {
     if pitch.is_empty() || frame_seconds <= 0.0 || !frame_seconds.is_finite() {

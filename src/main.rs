@@ -1,13 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod app;
-mod agent_bridge;
-mod crash_log;
-mod editor;
-pub use rynthvx::{i18n,lformat};
-mod ui;
-
-use rynthvx::{midi, model, storage, synthesis};
+use rynthvx::{app, crash_log, synthesis, ui};
 
 fn main() -> eframe::Result {
     if synthesis::phone_conversion::run_extraction_helper() { return Ok(()); }

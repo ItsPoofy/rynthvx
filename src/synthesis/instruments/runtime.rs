@@ -15,12 +15,15 @@ pub struct Output {
     pub track: u64,
     pub source: super::mixing::Source,
     pub pitch: Vec<f32>,
+    /// Exact assembled MIDI per voice/player, before display weighting.
     pub member_pitch: Vec<Vec<f32>>,
+    pub pitch_notes: Vec<Vec<super::pitch::DisplayNote>>,
     pub origin: f64,
     pub controls: BTreeMap<u64, super::EffectiveNote>,
 }
 struct Request {
     hash: u64,
+    pitch_preview: bool,
     entry: Entry,
     notes: Vec<Value>,
     raw_notes: Vec<Value>,
@@ -136,6 +139,11 @@ struct CompletedSnapshot {
 }
 
 enum Update {
+    PitchPreview {
+        frames: usize,
+        controls: Vec<super::EffectiveNote>,
+        member_pitch: Vec<Vec<f32>>,
+    },
     CachedPitch {
         frames: usize,
         players: usize,
@@ -179,6 +187,7 @@ enum Update {
 }
 struct Job {
     hash: u64,
+    pitch_preview: bool,
     weight: usize,
     key: u64,
     note_ids: Vec<u64>,
@@ -214,6 +223,8 @@ pub struct Instruments {
     settings: InstrumentSettings,
     zero_gru_weights: bool,
     hashes: BTreeMap<u64, u64>,
+    /// Groups whose current input has pitch prediction but still needs PCM.
+    previewed: std::collections::BTreeSet<u64>,
     requests: BTreeMap<u64, Request>,
     scan: Option<Scan>,
     scan_started: bool,
@@ -226,6 +237,10 @@ pub struct Instruments {
 }
 
 impl Instruments {
+    pub(crate) fn pitch_preview_pending(&self) -> bool {
+        self.requests.values().any(|request| request.pitch_preview)
+            || self.jobs.values().any(|job| job.pitch_preview)
+    }
     pub fn waveform_override_path(
         &self,
         source: Option<&WaveformSource>,
@@ -319,6 +334,7 @@ impl Instruments {
         self.jobs.clear();
         self.requests.clear();
         self.hashes.clear();
+        self.previewed.clear();
         self.outputs.clear();
         self.previous.clear();
         if let Ok(mut guard) = self.block_cache.lock() {
@@ -395,6 +411,17 @@ impl Instruments {
                 let current = self.jobs.get(&reference).is_some_and(|job| self.hashes.get(&reference) == Some(&job.hash));
                 if current {
                     match result {
+                        Ok(Update::PitchPreview { frames, controls, member_pitch }) => {
+                            if let Some(output) = self.outputs.get_mut(&reference) {
+                                output.source.control_frames = frames;
+                                output.pitch = member_pitch.first().map(|values| values.iter().map(|&midi| super::pitch::hz(midi)).collect()).unwrap_or_default();
+                                output.member_pitch = member_pitch;
+                                output.controls = controls.into_iter().map(|c| (c.id, c)).collect();
+                            }
+                            self.pending.remove(&reference);
+                            self.errors.remove(&reference);
+                            self.jobs.remove(&reference);
+                        }
                         Ok(Update::CachedPitch {
                             frames,
                             players,
@@ -439,7 +466,7 @@ impl Instruments {
                                     || output.member_pitch.len() != players
                                 {
                                     output.pitch = vec![0.0; frames];
-                                    output.member_pitch = vec![vec![0.0; frames]; players];
+                                    output.member_pitch = vec![vec![f32::NAN; frames]; players];
                                 }
                                 output.controls = controls.into_iter().map(|c| (c.id, c)).collect();
                                 let full_pending = output.source.origin.max(0) as usize..expected_end.max(0) as usize;
@@ -480,7 +507,7 @@ impl Instruments {
                                     output.pitch[suffix_pitch_start..suffix_pitch_start + suffix_pitch.len()]
                                         .copy_from_slice(&suffix_pitch);
                                 }
-                                output.member_pitch = vec![vec![0.0; frames]; prefix_member_pitch.len().max(suffix_member_pitch.len()).max(players)];
+                                output.member_pitch = vec![vec![f32::NAN; frames]; prefix_member_pitch.len().max(suffix_member_pitch.len()).max(players)];
                                 for (m, dst) in output.member_pitch.iter_mut().enumerate() {
                                     if let Some(src) = prefix_member_pitch.get(m) {
                                         let len = src.len().min(frames);
@@ -531,7 +558,7 @@ impl Instruments {
                             if let Some(output) = self.outputs.get_mut(&reference) {
                                 if output.member_pitch.len() <= member {
                                     let frames = output.source.control_frames;
-                                    output.member_pitch.resize_with(member + 1, || vec![0.0; frames]);
+                                    output.member_pitch.resize_with(member + 1, || vec![f32::NAN; frames]);
                                 }
                                 if let Some(dest) = output.member_pitch.get_mut(member)
                                     && let Some(slot) = dest.get_mut(at..at + values.len())
@@ -541,7 +568,9 @@ impl Instruments {
                                 if member == 0
                                     && let Some(slot) = output.pitch.get_mut(at..at + values.len())
                                 {
-                                    slot.copy_from_slice(&values);
+                                    for (target, &midi) in slot.iter_mut().zip(&values) {
+                                        *target = super::pitch::hz(midi);
+                                    }
                                 }
                             }
                         }
@@ -684,6 +713,7 @@ impl Instruments {
         let wake = ctx.clone();
         let (tx, rx) = mpsc::channel();
         let (hash, weight) = (request.hash, request.weight);
+        let pitch_preview = request.pitch_preview;
         let (key, note_ids) = (request.key, request.note_ids.clone());
         let awaiting_prepare = request.previous.is_some();
         super::render_workers::spawn(move || {
@@ -757,6 +787,13 @@ impl Instruments {
                     let frames = prepared_group.frames;
                     let players = prepared_group.players;
                     let controls = prepared_group.controls.clone();
+                    if request.pitch_preview {
+                        return Ok(Update::PitchPreview {
+                            frames,
+                            controls,
+                            member_pitch: backend::preview_pitch(&prepared_group, stop.clone())?,
+                        });
+                    }
                     let new_hashes = backend::block_hashes(
                         &prepared_group.members,
                         &request.tone,
@@ -1178,6 +1215,7 @@ impl Instruments {
         });
         Job {
             hash,
+            pitch_preview,
             weight,
             key,
             note_ids,
@@ -1210,6 +1248,7 @@ impl Instruments {
         project: &Project,
         settings: InstrumentSettings,
         zero_gru_weights: bool,
+        pitch_preview: bool,
         ctx: &eframe::egui::Context,
     ) {
         self.configure(settings, ctx);
@@ -1299,6 +1338,8 @@ impl Instruments {
                     let take=takes.and_then(|v|v.get("takes")).and_then(Value::as_array).and_then(|a|a.iter().find(|t|t.get("id").and_then(Value::as_u64)==Some(active)));
                     Some(json!({
                         "id":n.id,"start":start,"length":length.max(1),
+                        "score_start":project.time.seconds_at(onset),
+                        "score_end":project.time.seconds_at(end),
                         "duration_ticks":n.duration,
                         "linked_before":ends.contains(&n.onset),
                         "linked_after":onsets.contains(&(n.onset+n.duration)),
@@ -1338,6 +1379,31 @@ impl Instruments {
                 let offset = origin * 240;
                 for n in &mut notes {
                     n["start"] = json!(n["start"].as_i64().unwrap() - origin);
+                }
+                if let Err(error) = super::pitch_controls::apply(
+                    group, &mut notes,
+                ) {
+                    self.outputs.remove(&id);
+                    self.pending.remove(&id);
+                    self.requests.remove(&id);
+                    self.hashes.remove(&id);
+                    self.jobs.remove(&id);
+                    self.errors.insert(id, error);
+                    continue;
+                }
+                let pitch_notes = match backend::display_notes(&notes, players) {
+                    Ok(notes) => notes,
+                    Err(error) => {
+                        self.errors.insert(id, error);
+                        self.requests.remove(&id);
+                        self.jobs.remove(&id);
+                        self.hashes.remove(&id);
+                        self.outputs.remove(&id);
+                        continue;
+                    }
+                };
+                if let Some(output) = self.outputs.get_mut(&id) {
+                    output.pitch_notes = pitch_notes.clone();
                 }
                 let frames = notes.iter().map(|note| {
                     note["start"].as_i64().unwrap() + note["length"].as_i64().unwrap() + 100
@@ -1391,18 +1457,30 @@ impl Instruments {
                 ))
                 .unwrap()
                 };
-                let hash = xxhash_rust::xxh3::xxh3_64(&encode(&notes));
+                let identity = encode(&notes);
+                let hash = xxhash_rust::xxh3::xxh3_64(&identity);
                 let key = xxhash_rust::xxh3::xxh3_64(&encode(&anonymous));
-                if self.hashes.get(&id) == Some(&hash) {
+                if self.hashes.get(&id) == Some(&hash)
+                    && (pitch_preview || !self.previewed.contains(&id))
+                {
                     continue;
                 }
                 self.hashes.insert(id, hash);
+                if pitch_preview {
+                    self.previewed.insert(id);
+                } else {
+                    self.previewed.remove(&id);
+                }
                 self.errors.remove(&id);
                 self.jobs.remove(&id);
                 let raw_notes = notes.clone();
                 let voice_rows: Vec<_> = notes.iter().map(|note| {
                     let start = note["start"].as_i64().unwrap();
-                    (start, start + note["length"].as_i64().unwrap(), note["pitch"].as_f64().unwrap())
+                    super::VoiceNote {
+                        start: note["score_start"].as_f64().unwrap_or(start as f64 / 200.0),
+                        end: note["score_end"].as_f64().unwrap_or((start + note["length"].as_i64().unwrap()) as f64 / 200.0),
+                        pitch: note["pitch"].as_f64().unwrap(),
+                    }
                 }).collect();
                 let voice_count = super::polyphony::voices(&voice_rows).len();
                 let weight = frames.min(STREAM_WORKING_FRAMES) * players.max(1) * voice_count;
@@ -1412,6 +1490,7 @@ impl Instruments {
                     && let Some(controls) = hit.controls_for(&note_ids)
                 {
                     self.pending.remove(&id);
+                    self.previewed.remove(&id);
                     self.requests.remove(&id);
                     let source = hit.source(offset, end as i64, players);
                     let controls_map: BTreeMap<u64, super::EffectiveNote> = controls.into_iter().map(|c| (c.id, c)).collect();
@@ -1443,6 +1522,7 @@ impl Instruments {
                         origin: offset as f64 / 48000.,
                         pitch: hit.pitch.clone(),
                         member_pitch: hit.member_pitch.clone(),
+                        pitch_notes: pitch_notes.clone(),
                         controls: controls_map,
                         source,
                     },
@@ -1478,6 +1558,7 @@ impl Instruments {
                             origin: offset as f64 / 48000.,
                             pitch: Vec::new(),
                             member_pitch: Vec::new(),
+                            pitch_notes: pitch_notes.clone(),
                             controls: BTreeMap::new(),
                             source: super::mixing::Source {
                                 origin: offset,
@@ -1492,6 +1573,7 @@ impl Instruments {
                     id,
                     Request {
                         hash,
+                        pitch_preview,
                         entry: entry.clone(),
                         notes,
                         raw_notes,
@@ -1513,6 +1595,7 @@ impl Instruments {
         }
         self.pending.retain(|id, _| retain.contains(id));
         self.hashes.retain(|id, _| retain.contains(id));
+        self.previewed.retain(|id| retain.contains(id));
         self.outputs.retain(|id, _| retain.contains(id));
         self.previous.retain(|id, _| retain.contains(id));
         self.errors.retain(|id, _| retain.contains(id));

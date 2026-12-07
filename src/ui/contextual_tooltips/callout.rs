@@ -25,7 +25,7 @@ pub(super) fn show(app: &mut App, ctx: &Context, id: Id, tip: Tip, open: &mut bo
         .constrain_to(ctx.content_rect().shrink(10.0))
         .anchor(Align2::RIGHT_BOTTOM, vec2(-16.0, -bottom - 16.0))
         .show(ctx, |ui| {
-            // SV2 b0f460 places the title/body at x=16 with a 10 px callout inset.
+            // Title/body uses 16 px horizontal padding inside a 10 px screen inset.
             Frame::popup(ui.style())
                 .fill(CANVAS())
                 .stroke(Stroke::new(1.0, DIVIDER()))

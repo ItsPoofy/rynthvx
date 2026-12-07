@@ -16,7 +16,7 @@ struct NoteCurve {
 type NoteKey = (u64, u32, u32, u32, usize);
 
 /// Model pitch before deviation, Vietnamese tones and growl. Each note retains
-/// its own relative curve, including SV2's 100-frame context on either side.
+/// its own relative curve, including a 100-frame context on either side.
 #[derive(Debug)]
 pub(crate) struct NotePitchCache {
     pitch: Vec<f32>,
@@ -113,7 +113,7 @@ impl NotePitchCache {
             }
         }
         for (value, weight) in accumulated.iter_mut().zip(weights) {
-            // SV2 111630 emits NaN when overlap weight is at most 1e-5;
+            // Emit NaN when overlap weight is at most 1e-5;
             // those frames remain unconstrained inputs to the F0 sampler.
             *value = if weight > 0.000_01 {
                 *value / weight

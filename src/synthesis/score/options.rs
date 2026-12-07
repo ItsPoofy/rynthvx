@@ -17,7 +17,7 @@ pub(super) fn validate_owner(input: &OwnerInput, family: VoiceFamily) -> Result<
             return unsupported(format!("automation {name}"));
         }
     }
-    // SV2 stores parameter slot 10 but does not marshal it into synthesis.
+    // Parameter slot 10 is stored for round-trip compatibility but not marshaled into synthesis.
     // The Rap Intonation lane uses per-note rIntonation/rTone instead.
     for control in &input.pitch_controls {
         if matches!(control, PitchControl::Point(_)) && family != VoiceFamily::Sv2 {

@@ -107,20 +107,28 @@ fn shown(supported: &HashSet<String>, name: &'static str) -> bool {
 }
 fn connected(app: &App) -> Vec<EntityId> {
     let notes = app.editor.notes();
-    let rows: Vec<_> = notes
+    let reference = app.editor.active_ref().unwrap_or(&app.editor.current_track().main_ref);
+    let offset = reference.blick_offset;
+    let transpose = crate::synthesis::instruments::tuning_transposition(reference).unwrap_or(0.0);
+    let eligible: Vec<_> = notes.iter().enumerate().filter(|(_, note)| {
+        !note.muted() && note.duration > 0 && note.onset.checked_add(note.duration).is_some()
+    }).map(|(index, _)| index).collect();
+    let rows: Vec<_> = eligible
         .iter()
-        .map(|note| {
-            (
-                note.onset,
-                note.onset.saturating_add(note.duration),
-                f64::from(note.pitch),
-            )
+        .map(|&index| {
+            let note = &notes[index];
+            crate::synthesis::instruments::VoiceNote {
+                start: app.editor.project.time.seconds_at(note.onset.saturating_add(offset)),
+                end: app.editor.project.time.seconds_at(note.onset.saturating_add(note.duration).saturating_add(offset)),
+                pitch: f64::from(note.pitch + reference.pitch_offset)
+                    + note.extra.get("detune").and_then(serde_json::Value::as_f64).unwrap_or(0.0) / 100.0
+                    + transpose,
+            }
         })
         .collect();
     crate::synthesis::instruments::connected_pairs(&rows)
         .into_iter()
-        .filter(|&(left, right)| !notes[left].muted() && !notes[right].muted())
-        .map(|(left, _)| notes[left].id)
+        .map(|(left, _)| notes[eligible[left]].id)
         .collect()
 }
 
@@ -269,6 +277,192 @@ fn interval(app: &mut App, ui: &mut Ui) {
             }
             write(n, values);
         });
+    }
+}
+
+pub(super) fn clear(app: &mut App) {
+    if !can_edit(app) {
+        return;
+    }
+    super::controls::edit_notes(app, crate::i18n::t("Articulation"), |n| {
+        n.attributes.remove("articulations");
+        n.attributes.insert("articulationsFixed".into(), true.into());
+    });
+}
+
+fn cycle_trill_interval(app: &mut App) {
+    if !can_edit(app) || !chosen(app, "Trill") {
+        return;
+    }
+    let major = !selected(app)
+        .iter()
+        .all(|names| names.iter().any(|v| v == "Trill Major"));
+    let current = current(app);
+    super::controls::edit_notes(app, crate::i18n::t("Articulation"), |n| {
+        let mut values = current.get(&n.id).cloned().unwrap_or_else(|| names(n));
+        for name in &mut values {
+            if name.starts_with("Trill ") {
+                *name = if major { "Trill Major" } else { "Trill Minor" }.into();
+            }
+        }
+        write(n, values);
+    });
+}
+
+const SHORTCUT_TOGGLES: [(&str, &str); 13] = [
+    ("art-toggle-staccato", "Staccato"),
+    ("art-toggle-tenuto", "Tenuto"),
+    ("art-toggle-accent", "Accent"),
+    ("art-toggle-slur", "Slur"),
+    ("art-toggle-portamento", "Portamento"),
+    ("art-toggle-tremolo", "Tremolo"),
+    ("art-toggle-breath", "Breath"),
+    ("art-toggle-harmonics", "Harmonics"),
+    ("art-toggle-scoop", "Scoop"),
+    ("art-toggle-doit", "Doit"),
+    ("art-toggle-fall", "Fall"),
+    ("art-toggle-stopped", "Stopped"),
+    ("art-trill", "Trill"),
+];
+
+const SHORTCUT_TECHNIQUES: [(&str, usize, &str); 12] = [
+    ("art-tech-arco", 0, "Arco"),
+    ("art-tech-c-legno", 0, "C. Legno"),
+    ("art-tech-pizz", 0, "Pizz."),
+    ("art-tech-fingerb", 1, "Fingerb."),
+    ("art-tech-center", 1, "Center"),
+    ("art-tech-bridge", 1, "Bridge"),
+    ("art-tech-open", 2, "Open"),
+    ("art-tech-straight", 2, "Straight"),
+    ("art-tech-cup", 2, "Cup"),
+    ("art-tech-stem", 2, "Stem"),
+    ("art-tech-senza-sordino", 3, "Senza Sordino"),
+    ("art-tech-con-sordino", 3, "Con Sordino"),
+];
+
+pub fn shortcuts(app: &mut App, ctx: &Context) -> bool {
+    if !app.editor.current_track().is_instrument() || !can_edit(app) {
+        return false;
+    }
+    let bindings = app.preferences.shortcuts.clone();
+    let supported = supported(app);
+    if bindings.consume_id(ctx, "art-clear") {
+        clear(app);
+        return true;
+    }
+    if bindings.consume_id(ctx, "art-smart") {
+        super::smart::toggle(app);
+        return true;
+    }
+    if trill_supported(app) && bindings.consume_id(ctx, "art-trill-interval") {
+        cycle_trill_interval(app);
+        return true;
+    }
+    for (id, name) in SHORTCUT_TOGGLES {
+        if shown(&supported, name) && enabled(app, name) && bindings.consume_id(ctx, id) {
+            toggle(app, name);
+            return true;
+        }
+    }
+    for (id, group_idx, item) in SHORTCUT_TECHNIQUES {
+        let group = &GROUPS[group_idx];
+        let available = (item == group.default && items(group, &supported).len() >= 2)
+            || supported.contains(item);
+        if available && bindings.consume_id(ctx, id) {
+            let mut others = active(app);
+            others.retain(|v| !group.items.iter().any(|(i, _)| i == v));
+            if !rules::blocked(&others).contains(item) && value(app, group) != Some(item) {
+                choose(app, group, item);
+            }
+            return true;
+        }
+    }
+    false
+}
+
+pub fn menu(app: &mut App, ui: &mut Ui) {
+    let bindings = app.preferences.shortcuts.clone();
+    let instrument = app.editor.current_track().is_instrument();
+    let supported = if instrument { supported(app) } else { HashSet::new() };
+    let smart_enabled = instrument && super::smart::can_toggle(app);
+    let smart_active = instrument && super::smart::chosen(app);
+    let menu_btn = |ui: &mut Ui, text: &str, id: &str, is_enabled: bool, is_selected: bool| {
+        let label = bindings.id_label(id);
+        let mut button = Button::new(text).min_size(vec2(190.0, 22.0)).selected(is_selected);
+        if !label.is_empty() {
+            button = button.shortcut_text(label);
+        }
+        let resp = ui.add_enabled(is_enabled, button);
+        if resp.clicked() {
+            ui.close();
+            true
+        } else {
+            false
+        }
+    };
+    if menu_btn(
+        ui,
+        crate::i18n::t("Clear Articulations"),
+        "art-clear",
+        instrument && can_edit(app),
+        false,
+    ) {
+        clear(app);
+    }
+    if menu_btn(
+        ui,
+        crate::i18n::t("Smart Articulations"),
+        "art-smart",
+        smart_enabled,
+        smart_active,
+    ) {
+        super::smart::toggle(app);
+    }
+    if instrument && !supported.is_empty() {
+        let toggles: Vec<_> = TOGGLES
+            .into_iter()
+            .filter(|(name, ..)| shown(&supported, name))
+            .collect();
+        if !toggles.is_empty() {
+            ui.separator();
+            for (name, _, _) in toggles {
+                let id = SHORTCUT_TOGGLES
+                    .iter()
+                    .find(|&&(_, n)| n == name)
+                    .map_or("", |&(id, _)| id);
+                if menu_btn(ui, label(name), id, enabled(app, name), chosen(app, name)) {
+                    toggle(app, name);
+                }
+            }
+        }
+        let groups = visible_groups(app);
+        if !groups.is_empty() {
+            ui.separator();
+            for group in groups {
+                ui.menu_button(super::native_label(group.label), |ui| {
+                    let current_val = value(app, group);
+                    let mut others = active(app);
+                    others.retain(|v| !group.items.iter().any(|(i, _)| i == v));
+                    let blocked = rules::blocked(&others);
+                    for (item_name, _) in items(group, &supported) {
+                        let id = SHORTCUT_TECHNIQUES
+                            .iter()
+                            .find(|&&(_, _, n)| n == item_name)
+                            .map_or("", |&(id, _, _)| id);
+                        if menu_btn(
+                            ui,
+                            label(item_name),
+                            id,
+                            can_edit(app) && !blocked.contains(item_name),
+                            current_val == Some(item_name),
+                        ) && current_val != Some(item_name)
+                        {
+                            choose(app, group, item_name);
+                        }
+                    }
+                });
+            }
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 use crate::{
     app::App,
     ui::{
+        control_hints::hint,
         icons::{Icon, IconButton},
         scale::{Scale, ScaleGuide, Tonic},
         track_color::TrackColors,
@@ -13,6 +14,10 @@ pub(super) fn toggle(app: &mut App, ui: &mut Ui) {
     if ui
         .add(
             IconButton::new(Icon::Scale, crate::i18n::t("Show Scale"))
+                .control_hint(hint(
+                    "Scale Mode",
+                    "Show highlighted keys and background according to the musical scale.",
+                ))
                 .framed()
                 .size(vec2(32.0, 24.0))
                 .selected(app.view.scale.enabled),

@@ -1,5 +1,5 @@
 //! Voice packages: native `.svpk` archives and `.sfpk` archives or unpacked folders.
-//! Installed as `<voice name>/` in the R2 AI or R2 AI Flat library folder.
+//! Installed as `<voice name>/` in the R2 AI or custom-edition library folder.
 
 use super::{Installed, Kind, folders, place, staged, zip::Archive};
 use crate::synthesis::voice::VoiceCatalog;
@@ -31,7 +31,7 @@ pub(super) fn install_folder(path: &Path) -> Result<Installed, String> {
     })
 }
 
-/// Whether the unpacked voice folder `path` is already in the R2 AI or R2 AI Flat library.
+/// Whether the unpacked voice folder `path` is already in the R2 AI or custom-edition library.
 pub(super) fn is_installed(path: &Path) -> bool {
     let Ok(name) = folder_voice_name(path) else {
         return false;

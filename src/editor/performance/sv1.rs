@@ -107,7 +107,7 @@ impl Editor {
                 continue;
             }
             // Manual mode reads explicit attributes and voice defaults;
-            // cached automatic attributes belong to Sing mode (SV1 4e4220).
+            // cached automatic attributes belong to Sing mode.
             let value = note
                 .attributes
                 .get(control.key)

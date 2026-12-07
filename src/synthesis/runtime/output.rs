@@ -25,6 +25,16 @@ impl Runtime {
         midi::ports()
     }
 
+    pub fn available_midi_inputs(&self) -> Result<Vec<String>, String> {
+        let mut ports = midi::ports()?;
+        if self.plugin_host.is_some()
+            && !ports.iter().any(|p| p == crate::plugin::VIRTUAL_MIDI_PORT)
+        {
+            ports.insert(0, crate::plugin::VIRTUAL_MIDI_PORT.to_owned());
+        }
+        Ok(ports)
+    }
+
     pub fn start_midi_recording(&mut self) -> Result<(), String> {
         self.playback.start_midi_recording()
     }

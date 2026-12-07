@@ -1,48 +1,48 @@
-//! Preserve overlapping notes as independent monophonic performance voices.
+//! Polyphonic instrument voice assignment.
 
-pub(crate) fn voices(notes: &[(i64, i64, f64)]) -> Vec<Vec<usize>> {
-    let mut order: Vec<_> = (0..notes.len()).collect();
-    order.sort_by(|&left, &right| {
-        notes[left]
-            .0
-            .cmp(&notes[right].0)
-            .then_with(|| notes[left].2.total_cmp(&notes[right].2))
-            .then_with(|| left.cmp(&right))
-    });
-    let mut voices: Vec<Vec<usize>> = Vec::new();
-    for index in order {
-        let (start, _, pitch) = notes[index];
-        let available = voices
-            .iter()
-            .enumerate()
-            .filter(|(_, voice)| notes[*voice.last().expect("nonempty voice")].1 <= start)
-            .min_by(|(_, left), (_, right)| {
-                let left = notes[*left.last().expect("nonempty voice")];
-                let right = notes[*right.last().expect("nonempty voice")];
-                (left.2 - pitch)
-                    .abs()
-                    .total_cmp(&(right.2 - pitch).abs())
-                    .then_with(|| right.1.cmp(&left.1))
-            })
-            .map(|(voice, _)| voice);
-        if let Some(voice) = available {
-            voices[voice].push(index);
-        } else {
-            voices.push(vec![index]);
-        }
+mod cache;
+mod search;
+mod shortlist;
+
+/// Preserve the unquantized score clock when assigning performance voices.
+#[derive(Clone, Copy, PartialEq)]
+pub struct VoiceNote {
+    pub start: f64,
+    pub end: f64,
+    pub pitch: f64,
+}
+
+pub(crate) fn voices(notes: &[VoiceNote]) -> Vec<Vec<usize>> {
+    if let Some(voices) = cache::get(notes) {
+        return voices;
     }
+    let assignments = search::assign(notes);
+    let count = assignments.iter().max().map_or(0, |voice| voice + 1);
+    let mut voices = vec![Vec::new(); count];
+    for (index, voice) in assignments.into_iter().enumerate() {
+        voices[voice].push(index);
+    }
+    for voice in &mut voices {
+        voice.sort_by(|&left, &right| {
+            notes[left]
+                .start
+                .total_cmp(&notes[right].start)
+                .then_with(|| left.cmp(&right))
+        });
+    }
+    cache::insert(notes, &voices);
     voices
 }
 
 /// Touching notes in the same performance voice can share a slur.
-pub fn connected_pairs(notes: &[(i64, i64, f64)]) -> Vec<(usize, usize)> {
+pub fn connected_pairs(notes: &[VoiceNote]) -> Vec<(usize, usize)> {
     voices(notes)
         .into_iter()
         .flat_map(|voice| {
             voice
                 .windows(2)
                 .filter_map(|pair| {
-                    (notes[pair[0]].1 == notes[pair[1]].0).then_some((pair[0], pair[1]))
+                    (notes[pair[0]].end == notes[pair[1]].start).then_some((pair[0], pair[1]))
                 })
                 .collect::<Vec<_>>()
         })

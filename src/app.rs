@@ -6,6 +6,7 @@ mod instrumental;
 mod library_install;
 mod clipboard;
 mod midi;
+mod plugin;
 mod recording;
 mod missing_voices;
 mod project_import;
@@ -41,6 +42,7 @@ use crate::{
 use eframe::egui::*;
 use std::{
     path::PathBuf,
+    sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
 
@@ -121,6 +123,13 @@ pub struct App {
     last_persist: Instant,
     recovery: recovery::RecoveryState,
     window_title: String,
+    pending_open_dialog: Option<mpsc::Receiver<Option<PathBuf>>>,
+    pub host: Arc<crate::plugin::PluginHostBridge>,
+    host_was_playing: bool,
+    last_host_ticks: Option<i64>,
+    pub missing_external_project: Option<PathBuf>,
+    pub ara_bridge_dialog: bool,
+    last_synced_plugin_revision: Option<u64>,
 }
 impl App {
     pub(crate) fn egui_context(&self) -> &Context {
@@ -199,9 +208,29 @@ impl App {
         preferences_error: Option<String>,
         graphics_backend: ui::settings::GraphicsBackend,
     ) -> Self {
-        egui_extras::install_image_loaders(&cc.egui_ctx);
-        ui::theme::install(&cc.egui_ctx);
-        let mut error = ui::theme::fonts(&cc.egui_ctx).err();
+        Self::new_in_context(
+            &cc.egui_ctx,
+            cc.wgpu_render_state.clone(),
+            crate::plugin::PluginHostBridge::standalone(),
+            path,
+            preferences,
+            preferences_error,
+            graphics_backend,
+        )
+    }
+
+    pub fn new_in_context(
+        egui_ctx: &Context,
+        gpu: Option<eframe::egui_wgpu::RenderState>,
+        host: Arc<crate::plugin::PluginHostBridge>,
+        path: Option<PathBuf>,
+        mut preferences: ui::settings::Preferences,
+        preferences_error: Option<String>,
+        graphics_backend: ui::settings::GraphicsBackend,
+    ) -> Self {
+        egui_extras::install_image_loaders(egui_ctx);
+        ui::theme::install(egui_ctx);
+        let mut error = ui::theme::fonts(egui_ctx).err();
         let settings_path = match rynthvx::settings_store::path("workspace.json") {
             Ok(path) => Some(path),
             Err(message) => {
@@ -231,18 +260,25 @@ impl App {
             error = Some(message);
         }
         let graphics = ui::settings::GraphicsInfo::new(graphics_backend);
-        preferences.apply(&cc.egui_ctx);
-        cc.egui_ctx.options_mut(|options| {
+        preferences.apply(egui_ctx);
+        egui_ctx.options_mut(|options| {
             options.zoom_with_keyboard = false;
             #[cfg(not(target_os = "macos"))]
             options.quit_shortcuts.clear();
         });
         let last_preferences = preferences_loaded.then(||
             serde_json::to_string_pretty(&preferences).expect("valid interface preferences"));
+        let mut synthesis = synthesis::runtime::Runtime::new(egui_ctx.clone());
+        if host.is_plugin() {
+            synthesis.set_plugin_host(Arc::clone(&host));
+            if preferences.midi_input.is_empty() {
+                preferences.midi_input = crate::plugin::VIRTUAL_MIDI_PORT.to_owned();
+            }
+        }
         let mut app = Self {
             recording: Recording::default(),
             editor: Editor::new(blank_project(preferences.default_instrument_track)),
-            synthesis: synthesis::runtime::Runtime::new(cc.egui_ctx.clone()),
+            synthesis,
             view,
             preferences,
             graphics,
@@ -256,7 +292,7 @@ impl App {
             error,
             settings: false,
             appearance: Default::default(),
-            gpu: cc.wgpu_render_state.clone(),
+            gpu: gpu.clone(),
             voice_manager: false,
             instrument_manager: false,
             library_install: Default::default(),
@@ -265,7 +301,7 @@ impl App {
             resource_picker_requested: false,
             unison_split: None,
             instrument_rewrite:None,
-            rocoflex: ui::rocoflex::Integration::new(cc.wgpu_render_state.clone()),
+            rocoflex: ui::rocoflex::Integration::new(gpu),
             voice_finetuning: Default::default(),
             about: false,
             piano_tool: ui::piano::Tool::NoteSelect,
@@ -299,7 +335,7 @@ impl App {
             confirm_clear_cache: false,
             allow_close: false,
             status: String::new(),
-            context: cc.egui_ctx.clone(),
+            context: egui_ctx.clone(),
             bridge: Default::default(),
             settings_path,
             last_layout: String::new(),
@@ -307,6 +343,13 @@ impl App {
             last_persist: Instant::now(),
             recovery: recovery::RecoveryState::default(),
             window_title: String::new(),
+            pending_open_dialog: None,
+            host,
+            host_was_playing: false,
+            last_host_ticks: None,
+            missing_external_project: None,
+            ara_bridge_dialog: false,
+            last_synced_plugin_revision: None,
         };
         app.restore_transport_choices();
         app.sync_rendering_preferences(true);
@@ -315,11 +358,37 @@ impl App {
         if let Err(error) = app.synthesis.set_midi_input(&app.preferences.midi_input) {
             app.error = Some(crate::lformat!("MIDI input: {error}"));
         }
-        app.begin_first_run();
+        if !app.host.is_plugin() {
+            app.begin_first_run();
+        }
         if let Some(path) = path {
             app.open_path(path);
         }
         app
+    }
+
+    pub fn reattach_gpu(&mut self, ctx: &Context, gpu: Option<eframe::egui_wgpu::RenderState>) {
+        self.context = ctx.clone();
+        self.gpu = gpu.clone();
+        self.rocoflex.reattach_gpu(gpu);
+        egui_extras::install_image_loaders(ctx);
+        ui::theme::install(ctx);
+        let _ = ui::theme::fonts(ctx);
+        self.preferences.apply(ctx);
+        ctx.options_mut(|options| {
+            options.zoom_with_keyboard = false;
+            #[cfg(not(target_os = "macos"))]
+            options.quit_shortcuts.clear();
+        });
+    }
+
+    pub fn apply_loaded_project(
+        &mut self,
+        project: Project,
+        path: Option<PathBuf>,
+        remember_recent: bool,
+    ) {
+        self.apply_loaded_project_state(project, path, remember_recent);
     }
     pub fn open_path(&mut self, path: PathBuf) {
         self.stop_midi_recording(false);
@@ -346,45 +415,7 @@ impl App {
                 self.queue_project_open(path, loaded);
             }
             Ok(loaded) => {
-                self.scripts.stop();
-                self.language_detection = Default::default();
-                self.editor = Editor::new(loaded.project);
-                self.restore_transport_choices();
-                self.synthesis.reset_project();
-                self.rocoflex.clear();
-                self.preferences.remember_project(&path);
-                self.path = Some(path);
-                self.gesture = None;
-                self.piano_anchor = ui::piano::AnchorSelection::default();
-                self.parameter_lane = Default::default();
-                self.phoneme_focus = None;
-                self.group_gesture = None;
-                self.audio_drag = None;
-                self.audio_import = None;
-                self.view_pan = ui::view_pan::ViewPan::default();
-                self.rename = None;
-                self.time_edit = None;
-                self.seek_measure = None;
-                self.bpm_edit = None;
-                self.lyric = None;
-                self.fill_lyrics = None;
-                self.modify_dialog = None;
-                let reference = self.editor.active_ref();
-                let first = reference.and_then(|r| {
-                    self.editor.notes().iter().find_map(|n| {
-                        r.note_range(n)
-                            .map(|(start, _)| (start, n.pitch + r.pitch_offset))
-                    })
-                });
-                self.view.piano.start = beats(first.map_or_else(
-                    || reference.map_or(0, |r| r.blick_absolute_begin),
-                    |(start, _)| start,
-                ))
-                .floor()
-                .max(0.0);
-                if let Some((_, pitch)) = first {
-                    self.view.top_pitch = (pitch + 9).clamp(12, 127) as f32;
-                }
+                self.apply_loaded_project(loaded.project, Some(path), true);
             }
             Err(e) => self.error = Some(e),
         }
@@ -437,13 +468,27 @@ impl App {
                 self.path = None;
             }
             FileAction::Open => {
-                let mut extensions = vec![storage::ProjectFormat::Rvp.extension()];
-                extensions.extend_from_slice(rynthvx::project_import::EXTENSIONS);
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter(crate::i18n::t("Vocal Project"), &extensions)
-                    .pick_file()
-                {
-                    self.open_path(path);
+                if self.pending_open_dialog.is_none() {
+                    let mut extensions = vec![storage::ProjectFormat::Rvp.extension()];
+                    extensions.extend_from_slice(rynthvx::project_import::EXTENSIONS);
+                    let label = crate::i18n::t("Vocal Project").to_owned();
+                    let (tx, rx) = mpsc::channel();
+                    let wake = ctx.clone();
+                    let host = Arc::clone(&self.host);
+                    if std::thread::Builder::new()
+                        .name("rynthv-open-dialog".into())
+                        .spawn(move || {
+                            let picked = rfd::FileDialog::new()
+                                .add_filter(&label, &extensions)
+                                .pick_file();
+                            let _ = tx.send(picked);
+                            wake.request_repaint();
+                            host.request_repaint();
+                        })
+                        .is_ok()
+                    {
+                        self.pending_open_dialog = Some(rx);
+                    }
                 }
             }
             FileAction::ImportMidi => self.begin_midi_import(MidiImportMode::NewProject, ctx),
@@ -451,7 +496,9 @@ impl App {
             FileAction::Close => {
                 self.allow_close = true;
                 self.persist_layout();
-                ctx.send_viewport_cmd(ViewportCommand::Close);
+                if !self.host.is_plugin() {
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
             }
         }
     }
@@ -518,6 +565,7 @@ impl App {
         }
     }
     fn dialogs(&mut self, ctx: &Context) {
+        self.plugin_dialogs(ctx);
         self.dropped_project_dialog(ctx);
         self.project_import_dialogs(ctx);
         if let Some(action) = self.pending.clone() {
@@ -571,8 +619,44 @@ impl App {
 }
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.render_ui(ui);
+    }
+
+    fn on_exit(&mut self) {
+        self.on_exit_cleanup();
+    }
+}
+
+impl App {
+    pub fn on_exit_cleanup(&mut self) {
+        self.stop_midi_recording(false);
+        ui::piano::cancel_audition(self);
+        self.sync_plugin_project_state();
+        self.recovery.clear();
+        self.persist_layout();
+    }
+
+    pub(crate) fn poll_open_dialog(&mut self) {
+        let Some(rx) = &self.pending_open_dialog else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Some(path)) => {
+                self.pending_open_dialog = None;
+                self.open_path(path);
+            }
+            Ok(None) | Err(mpsc::TryRecvError::Disconnected) => {
+                self.pending_open_dialog = None;
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+    }
+
+    pub fn render_ui(&mut self, ui: &mut Ui) {
         ui::theme::set_accent(ui, self.editor.current_track().is_instrument());
         let ctx = ui.ctx().clone();
+        self.poll_plugin_host(&ctx);
+        self.poll_open_dialog();
         self.poll_agent_bridge(&ctx);
         ui::instruments::rewrite::poll(self,&ctx);
         if let Some(provider) = self.rocoflex.poll(&self.preferences.rocoflex, &ctx) {
@@ -611,16 +695,21 @@ impl eframe::App for App {
                 self.error = Some("PROJECT_UNSUPPORTED_FORMAT".into());
             }
         }
-        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
+        if !self.host.is_plugin() && ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.request_file(FileAction::Close, &ctx);
         }
-        let audio_seconds = self.synthesis.playback_clock(self.editor.transport.playing);
-        let looped = self.editor.transport.update(
-            &self.editor.project.time,
-            if self.recording.active() { i64::MAX } else { self.editor.project.end().max(32 * QUARTER) },
-            audio_seconds,
-        );
+        let host_playing = self.host.is_host_playing();
+        let looped = if host_playing {
+            false
+        } else {
+            let audio_seconds = self.synthesis.playback_clock(self.editor.transport.playing);
+            self.editor.transport.update(
+                &self.editor.project.time,
+                if self.recording.active() { i64::MAX } else { self.editor.project.end().max(32 * QUARTER) },
+                audio_seconds,
+            )
+        };
         self.poll_midi_recording();
         let transport_position = self.editor.transport.position;
         let was_recording = self.recording.active();
@@ -666,7 +755,7 @@ impl eframe::App for App {
                 .unwrap_or(crate::i18n::t("untitled")),
             if self.editor.dirty() { " *" } else { "" }
         );
-        if self.window_title != title {
+        if !self.host.is_plugin() && self.window_title != title {
             self.window_title.clone_from(&title);
             ctx.send_viewport_cmd(ViewportCommand::Title(title));
         }
@@ -701,6 +790,7 @@ impl eframe::App for App {
         ui::panels::end_performance_frame(self, &ctx);
         ui::rocoflex::show(self, &ctx);
         ui::contextual_tooltips::show(self, &ctx);
+        ui::control_hints::show(self, &ctx);
         if was_recording && self.recording.active()
             && (!self.editor.transport.playing || self.editor.transport.position != transport_position)
         {
@@ -719,7 +809,7 @@ impl eframe::App for App {
                 self.synthesis.sync_project(&self.editor.project, revision);
             }
         }
-        if self.editor.transport.playing {
+        if self.editor.transport.playing && !host_playing {
             self.editor.transport.constrain_to_loop();
         }
         self.synthesis.set_loop_range(
@@ -727,6 +817,16 @@ impl eframe::App for App {
                 .transport
                 .loop_seconds(&self.editor.project.time),
         );
+        let seek = looped || self.editor.transport.position != transport_position;
+        if !host_playing && seek && self.is_host_transport_linked() {
+            let secs = self
+                .editor
+                .project
+                .time
+                .seconds_at(self.editor.transport.position)
+                .max(0.0);
+            self.plugin_seek_to(secs);
+        }
         self.synthesis.sync_transport(
             self.editor.transport.playing,
             self.editor
@@ -734,17 +834,12 @@ impl eframe::App for App {
                 .time
                 .seconds_at(self.editor.transport.position)
                 .max(0.0),
-            looped || self.editor.transport.position != transport_position,
+            seek,
         );
+        self.sync_plugin_project_state();
         if self.last_persist.elapsed() > Duration::from_secs(3) {
             self.persist_layout();
         }
         self.poll_recovery();
-    }
-    fn on_exit(&mut self) {
-        self.stop_midi_recording(false);
-        ui::piano::cancel_audition(self);
-        self.recovery.clear();
-        self.persist_layout();
     }
 }

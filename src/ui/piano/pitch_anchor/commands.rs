@@ -156,9 +156,6 @@ pub fn anchor_transpose(app: &mut App, semitones: f64) {
 }
 
 pub fn anchor_create_points(app: &mut App) -> Result<usize, &'static str> {
-    if app.editor.current_track().is_instrument() {
-        return Err(crate::i18n::t("Instrumental tracks have no voice parameters"));
-    }
     if !super::can_add_points(app) {
         return Err(crate::i18n::t("Select a voice for the current track first"));
     }

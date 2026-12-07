@@ -18,55 +18,62 @@ pub(in crate::ui::instruments) fn show(app: &mut App, ui: &mut Ui) {
     Frame::new().inner_margin(16).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 10.0;
-        // Inst X 111c1a0: the smart-articulation and list/grid controls belong
-        // to the Articulation header; technique selectors are a separate section.
+        // Smart-articulation and list/grid controls belong to the Articulation
+        // header; technique selectors live in a separate section.
         collapsing_header::CollapsingState::load_with_default_open(
             ui.ctx(),
             ui.make_persistent_id("instrument-articulation-panel"),
             true,
         )
         .show_header(ui, |ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
             let title_width = (ui.available_width() - 52.0).max(1.0);
-            ui.add_sized(
+            ui.allocate_ui_with_layout(
                 vec2(title_width, 24.0),
-                Label::new(
-                    RichText::new(crate::i18n::t("Articulation")).font(section_title_font()),
-                )
-                .halign(Align::Min)
-                .truncate(),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.add(
+                        Label::new(
+                            RichText::new(crate::i18n::t("Articulation")).font(section_title_font()),
+                        )
+                        .truncate(),
+                    );
+                },
             );
-            if ui
-                .add_enabled(
-                    super::super::smart::can_toggle(app),
-                    IconButton::new(
-                        Icon::SmartArticulation,
-                        crate::i18n::t("Smart Articulations"),
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let icon = if app.preferences.instrument_articulation_grid {
+                    Icon::ViewDetailed
+                } else {
+                    Icon::ViewCompact
+                };
+                if ui
+                    .add(
+                        IconButton::new(icon, crate::i18n::t("Articulation Layout"))
+                            .size(vec2(22.0, 24.0))
+                            .icon_size(16.0),
                     )
-                    .size(vec2(22.0, 24.0))
-                    .icon_size(16.0)
-                    .tint(accent(ui))
-                    .selected(super::super::smart::chosen(app)),
-                )
-                .clicked()
-            {
-                super::super::smart::toggle(app);
-            }
-            let icon = if app.preferences.instrument_articulation_grid {
-                Icon::ViewDetailed
-            } else {
-                Icon::ViewCompact
-            };
-            if ui
-                .add(
-                    IconButton::new(icon, crate::i18n::t("Articulation Layout"))
+                    .clicked()
+                {
+                    app.preferences.instrument_articulation_grid =
+                        !app.preferences.instrument_articulation_grid;
+                }
+                if ui
+                    .add_enabled(
+                        super::super::smart::can_toggle(app),
+                        IconButton::new(
+                            Icon::SmartArticulation,
+                            crate::i18n::t("Smart Articulations"),
+                        )
                         .size(vec2(22.0, 24.0))
-                        .icon_size(16.0),
-                )
-                .clicked()
-            {
-                app.preferences.instrument_articulation_grid = !app.preferences.instrument_articulation_grid;
-            }
+                        .icon_size(16.0)
+                        .tint(accent(ui))
+                        .selected(super::super::smart::chosen(app)),
+                    )
+                    .clicked()
+                {
+                    super::super::smart::toggle(app);
+                }
+            });
         })
         .body_unindented(|ui| {
             ui.spacing_mut().item_spacing.y = 3.0;

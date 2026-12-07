@@ -1,5 +1,6 @@
 use super::{
     child,
+    control_hints::{Hint, hint, hint_with_shortcut},
     icons::{Icon, IconButton},
     state::Column,
     theme::*,
@@ -58,6 +59,7 @@ fn show(app: &mut App, ui: &mut Ui) -> Response {
                         panel.label()
                     },
                 )
+                .control_hint(panel_hint(panel))
                 .selected(
                     app.view.columns.contains(&panel) && !app.view.auto_hidden.contains(&panel),
                 ),
@@ -95,7 +97,10 @@ fn show(app: &mut App, ui: &mut Ui) -> Response {
     );
     content.add_space(5.0);
     if content
-        .add(button(Icon::Product, crate::i18n::t("Product Manager")))
+        .add(button(Icon::Product, crate::i18n::t("Product Manager")).control_hint(hint(
+            "Product Manager",
+            "Download, install and uninstall voices. Start a trial, or activate an offline license.\n\n(Requires an internet connection)",
+        )))
         .clicked()
     {
         if instrument {
@@ -105,7 +110,10 @@ fn show(app: &mut App, ui: &mut Ui) -> Response {
         }
     }
     if content
-        .add(button(Icon::Settings, crate::i18n::t("Settings")))
+        .add(button(Icon::Settings, crate::i18n::t("Settings")).control_hint(hint(
+            "Settings",
+            "Adjust the audio settings, customize the interface, and configure the keyboard shortcuts.",
+        )))
         .clicked()
     {
         app.settings = true;
@@ -124,4 +132,35 @@ fn button(icon: Icon, label: &'static str) -> IconButton {
     IconButton::new(icon, label)
         .size(Vec2::splat(WIDTH - 6.0))
         .icon_size(20.0)
+}
+
+fn panel_hint(panel: Column) -> Hint {
+    match panel {
+        Column::Note => hint_with_shortcut(
+            "Notes Panel",
+            "Ctrl+B",
+            "Customize the selected notes, perform retakes, and other detailed edits.",
+        ),
+        Column::Voice => hint(
+            "Voice Panel",
+            "Set a voice for the current group, or customize the Vocal Modes and other parameters for the whole group.",
+        ),
+        Column::Dictionary => hint(
+            "Dictionary Panel",
+            "Override the pronunciation of lyrics for a certain language, and apply the dictionary to the current group.",
+        ),
+        Column::Effects => hint(
+            "Effects Panel",
+            "Add a project-wide spatial simulation and configure audio effects on the current track.",
+        ),
+        Column::Render => hint(
+            "Render Panel",
+            "Export the whole project as an audio file, or select the tracks and export them as stems.",
+        ),
+        Column::Script => hint(
+            "Scripts Panel",
+            "Add your own or community scripts to the script folder to extend Synthesizer V Studio.",
+        ),
+        Column::Editor => hint("Editor", ""),
+    }
 }

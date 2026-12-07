@@ -167,7 +167,7 @@ fn paint(app: &App, ui: &Ui, rect: Rect, value: &Value) {
             painter.circle_stroke(point, 8.0, Stroke::new(1.0, color));
         }
     }
-    // SV2 c060f0 truncates these dimensions; its knob formatter uses one decimal.
+    // Truncate room dimensions while keeping knob formatting at one decimal.
     painter.text(
         rect.right_bottom() - vec2(8.0, 16.0),
         Align2::RIGHT_CENTER,

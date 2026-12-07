@@ -163,7 +163,8 @@ pub fn draw_notes(app: &App, ui: &Ui, canvas: Rect, groups: &[SceneGroup]) {
                     app,
                 );
                 if left.union(right).intersects(painter.clip_rect()) {
-                    let color = if active { colors.note } else { colors.inactive };
+                    let mut color = if active { colors.note } else { colors.inactive };
+                    if drawing_pitch { color = color.gamma_multiply(0.45); }
                     super::instrument_articulations::connection(&painter, left, right, color);
                 }
             }
@@ -205,39 +206,24 @@ pub fn draw_notes(app: &App, ui: &Ui, canvas: Rect, groups: &[SceneGroup]) {
             } else {
                 color
             };
-            let corner_radius = if let Some(marks) = &instrument_marks {
-                super::instrument_articulations::corners(&marks[note_index], r)
-            } else if note.musical_type == NoteMode::Rap.id() {
-                CornerRadius::from(r.height() / 2.0)
+            let outline = Stroke::new(0.7, if selected { colors.highlight }
+                else { colors.accent.gamma_multiply(if active { 0.7 } else { 0.35 }) });
+            let auditioned = super::keyboard::is_auditioned(audition, note.pitch + g.reference.pitch_offset);
+            if let Some(marks) = &instrument_marks {
+                let paint = |fill, stroke| super::instrument_articulations::paint(
+                    &painter, &marks[note_index], r, fill, stroke);
+                paint(color, if drawing_pitch { Stroke::NONE } else { outline });
+                if auditioned { paint(colors.highlight.gamma_multiply(0.5), Stroke::new(1.5, colors.highlight)); }
             } else {
-                CornerRadius::same(2)
-            };
-            painter.rect_filled(r, corner_radius, color);
-            if super::keyboard::is_auditioned(audition, note.pitch + g.reference.pitch_offset) {
-                painter.rect_filled(r, corner_radius, colors.highlight.gamma_multiply(0.5));
-                painter.rect_stroke(
-                    r,
-                    corner_radius,
-                    Stroke::new(1.5, colors.highlight),
-                    StrokeKind::Inside,
-                );
-            }
-            if !drawing_pitch {
-                painter.rect_stroke(
-                    r,
-                    corner_radius,
-                    Stroke::new(
-                        0.7,
-                        if selected {
-                            colors.highlight
-                        } else {
-                            colors
-                                .accent
-                                .gamma_multiply(if active { 0.7 } else { 0.35 })
-                        },
-                    ),
-                    StrokeKind::Inside,
-                );
+                let radius = if note.musical_type == NoteMode::Rap.id() {
+                    CornerRadius::from(r.height() / 2.0)
+                } else { CornerRadius::same(2) };
+                painter.rect_filled(r, radius, color);
+                if auditioned {
+                    painter.rect_filled(r, radius, colors.highlight.gamma_multiply(0.5));
+                    painter.rect_stroke(r, radius, Stroke::new(1.5, colors.highlight), StrokeKind::Inside);
+                }
+                if !drawing_pitch { painter.rect_stroke(r, radius, outline, StrokeKind::Inside); }
             }
             let text_color = if drawing_pitch || (note.muted() && active) {
                 TEXT()

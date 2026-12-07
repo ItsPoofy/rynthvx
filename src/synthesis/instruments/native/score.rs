@@ -1,5 +1,7 @@
 #[path = "score/latent.rs"]
 pub(super) mod latent;
+mod pitch_controls;
+pub(super) use pitch_controls::targets as pitch_targets;
 use super::{
     Result, fail,
     random::{M, Normal, pcg},
@@ -13,6 +15,13 @@ pub struct Note {
     pub start: usize,
     pub length: usize,
     pub pitch: f64,
+    #[serde(default)]
+    pub score_start: Option<f64>,
+    #[serde(default)]
+    pub score_end: Option<f64>,
+    /// Relative MIDI targets with 100 context frames on each side; null keeps prediction.
+    #[serde(default)]
+    pub pitch_curve: Vec<Option<f32>>,
     #[serde(default)]
     pub direction: String,
     #[serde(default = "half")]
@@ -63,6 +72,59 @@ pub struct Note {
 fn four() -> u32 {
     4
 }
+
+impl Note {
+    /// Performance voice identity also seeds solo players.
+    pub(super) fn apply_member_seed(&mut self, voice: u32, player: u32) {
+        let delta = voice.wrapping_mul(100).wrapping_add(player).wrapping_mul(7919);
+        for seed in [&mut self.pitch_seed, &mut self.timbre_seed,
+            &mut self.articulation_seed, &mut self.dynamics_seed]
+        {
+            *seed = seed.wrapping_add(delta);
+        }
+    }
+
+    pub(super) fn voice_note(&self) -> super::super::VoiceNote {
+        super::super::VoiceNote {
+            start: self.score_start.unwrap_or(self.start as f64 / 200.0),
+            end: self.score_end.unwrap_or((self.start + self.length) as f64 / 200.0),
+            pitch: self.pitch,
+        }
+    }
+}
+
+/// Truncate overlaps inside each assigned voice after the search.
+/// Keep the original voice identity even when an attack completely hides a note.
+pub(super) fn partition(notes: &mut [Note]) -> Vec<Vec<usize>> {
+    let rows: Vec<_> = notes.iter().map(Note::voice_note).collect();
+    let mut voices = super::super::polyphony::voices(&rows);
+    for voice in &mut voices {
+        for pair in voice.windows(2) {
+            let (left, right) = (pair[0], pair[1]);
+            if rows[left].end <= rows[right].start { continue; }
+            let length = notes[right].start.saturating_sub(notes[left].start);
+            let note = &mut notes[left];
+            note.length = note.length.min(length);
+            note.score_end = Some(rows[right].start);
+            note.pitch_curve.truncate(note.length + 200);
+            note.vibrato_envelope.truncate(note.length);
+            note.dynamics_curve.truncate(note.length);
+        }
+        voice.retain(|&index| notes[index].length > 0);
+        for &index in voice.iter() {
+            notes[index].linked_before = false;
+            notes[index].linked_after = false;
+        }
+        for pair in voice.windows(2) {
+            let (left, right) = (pair[0], pair[1]);
+            if notes[left].voice_note().end == notes[right].voice_note().start {
+                notes[left].linked_after = true;
+                notes[right].linked_before = true;
+            }
+        }
+    }
+    voices
+}
 fn half() -> f32 {
     0.5
 }
@@ -106,7 +168,7 @@ pub fn records(notes: &[Note]) -> Result<Vec<Record>> {
     records_validated(notes)
 }
 
-/// Native 1.1.0b1 admission (`917a0`) allows one million notes and ends up to
+/// Native note admission allows up to one million notes and ends up to
 /// two million control frames. Polyphonic scores are partitioned before records.
 pub(super) fn validate(notes: &[Note]) -> Result<()> {
     if notes.is_empty() || notes.len() > 1_000_000 {
@@ -114,6 +176,8 @@ pub(super) fn validate(notes: &[Note]) -> Result<()> {
     }
     for note in notes {
         if note.length == 0
+            || note.score_start.is_some_and(|value| !value.is_finite())
+            || note.score_end.is_some_and(|value| !value.is_finite())
             || !note.pitch.is_finite()
             || !note.dynamic.is_finite()
             || !(0.0..=1.0).contains(&note.dynamic)
@@ -162,6 +226,12 @@ pub(super) fn validate(notes: &[Note]) -> Result<()> {
                 || note.dynamics_curve.iter().any(|value| !value.is_finite()))
         {
             return fail("Invalid instrument note dynamics curve");
+        }
+        if !note.pitch_curve.is_empty()
+            && (note.pitch_curve.len() != note.length + 200
+                || note.pitch_curve.iter().flatten().any(|value| !value.is_finite()))
+        {
+            return fail("Invalid instrument note pitch curve");
         }
     }
     Ok(())
@@ -512,17 +582,22 @@ pub(super) struct PitchAssembler {
     offset: usize,
     raw_midi: Vec<f32>,
     fallback: Vec<f32>,
+    targets: Vec<f32>,
+    controlled: Option<Vec<f32>>,
 }
 
 impl PitchAssembler {
     pub fn new(notes: Vec<Note>, frames: usize, offset: usize) -> Self {
         let fallback = fallback_pitch(&notes, offset..frames);
+        let targets = pitch_controls::targets(&notes, offset, frames);
         Self {
             notes,
             frames,
             offset,
             raw_midi: Vec::new(),
             fallback,
+            targets,
+            controlled: None,
         }
     }
 
@@ -536,7 +611,32 @@ impl PitchAssembler {
         self.raw_midi.len()
     }
 
-    pub fn assemble_until(&self, assembled_end_local: usize, out_pitch: &mut Vec<f32>) {
+    /// Boundary corrections interpolate between all targets in the native island.
+    /// Only islands containing edits need the complete raw pitch horizon.
+    pub fn required_raw_end(&self, streaming_end: usize) -> usize {
+        if self.targets.is_empty() { streaming_end } else { self.frames }
+    }
+
+    pub fn assemble_until(&mut self, assembled_end_local: usize, out_pitch: &mut Vec<f32>, out_midi: &mut Vec<f32>) {
+        if !self.targets.is_empty() && self.controlled.is_none() {
+            let mut values = (0..self.frames - self.offset)
+                .map(|frame| self.generated_pitch(frame))
+                .collect::<Vec<_>>();
+            pitch_controls::blend(&mut values, &self.targets);
+            self.controlled = Some(values);
+        }
+        let start = out_pitch.len();
+        out_pitch.reserve(assembled_end_local.saturating_sub(start));
+        for frame in start..assembled_end_local {
+            let midi = self.controlled.as_ref().map_or_else(
+                || self.generated_pitch(frame), |values| values[frame],
+            );
+            out_midi.push(midi);
+            out_pitch.push((((midi as f64 - 69.) / 12.).exp2() * 440.) as f32);
+        }
+    }
+
+    fn generated_pitch(&self, local_t: usize) -> f32 {
         const WEIGHTS: [f32; 6] = [
             0.146_446_62_f32,
             0.499_999_97,
@@ -546,60 +646,55 @@ impl PitchAssembler {
             0.146_446_62,
         ];
         let raw_len = self.raw_midi.len();
-        let start_local = out_pitch.len();
-        out_pitch.reserve(assembled_end_local.saturating_sub(start_local));
-        for local_t in start_local..assembled_end_local {
-            let v = self.raw_midi[local_t];
-            let smoothed = if !v.is_finite() {
-                v
-            } else {
-                let (mut sum, mut total) = (0f32, 0f32);
-                for (delta, w) in [-3isize, -2, -1, 1, 2, 3].into_iter().zip(WEIGHTS) {
-                    let j = local_t as isize + delta;
-                    if j < 0 || j >= raw_len as isize || !self.raw_midi[j as usize].is_finite() {
-                        continue;
-                    }
-                    let mut diff = self.raw_midi[j as usize] - v;
-                    let mag = diff.abs();
-                    if mag > 0.06 {
-                        diff = if mag >= 0.149_999_99 {
-                            0.
-                        } else {
-                            (((0.149_999_99 - mag) * 0.06) / 0.089_999_99).copysign(diff)
-                        };
-                    }
-                    sum += w * diff;
-                    total += w;
+        let v = self.raw_midi[local_t];
+        let smoothed = if !v.is_finite() {
+            v
+        } else {
+            let (mut sum, mut total) = (0f32, 0f32);
+            for (delta, w) in [-3isize, -2, -1, 1, 2, 3].into_iter().zip(WEIGHTS) {
+                let j = local_t as isize + delta;
+                if j < 0 || j >= raw_len as isize || !self.raw_midi[j as usize].is_finite() {
+                    continue;
                 }
-                if total > 0. { v + sum / total } else { v }
-            };
-            let global_t = (self.offset + local_t).min(self.frames.saturating_sub(1));
-            let first_note = self
-                .notes
-                .partition_point(|n| n.start + n.length + 100 <= global_t);
-            let (mut sums, mut ws) = (0f64, 0f64);
-            for n in &self.notes[first_note..] {
-                if n.start.saturating_sub(100) > global_t {
-                    break;
+                let mut diff = self.raw_midi[j as usize] - v;
+                let mag = diff.abs();
+                if mag > 0.06 {
+                    diff = if mag >= 0.149_999_99 {
+                        0.
+                    } else {
+                        (((0.149_999_99 - mag) * 0.06) / 0.089_999_99).copysign(diff)
+                    };
                 }
-                let w = if global_t < n.start {
-                    ((global_t as f64 - (n.start as f64 - 100.)) / 100.).powi(4)
-                } else if global_t >= n.start + n.length {
-                    ((n.start + n.length + 100 - global_t) as f64 / 100.).powi(4)
-                } else {
-                    1.
-                };
-                let relative = smoothed - n.pitch as f32;
-                let restored = relative + n.pitch as f32;
-                sums += restored as f64 * w;
-                ws += w;
+                sum += w * diff;
+                total += w;
             }
-            let p = if ws > 1e-5 {
-                (sums / ws.max(1e-5)) as f32
+            if total > 0. { v + sum / total } else { v }
+        };
+        let global_t = (self.offset + local_t).min(self.frames.saturating_sub(1));
+        let first_note = self
+            .notes
+            .partition_point(|n| n.start + n.length + 100 <= global_t);
+        let (mut sums, mut ws) = (0f64, 0f64);
+        for n in &self.notes[first_note..] {
+            if n.start.saturating_sub(100) > global_t {
+                break;
+            }
+            let w = if global_t < n.start {
+                ((global_t as f64 - (n.start as f64 - 100.)) / 100.).powi(4)
+            } else if global_t >= n.start + n.length {
+                ((n.start + n.length + 100 - global_t) as f64 / 100.).powi(4)
             } else {
-                self.fallback[global_t - self.offset]
+                1.
             };
-            out_pitch.push((((p as f64 - 69.) / 12.).exp2() * 440.) as f32);
+            let relative = smoothed - n.pitch as f32;
+            let restored = relative + n.pitch as f32;
+            sums += restored as f64 * w;
+            ws += w;
+        }
+        if ws > 1e-5 {
+            (sums / ws.max(1e-5)) as f32
+        } else {
+            self.fallback[global_t - self.offset]
         }
     }
 }

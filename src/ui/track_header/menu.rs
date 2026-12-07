@@ -44,6 +44,28 @@ pub fn show(app: &mut App, ui: &mut Ui, track: &Track) {
             ui.close();
         }
     }
+    if app.host.is_plugin() && app.host.channel_layout().per_track_routing() {
+        let layout = app.host.channel_layout();
+        let current = track.output_bus().min(layout.max_track_outputs().saturating_sub(1));
+        ui.menu_button(
+            crate::lformat!("Output Bus ({})", layout.output_slot_label(current)),
+            |ui| {
+                for slot in 0..layout.max_track_outputs() {
+                    if ui
+                        .selectable_label(slot == current, layout.output_slot_label(slot))
+                        .clicked()
+                    {
+                        if let Some(t) = app.editor.project.tracks.iter_mut().find(|t| t.id == track.id) {
+                            t.set_output_bus(slot);
+                        }
+                        app.editor.revision = app.editor.revision.wrapping_add(1);
+                        app.host.push_command(crate::plugin::HostCommand::MarkStateDirty);
+                        ui.close();
+                    }
+                }
+            },
+        );
+    }
     ui.separator();
     if ui.add_enabled(!app.editor.selected_tracks.is_empty(), Button::new(crate::i18n::t("Delete Track"))).clicked() {
         app.commit_lyric();

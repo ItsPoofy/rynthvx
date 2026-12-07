@@ -1,5 +1,5 @@
 //! STD jitter scales the original pronunciation's retained pitch contour.
-//! Uses the SV1 note control domain 0..2 with an unchanged source at 1.
+//! Uses the legacy note control domain 0..2 with an unchanged source at 1.
 //! It is independent of the authored pitch and vibrato envelopes.
 
 use crate::synthesis::{

@@ -24,7 +24,7 @@ pub fn paint(app: &App, ui: &Ui, track: u64, reference: u64, region: Rect, canva
             continue;
         }
         let pending = Rect::from_min_max(pos2(left, region.top()), pos2(right, region.bottom()));
-        // R3 2.3.1 RVA 0x8a6790: pending spans use 0x26d9d9d9 and a five-pixel leading gradient.
+        // Pending spans use translucent gray fill (`#D9D9D9`, alpha 38) and a 5 px leading highlight gradient.
         let tint = Color32::from_rgba_unmultiplied(217, 217, 217, 38);
         painter.rect_filled(pending, 0, tint);
         painter.rect_stroke(pending.shrink(0.5), 0,

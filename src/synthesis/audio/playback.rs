@@ -75,6 +75,96 @@ enum Retired {
     EffectProcessor(Box<crate::synthesis::effects::voice::VoiceProcessor>),
 }
 
+/// Self-contained stateful mixer usable by plugin processors outside CPAL threads.
+pub(crate) struct PluginMixer {
+    state: sampler::MixState,
+    drop_tx: SyncSender<Retired>,
+    drop_rx: Receiver<Retired>,
+}
+
+impl Default for PluginMixer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PluginMixer {
+    pub fn new() -> Self {
+        let (drop_tx, drop_rx) = mpsc::sync_channel(256);
+        Self {
+            state: sampler::MixState::default(),
+            drop_tx,
+            drop_rx,
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.state.reset_session(0, &self.drop_tx);
+    }
+
+    pub fn render_block(
+        &mut self,
+        source: &PlaybackSource,
+        session_ptr: usize,
+        start_sample: f64,
+        step_48k: f64,
+        gain_coeff: f32,
+        frames: usize,
+        isolate_aspiration: bool,
+        per_track: bool,
+        track_bus: impl Fn(u64) -> usize,
+        buses: &mut [[f32; 2]],
+        out_bus_frames: &mut [&mut [f32]],
+    ) {
+        self.state.reset_session(session_ptr, &self.drop_tx);
+        let start_48k = start_sample.max(0.0).floor() as usize;
+        let end_48k = (start_sample.max(0.0) + step_48k * frames as f64).ceil() as usize + 1;
+        let mut sampler = sampler::MixSampler::new(
+            source,
+            &mut self.state,
+            &self.drop_tx,
+            start_48k,
+            end_48k,
+            gain_coeff,
+        );
+        let bus_pairs = out_bus_frames.len() / 2;
+        if bus_pairs == 0 {
+            return;
+        }
+        let active_buses = bus_pairs.min(buses.len());
+        for frame in 0..frames {
+            for b in &mut buses[..active_buses] {
+                *b = [0.0; 2];
+            }
+            let pos = start_sample + step_48k * frame as f64;
+            if pos >= 0.0 && pos < source.total_frames() as f64 {
+                let _ = sampler.sample_routed(
+                    pos,
+                    isolate_aspiration,
+                    per_track,
+                    &track_bus,
+                    &mut buses[..active_buses],
+                );
+            }
+            for (bus_idx, pair) in buses[..active_buses].iter().enumerate() {
+                let l_idx = bus_idx * 2;
+                let r_idx = l_idx + 1;
+                if frame < out_bus_frames[l_idx].len() {
+                    out_bus_frames[l_idx][frame] += pair[0];
+                }
+                if frame < out_bus_frames[r_idx].len() {
+                    out_bus_frames[r_idx][frame] += pair[1];
+                }
+            }
+        }
+    }
+
+    /// Reclaims retired DSP processors and PCM blocks safely outside realtime audio callbacks.
+    pub fn drain_retired(&self) {
+        while self.drop_rx.try_recv().is_ok() {}
+    }
+}
+
 type SharedSource = Mutex<Option<Arc<Session>>>;
 
 pub struct Player {

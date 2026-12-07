@@ -1,7 +1,7 @@
 use crate::model::RetakeSeeds;
 
-/// SV2 2.3.1's choir generator (RVA 0x1c3880) retains the duration and
-/// pitch retakes, then derives a separate acoustic seed for each global seat.
+/// Unison choir generator: retains duration and pitch retakes, then derives
+/// a separate acoustic seed for each global seat.
 pub(super) fn choir_member(original: Option<RetakeSeeds>, seat: usize) -> Option<RetakeSeeds> {
     original.map(|mut seeds| {
         let increment = 2 * u64::from(seeds.timbre) + 1;

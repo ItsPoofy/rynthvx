@@ -2,12 +2,13 @@ use crate::{
     app::App,
     model::{GroupRef, Note},
 };
-use eframe::egui::{Color32, CornerRadius, Painter, Rect, Shape, Stroke, pos2};
+use eframe::egui::{Color32, Painter, Rect, Stroke, pos2, vec2};
 
 pub(super) struct Marks {
     pub names: Vec<String>,
-    pub incoming_slur: bool,
+    incoming_slur: Option<std::cmp::Ordering>,
     pub outgoing_slur: Option<usize>,
+    outgoing_direction: Option<std::cmp::Ordering>,
 }
 
 pub(super) fn for_group(app: &App, reference: &GroupRef, notes: &[Note]) -> Vec<Marks> {
@@ -15,8 +16,9 @@ pub(super) fn for_group(app: &App, reference: &GroupRef, notes: &[Note]) -> Vec<
         .iter()
         .map(|note| Marks {
             names: crate::ui::instruments::effective_articulations(app, reference.id, note),
-            incoming_slur: false,
+            incoming_slur: None,
             outgoing_slur: None,
+            outgoing_direction: None,
         })
         .collect();
     let eligible: Vec<_> = notes
@@ -31,11 +33,13 @@ pub(super) fn for_group(app: &App, reference: &GroupRef, notes: &[Note]) -> Vec<
         .iter()
         .map(|&index| {
             let note = &notes[index];
-            (
-                note.onset,
-                note.onset + note.duration,
-                f64::from(note.pitch),
-            )
+            crate::synthesis::instruments::VoiceNote {
+                start: app.editor.project.time.seconds_at(note.onset + reference.blick_offset),
+                end: app.editor.project.time.seconds_at(note.onset + note.duration + reference.blick_offset),
+                pitch: f64::from(note.pitch + reference.pitch_offset)
+                    + note.extra.get("detune").and_then(serde_json::Value::as_f64).unwrap_or(0.0) / 100.0
+                    + crate::synthesis::instruments::tuning_transposition(reference).unwrap_or(0.0),
+            }
         })
         .collect();
     for (left, right) in crate::synthesis::instruments::connected_pairs(&rows) {
@@ -43,50 +47,66 @@ pub(super) fn for_group(app: &App, reference: &GroupRef, notes: &[Note]) -> Vec<
         let right = eligible[right];
         if marks[left].names.iter().any(|name| name == "Slur") {
             marks[left].outgoing_slur = Some(right);
-            marks[right].incoming_slur = true;
+            let direction = notes[right].pitch.cmp(&notes[left].pitch);
+            marks[left].outgoing_direction = Some(direction);
+            marks[right].incoming_slur = Some(direction);
         }
     }
     marks
 }
 
-pub(super) fn corners(marks: &Marks, rect: Rect) -> CornerRadius {
-    let round = (rect.height() * 0.5).round().clamp(2.0, 255.0) as u8;
-    CornerRadius {
-        nw: if marks.incoming_slur { round } else { 2 },
-        sw: if marks.incoming_slur { round } else { 2 },
-        ne: if marks.outgoing_slur.is_some() {
-            round
-        } else {
-            2
-        },
-        se: if marks.outgoing_slur.is_some() {
-            round
-        } else {
-            2
-        },
-    }
+/// Slur/tie-aware note painter using separate corner radii and quadratic arcs.
+pub(super) fn paint(painter: &Painter, marks: &Marks, rect: Rect, fill: Color32, stroke: Stroke) {
+    use eframe::egui::epaint::{CornerRadius, StrokeKind};
+    use std::cmp::Ordering::{Equal, Greater, Less};
+    let round = (rect.height() * 0.5).floor();
+    let clamp = |radius: f32| radius.min(rect.width() * 0.5).min(rect.height() * 0.5).round() as u8;
+    let radius = CornerRadius {
+        nw: clamp(match marks.incoming_slur {
+            Some(Greater) => round,
+            Some(Less) => 0.0,
+            Some(Equal) | None => 2.0,
+        }),
+        ne: clamp(match marks.outgoing_direction {
+            Some(Less) => round,
+            Some(Greater) => 0.0,
+            Some(Equal) | None => 2.0,
+        }),
+        se: clamp(match marks.outgoing_direction {
+            Some(Greater) => round,
+            Some(Less) => 0.0,
+            Some(Equal) | None => 2.0,
+        }),
+        sw: clamp(match marks.incoming_slur {
+            Some(Less) => round,
+            Some(Greater) => 0.0,
+            Some(Equal) | None => 2.0,
+        }),
+    };
+    painter.rect(rect, radius, fill, stroke, StrokeKind::Inside);
 }
 
+/// 10e1970 connects the bottom edge of the higher note to the top edge of the
+/// lower note with a one-device-pixel rectangle at the source note's right edge.
 pub(super) fn connection(painter: &Painter, left: Rect, right: Rect, color: Color32) {
-    let radius = (left.height() * 0.5)
-        .min(left.width() * 0.5)
-        .min(right.width() * 0.5);
-    if radius <= 0.0 {
+    if left.top() == right.top() {
         return;
     }
-    let edge = (left.right() + right.left()) * 0.5;
-    let points = [
-        pos2(left.right() - radius, left.center().y),
-        pos2(edge, left.center().y),
-        pos2(edge, right.center().y),
-        pos2(right.left() + radius, right.center().y),
-    ];
-    painter.add(Shape::CubicBezier(
-        eframe::egui::epaint::CubicBezierShape::from_points_stroke(
-            points,
-            false,
-            Color32::TRANSPARENT,
-            Stroke::new(left.height(), color),
-        ),
-    ));
+    let (top, bottom) = if left.top() < right.top() {
+        (left.bottom(), right.top())
+    } else {
+        (right.bottom(), left.top())
+    };
+    if bottom <= top {
+        return;
+    }
+    let scale = painter.ctx().pixels_per_point();
+    let edge = (left.right() * scale).round() / scale;
+    let top = (top * scale).round() / scale;
+    let bottom = (bottom * scale).round() / scale;
+    painter.rect_filled(
+        Rect::from_min_size(pos2(edge, top), vec2(1.0 / scale, bottom - top)),
+        0.0,
+        color,
+    );
 }

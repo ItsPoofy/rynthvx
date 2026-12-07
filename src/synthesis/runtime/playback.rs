@@ -49,6 +49,9 @@ pub(super) struct Playback {
     midi_tx: Sender<crate::midi::recording::Event>,
     midi_rx: mpsc::Receiver<crate::midi::recording::Event>,
     repaint: eframe::egui::Context,
+    plugin_host: Option<Arc<crate::plugin::PluginHostBridge>>,
+    virtual_midi: bool,
+    track_buses: Mutex<std::collections::HashMap<u64, usize>>,
 }
 
 impl Playback {
@@ -92,12 +95,30 @@ impl Playback {
             midi_tx,
             midi_rx,
             repaint: midi_repaint,
+            plugin_host: None,
+            virtual_midi: false,
+            track_buses: Mutex::new(std::collections::HashMap::new()),
+        }
+    }
+
+    pub fn set_plugin_host(&mut self, host: Arc<crate::plugin::PluginHostBridge>) {
+        if host.is_plugin() {
+            self.plugin_host = Some(host);
+        }
+    }
+
+    pub fn set_track_output_buses(&self, buses: std::collections::HashMap<u64, usize>) {
+        if let Ok(mut map) = self.track_buses.lock() {
+            *map = buses;
         }
     }
 
     /// Applies output settings. When `reopens`, the stream is rebuilt and the
     /// caller must reload the project into it.
     pub fn configure(&self, settings: OutputSettings, reopens: bool) {
+        if self.plugin_host.is_some() {
+            return;
+        }
         if reopens {
             self.has_session.store(false, Ordering::Release);
             if let Ok(mut state) = self.state.lock() {
@@ -115,9 +136,16 @@ impl Playback {
 
     /// Connects the named MIDI input, or disconnects when `name` is empty.
     pub fn set_midi_input(&mut self, name: &str) -> Result<(), String> {
-        if self.midi.as_ref().is_some_and(|c| c.name == name) {
+        if name == crate::plugin::VIRTUAL_MIDI_PORT && self.plugin_host.is_some() {
+            self.midi = None;
+            self.virtual_midi = true;
+            self.piano.set_note(None);
             return Ok(());
         }
+        if !self.virtual_midi && self.midi.as_ref().is_some_and(|c| c.name == name) {
+            return Ok(());
+        }
+        self.virtual_midi = false;
         self.midi = None;
         self.piano.set_note(None);
         if name.is_empty() {
@@ -136,8 +164,15 @@ impl Playback {
     }
 
     pub fn start_midi_recording(&mut self) -> Result<(), String> {
-        if self.midi.is_none() {
+        if self.midi.is_none() && !self.virtual_midi {
             return Err("Select a connected MIDI input device in Recording settings first.".into());
+        }
+        if let Some(host) = &self.plugin_host
+            && self.virtual_midi
+        {
+            let _ = host
+                .midi
+                .drain_for_recording(48_000.0, 0.0, false, &crate::model::TimeAxis::default());
         }
         self.midi_rx.try_iter().for_each(drop);
         *self.midi_recording.lock().map_err(|_| "MIDI capture state is unavailable")? = true;
@@ -151,10 +186,43 @@ impl Playback {
     }
 
     pub fn take_midi_events(&mut self) -> Vec<crate::midi::recording::Event> {
-        self.midi_rx.try_iter().collect()
+        let mut events: Vec<_> = self.midi_rx.try_iter().collect();
+        if self.virtual_midi
+            && let Some(host) = &self.plugin_host
+            && let Ok(transport) = host.transport.try_read()
+        {
+            let time = crate::model::TimeAxis::default();
+            events.extend(host.midi.drain_for_recording(
+                transport.sample_rate,
+                transport.project_time_seconds,
+                transport.playing,
+                &time,
+            ));
+        }
+        events
     }
 
     pub fn snapshot(&self) -> Snapshot {
+        if let Some(host) = &self.plugin_host {
+            let mut snapshot = Snapshot::default();
+            snapshot.ready = true;
+            let host_transport = host
+                .transport
+                .try_read()
+                .ok()
+                .or_else(|| host.is_host_playing().then(|| host.transport.read().ok()).flatten());
+            if let Some(transport) = host_transport
+                && transport.playing
+            {
+                snapshot.playing = true;
+                snapshot.position_seconds =
+                    Some(host.audio.effective_host_seconds(&transport).max(0.0));
+                return snapshot;
+            }
+            snapshot.playing = host.audio.is_local_playing();
+            snapshot.position_seconds = Some(host.audio.local_position_seconds());
+            return snapshot;
+        }
         let mut snapshot = self
             .state
             .lock()
@@ -176,6 +244,20 @@ impl Playback {
     }
 
     pub fn sync_source(&self, audio: Arc<PlaybackSource>, seconds: f64, playing: bool) {
+        if let Some(host) = &self.plugin_host {
+            let track_buses = self
+                .track_buses
+                .lock()
+                .map(|m| m.clone())
+                .unwrap_or_default();
+            host.audio.publish_snapshot(crate::plugin::PluginMixSnapshot {
+                source: Some(audio),
+                track_buses,
+                master_gain: 1.0,
+            });
+            host.audio.set_local_transport(playing, Some(seconds));
+            return;
+        }
         let has_error = self
             .state
             .lock()
@@ -197,22 +279,38 @@ impl Playback {
     }
 
     pub fn midi_note(&self) -> Option<u8> {
-        self.midi.as_ref().and_then(midi::Connection::held_note)
+        self.midi
+            .as_ref()
+            .and_then(midi::Connection::held_note)
+            .or_else(|| self.plugin_host.as_ref().and_then(|h| h.midi.held_note()))
     }
 
     pub fn midi_notes(&self) -> [u64; 2] {
-        self.midi.as_ref().map_or([0; 2], midi::Connection::held_notes)
+        let hw = self.midi.as_ref().map_or([0; 2], midi::Connection::held_notes);
+        if let Some(host) = &self.plugin_host {
+            let virt = host.midi.held_notes();
+            [hw[0] | virt[0], hw[1] | virt[1]]
+        } else {
+            hw
+        }
     }
 
     pub fn audition_key(&self, note: Option<u8>) {
-
         self.piano.set_note(note);
+        if let Some(host) = &self.plugin_host {
+            host.audio.set_ui_audition_note(note);
+            return;
+        }
         if note.is_some() && self.tx.send(Command::Audition).is_err() {
             self.thread_stopped();
         }
     }
 
     pub fn control(&self, playing: bool, seek: Option<f64>) {
+        if let Some(host) = &self.plugin_host {
+            host.audio.set_local_transport(playing, seek);
+            return;
+        }
 
         if let Ok(mut state) = self.state.lock()
             && state.ready
@@ -230,6 +328,11 @@ impl Playback {
 
     pub fn clear(&self) {
         self.has_session.store(false, Ordering::Release);
+        if let Some(host) = &self.plugin_host {
+            host.audio.clear_source();
+            host.audio.set_local_transport(false, None);
+            return;
+        }
         if let Ok(mut state) = self.state.lock() {
             state.ready = false;
             state.playing = false;

@@ -1,5 +1,5 @@
-//! Inst 1.1 curve handles: `curveHandles` is a flat `[blick, ratio, offset, ...]` array that bends
-//! the non-cubic segment starting at the point with that blick (exe FUN_fd2100 / FUN_fd1a20).
+//! Automation curve handles: `curveHandles` is a flat `[blick, ratio, offset, ...]` array that bends
+//! the non-cubic segment starting at the point with that blick.
 use super::Automation;
 use serde_json::Value;
 use std::collections::BTreeMap;

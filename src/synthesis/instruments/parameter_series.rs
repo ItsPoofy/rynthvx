@@ -1,4 +1,4 @@
-//! Track parameter control series for Inst.
+//! Track parameter control series for instruments.
 //! The curve plus the track base value is sampled every 1/80 quarter from one quarter before the
 //! first note to one quarter after the last, rounded to f32 and clamped to the parameter range;
 //! frames then interpolate linearly in seconds between those samples.

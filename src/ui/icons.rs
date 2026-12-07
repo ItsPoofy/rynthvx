@@ -163,6 +163,7 @@ pub struct IconButton {
     shared_background: bool,
     background: Option<Color32>,
     tint: Option<Color32>,
+    hint: Option<super::control_hints::Hint>,
 }
 impl IconButton {
     pub fn new(icon: Icon, label: &'static str) -> Self {
@@ -176,6 +177,7 @@ impl IconButton {
             shared_background: false,
             background: None,
             tint: None,
+            hint: None,
         }
     }
     pub fn size(mut self, size: Vec2) -> Self {
@@ -205,6 +207,10 @@ impl IconButton {
     }
     pub fn tint(mut self, color: Color32) -> Self {
         self.tint = Some(color);
+        self
+    }
+    pub(crate) fn control_hint(mut self, hint: super::control_hints::Hint) -> Self {
+        self.hint = Some(hint);
         self
     }
 }
@@ -251,8 +257,13 @@ impl Widget for IconButton {
             Rect::from_center_size(rect.center(), Vec2::splat(self.icon_size)),
             tint,
         );
-        response
-            .on_hover_text(self.label)
-            .on_disabled_hover_text(self.label)
+        if let Some(hint) = self.hint {
+            super::control_hints::register(ui, &response, hint);
+            response
+        } else {
+            response
+                .on_hover_text(self.label)
+                .on_disabled_hover_text(self.label)
+        }
     }
 }

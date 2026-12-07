@@ -7,8 +7,8 @@ use super::{
 use crate::app::App;
 use eframe::egui::*;
 
-// SV2 2.3.1: the tab bar is 32 tall; a tab is its label width + 38, + 20 more when it has a
-// close button, which is 12 wide and ends 8 from the tab's right edge.
+// The tab bar is 32 px tall; each tab uses its label width + 38 px, plus 20 px when
+// a 12 px close button is present (ending 8 px from the tab's right edge).
 pub(super) const HEIGHT: f32 = 32.0;
 const CLOSE_SPAN: f32 = 20.0;
 const CLOSE_WIDTH: f32 = 12.0;

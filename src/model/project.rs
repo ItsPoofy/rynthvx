@@ -333,6 +333,23 @@ impl Track {
     pub fn is_instrumental(&self) -> bool {
         self.instrumental.is_some()
     }
+    pub fn output_bus(&self) -> usize {
+        self.extra
+            .get("pluginOutputBus")
+            .and_then(serde_json::Value::as_u64)
+            .map_or(0, |b| (b as usize).min(15))
+    }
+
+    pub fn set_output_bus(&mut self, bus: usize) {
+        let clamped = bus.min(15);
+        if clamped == 0 {
+            self.extra.remove("pluginOutputBus");
+        } else {
+            self.extra
+                .insert("pluginOutputBus".into(), serde_json::json!(clamped));
+        }
+    }
+
     pub fn is_instrument(&self) -> bool { self.instrument.is_some() }
     pub fn audio_clip(&self) -> Option<&AudioClip> {
         self.instrumental.as_ref()?.clip.as_ref()

@@ -13,7 +13,7 @@ mod wav;
 pub use live::LiveAudio;
 pub use export::AudioFileFormat;
 pub use piano::PianoControl;
-pub(crate) use playback::LoopControl;
+pub(crate) use playback::{LoopControl, PluginMixer};
 pub use playback::{OutputFormat, PlaybackControl, Player};
 pub use source::{AudioLayer, PlaybackSource};
 pub(crate) use source::MorphLayer;

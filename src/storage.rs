@@ -91,6 +91,13 @@ pub fn load_with_meta(path: &Path) -> Result<LoadedProject, String> {
     decode_project(&bytes, path, format)
 }
 
+pub fn decode_rvp_bytes(bytes: &[u8]) -> Result<LoadedProject, String> {
+    if bytes.len() > 64 * 1024 * 1024 {
+        return Err("The project exceeds the 64 MiB read limit".into());
+    }
+    decode_project(bytes, Path::new("embedded.rvp"), ProjectFormat::Rvp)
+}
+
 pub fn load_svp_bytes(bytes: &[u8], path: &Path) -> Result<Project, String> {
     load_svp_bytes_with_meta(bytes, path).map(|loaded| loaded.project)
 }
@@ -158,15 +165,30 @@ pub fn save(path: &Path, project: &Project) -> Result<(), String> {
             "PROJECT_FORMAT_INCOMPATIBLE"
         }.into());
     }
+    let bytes = encode_project_bytes(Some(path), project, format)?;
+    atomic_write(path, &bytes)
+}
+
+pub fn encode_rvp_bytes(project: &Project) -> Result<Vec<u8>, String> {
+    encode_project_bytes(None, project, ProjectFormat::Rvp)
+}
+
+fn encode_project_bytes(
+    base_path: Option<&Path>,
+    project: &Project,
+    format: ProjectFormat,
+) -> Result<Vec<u8>, String> {
     let mut ordered = project.clone();
     native_export::prepare(&mut ordered, format);
     if format == ProjectFormat::Svp { phoneme_migration::for_export(&mut ordered)?; }
-    let base = std::path::absolute(path).map_err(|e| e.to_string())?;
-    for track in &mut ordered.tracks {
-        if let Some(clip) = track.instrumental.as_mut().and_then(|t| t.clip.as_mut())
-            && let Ok(relative) = clip.path.strip_prefix(base.parent().unwrap())
-        {
-            clip.path = relative.to_owned();
+    if let Some(path) = base_path {
+        let base = std::path::absolute(path).map_err(|e| e.to_string())?;
+        for track in &mut ordered.tracks {
+            if let Some(clip) = track.instrumental.as_mut().and_then(|t| t.clip.as_mut())
+                && let Ok(relative) = clip.path.strip_prefix(base.parent().unwrap())
+            {
+                clip.path = relative.to_owned();
+            }
         }
     }
     validate(&ordered)?;
@@ -193,7 +215,7 @@ pub fn save(path: &Path, project: &Project) -> Result<(), String> {
     if bytes.len() > 64 * 1024 * 1024 {
         return Err("The project exceeds the 64 MiB read limit".into());
     }
-    atomic_write(path, &bytes)
+    Ok(bytes)
 }
 
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {

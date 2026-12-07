@@ -1,8 +1,7 @@
 use eframe::egui::*;
 
 pub(super) fn paint(painter: &Painter, cell: Rect, text: &str, color: Color32) {
-    // SV2 2.3.1: b652b0 caps the centered label at 64 px, with a one-pixel
-    // overhang. c28860/c27a60 use d60240 with its ellipsis argument disabled.
+    // Cap centered label width at 64 px (+2 px overhang) with ellipsis disabled.
     let width = cell.width().min(64.0) + 2.0;
     if cell.width() <= 0.0 || width <= 2.0 {
         return;

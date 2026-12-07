@@ -140,7 +140,7 @@ impl Equalizer {
                 let elapsed = (now - display.time).clamp(0.0, 0.25) as f32;
                 let mut moving = false;
                 for (value, target) in display.values.iter_mut().zip(target) {
-                    // SV2 bc1440: 0.4 attack, 0.05 release, independent of frame rate.
+                    // Frame-rate-independent meter smoothing: 0.4 attack, 0.05 release.
                     let retention: f32 = if target > *value { 0.6 } else { 0.95 };
                     *value += (target - *value) * (1.0 - retention.powf(elapsed * 60.0));
                     moving |= (target - *value).abs() > 0.1;

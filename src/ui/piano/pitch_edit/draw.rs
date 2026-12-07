@@ -76,8 +76,48 @@ pub(in crate::ui::piano) fn draw(app: &App, ui: &Ui, canvas: Rect, groups: &[Sce
                 points.push(point(end, pitch));
             }
             if points.len() >= 2 {
+                if points.len() > 256 {
+                    points = decimate_by_pixel_column(&points);
+                }
                 painter.add(Shape::line(points, stroke));
             }
         }
     }
+}
+
+/// Collapse dense sub-pixel runs while keeping min/max excursions per pixel column.
+fn decimate_by_pixel_column(points: &[Pos2]) -> Vec<Pos2> {
+    let mut out = Vec::with_capacity(points.len().min(512));
+    let mut col_x = points[0].x.floor();
+    let mut min_y = points[0];
+    let mut max_y = points[0];
+    let mut last = points[0];
+    out.push(points[0]);
+    for &p in &points[1..] {
+        let bucket = p.x.floor();
+        if bucket != col_x {
+            if min_y != out.last().copied().unwrap_or(min_y) && min_y != last {
+                out.push(min_y);
+            }
+            if max_y != min_y && max_y != last {
+                out.push(max_y);
+            }
+            out.push(last);
+            col_x = bucket;
+            min_y = p;
+            max_y = p;
+        } else {
+            if p.y < min_y.y {
+                min_y = p;
+            }
+            if p.y > max_y.y {
+                max_y = p;
+            }
+        }
+        last = p;
+    }
+    if out.last().copied() != Some(last) {
+        out.push(last);
+    }
+    out
 }

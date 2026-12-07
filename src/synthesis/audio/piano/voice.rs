@@ -1,6 +1,7 @@
 use super::preset::{NotePreset, PARTIALS, Partial};
 
-pub(super) struct Voice {
+#[derive(Clone)]
+pub(crate) struct Voice {
     partials: [Partial; PARTIALS],
     count: usize,
     age: u32,

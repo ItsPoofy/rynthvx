@@ -9,7 +9,7 @@ use crate::{
 };
 use eframe::egui::*;
 
-// Inst X 1119440 is the Notes panel's header-height getter: return 0x42.
+/// Notes panel header height in pixels.
 pub(in crate::ui) const HEIGHT: f32 = 66.0;
 
 fn neighbor(app: &App, direction: isize) -> Option<EntityId> {

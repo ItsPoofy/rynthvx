@@ -12,6 +12,7 @@ pub(super) fn show(
     width: f32,
     icon_size: f32,
     right_edge: bool,
+    hint: Option<crate::ui::control_hints::Hint>,
 ) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click());
     response.widget_info(|| {
@@ -45,7 +46,11 @@ pub(super) fn show(
             StrokeKind::Inside,
         );
     }
-    response
-        .on_hover_cursor(CursorIcon::Default)
-        .on_hover_text(label)
+    let response = response.on_hover_cursor(CursorIcon::Default);
+    if let Some(hint) = hint {
+        crate::ui::control_hints::register(ui, &response, hint);
+        response
+    } else {
+        response.on_hover_text(label)
+    }
 }

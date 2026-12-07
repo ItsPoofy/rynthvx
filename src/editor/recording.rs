@@ -136,6 +136,10 @@ impl Editor {
         }
         group.notes.extend(notes);
         group.notes.sort_by_key(|note| note.onset);
+        self.group_focus = false;
+        self.track_focus = false;
+        self.selected_groups.clear();
+        self.selected_tracks.clear();
         self.selected = selected;
         self.extend_recording_group(first, last);
         self.finish();

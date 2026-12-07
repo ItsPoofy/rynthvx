@@ -3,10 +3,7 @@
 use super::widgets::*;
 use crate::{
     app::App,
-    synthesis::{
-        audio::output::{self, Capabilities, DeviceEntry, OutputSettings},
-        runtime::Runtime,
-    },
+    synthesis::audio::output::{self, Capabilities, DeviceEntry, OutputSettings},
 };
 use eframe::egui::*;
 use std::sync::Arc;
@@ -40,39 +37,150 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     let devices = state.devices.clone().expect("scanned devices");
 
     let before = app.preferences.audio.clone();
-    let audio = &mut app.preferences.audio;
-    row(ui, crate::i18n::t("Master Monitor Gain"), |ui| {
-        crate::ui::slider::value(
-            ui,
-            "master-monitor-gain",
-            &mut audio.gain_db,
-            f64::from(OutputSettings::MIN_GAIN_DB),
-            f64::from(OutputSettings::MAX_GAIN_DB),
-            0.0,
-            0.5,
-            " dB",
-        );
-    });
-    section(ui, crate::i18n::t("Audio Output"));
-    host_row(ui, audio, &devices);
-    device_row(ui, audio, &devices);
-    rate_row(ui, audio, &devices);
-    buffer_row(ui, audio, &devices);
-    if audio.host != before.host {
-        audio.device.clear();
-        audio.sample_rate = 0;
-        audio.buffer_frames = 0;
-    } else if audio.device != before.device {
-        audio.sample_rate = 0;
-    }
-    if let Err(error) = &devices.capabilities {
-        ui.colored_label(ERROR, crate::i18n::message(error));
-    }
-    if let Some(error) = app.synthesis.playback_error() {
-        ui.colored_label(ERROR, crate::i18n::message(&error));
-    }
-    if app.preferences.audio != before {
-        app.synthesis.configure_output(&app.preferences.audio);
+    if app.host.is_plugin() {
+        let mut gain_db = before.gain_db;
+        row(ui, crate::i18n::t("Master Monitor Gain"), |ui| {
+            crate::ui::slider::value(
+                ui,
+                "master-monitor-gain",
+                &mut gain_db,
+                f64::from(OutputSettings::MIN_GAIN_DB),
+                f64::from(OutputSettings::MAX_GAIN_DB),
+                0.0,
+                0.5,
+                " dB",
+            );
+        });
+        if gain_db != before.gain_db {
+            app.preferences.audio.gain_db = gain_db;
+            app.host.audio.set_master_gain(app.preferences.audio.linear_gain());
+        }
+
+        section(ui, crate::i18n::t("Host Audio Routing"));
+        let caps = app
+            .host
+            .capabilities
+            .read()
+            .map(|c| c.clone())
+            .unwrap_or_default();
+        let transport = app
+            .host
+            .transport
+            .read()
+            .map(|t| t.clone())
+            .unwrap_or_default();
+        row(ui, crate::i18n::t("DAW Host"), |ui| {
+            let host_text = if caps.host_name.is_empty() {
+                "VST3 Host".to_owned()
+            } else {
+                caps.host_name.clone()
+            };
+            ui.label(format!("{host_text} ({:.0} Hz)", transport.sample_rate));
+        });
+        let current_layout = app.host.channel_layout();
+        let mut chosen_layout = current_layout;
+        row(ui, crate::i18n::t("Channel Layout"), |ui| {
+            crate::ui::theme::dropdown("plugin-channel-layout")
+                .width(ui.available_width())
+                .selected_text(chosen_layout.label())
+                .show_ui(ui, |ui| {
+                    for layout in crate::plugin::PluginChannelLayout::ALL {
+                        ui.selectable_value(&mut chosen_layout, layout, layout.label())
+                            .on_hover_text(layout.description());
+                    }
+                });
+        });
+        if chosen_layout != current_layout {
+            app.host.set_channel_layout(chosen_layout);
+        }
+        let sync_forced = app.host.is_tempo_sync_forced_by_link();
+        let mut sync_tempo = app.host.effective_sync_tempo_with_host();
+        if ui
+            .add_enabled(
+                !sync_forced,
+                Checkbox::new(
+                    &mut sync_tempo,
+                    crate::i18n::t("Synchronize Tempo with Host"),
+                ),
+            )
+            .on_disabled_hover_text(crate::i18n::t(
+                "Tempo synchronization is always enabled while FL Studio Link or ARA2 is active",
+            ))
+            .changed()
+        {
+            app.toggle_sync_tempo_with_host();
+        }
+        let is_fl_studio = app
+            .host
+            .capabilities
+            .read()
+            .is_ok_and(|c| c.is_fl_studio());
+        if !app.host.is_ara() && is_fl_studio {
+            let mut fl_enabled = app
+                .host
+                .saved_state
+                .read()
+                .is_ok_and(|s| s.session_configuration.fl_link_enabled);
+            if ui
+                .checkbox(&mut fl_enabled, crate::i18n::t("FL Studio Link"))
+                .changed()
+            {
+                app.set_fl_link_enabled(fl_enabled);
+            }
+        } else if !app.host.is_ara() {
+            let mut ara_enabled = app
+                .host
+                .saved_state
+                .read()
+                .is_ok_and(|s| s.session_configuration.ara_bridge_enabled);
+            if ui
+                .checkbox(&mut ara_enabled, crate::i18n::t("Enable ARA Bridge Link"))
+                .changed()
+            {
+                if let Ok(mut saved) = app.host.saved_state.write() {
+                    saved.session_configuration.ara_bridge_enabled = ara_enabled;
+                }
+                app.host
+                    .push_command(crate::plugin::HostCommand::ToggleAraBridge(ara_enabled));
+                app.host
+                    .push_command(crate::plugin::HostCommand::MarkStateDirty);
+            }
+        }
+    } else {
+        let audio = &mut app.preferences.audio;
+        row(ui, crate::i18n::t("Master Monitor Gain"), |ui| {
+            crate::ui::slider::value(
+                ui,
+                "master-monitor-gain",
+                &mut audio.gain_db,
+                f64::from(OutputSettings::MIN_GAIN_DB),
+                f64::from(OutputSettings::MAX_GAIN_DB),
+                0.0,
+                0.5,
+                " dB",
+            );
+        });
+        section(ui, crate::i18n::t("Audio Output"));
+        host_row(ui, audio, &devices);
+        device_row(ui, audio, &devices);
+        rate_row(ui, audio, &devices);
+        buffer_row(ui, audio, &devices);
+        if audio.host != before.host {
+            audio.device.clear();
+            audio.sample_rate = 0;
+            audio.buffer_frames = 0;
+        } else if audio.device != before.device {
+            audio.sample_rate = 0;
+        }
+        if let Err(error) = &devices.capabilities {
+            ui.colored_label(ERROR, crate::i18n::message(error));
+        }
+        if let Some(error) = app.synthesis.playback_error() {
+            ui.colored_label(ERROR, crate::i18n::message(&error));
+        }
+        if app.preferences.audio != before {
+            app.synthesis.configure_output(&app.preferences.audio);
+        }
     }
 
     section(ui, crate::i18n::t("MIDI Input"));
@@ -95,7 +203,7 @@ fn midi_input(app: &mut App, ui: &mut Ui) {
         .unwrap_or_default();
     let frame = ui.ctx().cumulative_frame_nr();
     if devices.ports.is_none() || frame > devices.last_frame + 1 {
-        devices.ports = Some(Runtime::midi_inputs());
+        devices.ports = Some(app.synthesis.available_midi_inputs());
     }
     devices.last_frame = frame;
     let before = app.preferences.midi_input.clone();
@@ -125,7 +233,7 @@ fn midi_input(app: &mut App, ui: &mut Ui) {
             });
     });
     if ui.button(crate::i18n::t("Refresh MIDI Devices")).clicked() {
-        devices.ports = Some(Runtime::midi_inputs());
+        devices.ports = Some(app.synthesis.available_midi_inputs());
     }
     if app.preferences.midi_input != before {
         app.stop_midi_recording(false);
@@ -226,19 +334,53 @@ fn rate_row(ui: &mut Ui, audio: &mut OutputSettings, devices: &Devices) {
 
 fn buffer_row(ui: &mut Ui, audio: &mut OutputSettings, devices: &Devices) {
     row(ui, crate::i18n::t("Buffer Size (Samples)"), |ui| {
-        let range = devices.capabilities.as_ref().ok().and_then(|c| c.buffer);
-        let automatic = crate::lformat!("Automatic ({})", output::AUTO_BUFFER);
-        let selected = if audio.buffer_frames == 0 { automatic.clone() } else { audio.buffer_frames.to_string() };
-        crate::ui::theme::dropdown("settings-buffer-size")
-            .width(ui.available_width()).truncate()
-            .selected_text(selected)
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut audio.buffer_frames, 0, automatic);
-                for size in output::BUFFER_SIZES {
-                    if range.is_none_or(|(min, max)| (min..=max).contains(&size)) {
-                        ui.selectable_value(&mut audio.buffer_frames, size, size.to_string());
-                    }
-                }
-            });
+        let (min, max) = devices
+            .capabilities
+            .as_ref()
+            .ok()
+            .and_then(|c| c.buffer)
+            .map_or((64, 4096), |(lo, hi)| (lo.max(16), hi.max(lo.max(16))));
+        if min >= max {
+            ui.label(format!("{min}"));
+            return;
+        }
+        let auto = output::AUTO_BUFFER.clamp(min, max);
+        let is_auto = audio.buffer_frames == 0;
+        let current = if is_auto {
+            auto
+        } else {
+            audio.buffer_frames.clamp(min, max)
+        };
+        let format = |v: f64| {
+            let frames = v.round() as u32;
+            if is_auto && frames == auto {
+                crate::lformat!("Auto {auto}")
+            } else {
+                format!("{frames}")
+            }
+        };
+        let id = ui.make_persistent_id("settings-buffer-size");
+        let slider = crate::ui::slider::Slider::new(
+            id,
+            "",
+            f64::from(current),
+            f64::from(min),
+            f64::from(max),
+            f64::from(auto),
+        )
+        .step(16.0)
+        .numeric(true)
+        .format(&format)
+        .show(ui);
+        if let Some(change) = slider.change {
+            audio.buffer_frames = if change.reset {
+                0
+            } else {
+                (change.value.round() as u32).clamp(min, max)
+            };
+        }
+        slider
+            .response
+            .on_hover_text(crate::i18n::t("Double-click to reset to Automatic"));
     });
 }

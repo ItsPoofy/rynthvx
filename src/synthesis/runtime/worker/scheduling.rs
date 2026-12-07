@@ -15,7 +15,7 @@ impl WorkState<'_, '_> {
             owners.retain(|owner| self.plan.changes.iter()
                 .any(|change| change.owner == *owner && change.new.is_some()));
         }
-        // Interactive SV2 preview needs predicted pitch, not timbre or PCM.
+        // Interactive pitch preview needs predicted pitch, not timbre or PCM.
         // Prepared sessions remain available when the gesture is committed.
         if !self.pitch_preview {
             owners.extend(self.sessions.keys().copied());

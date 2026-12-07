@@ -1,4 +1,4 @@
-//! SV1 converts between generated and manual pitch after both curves are ready.
+//! Legacy mode conversion switches between generated and manual pitch after both curves are ready.
 //! Keep that asynchronous conversion inside a single editor transaction.
 mod sampling;
 

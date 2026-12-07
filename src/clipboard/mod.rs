@@ -1,4 +1,4 @@
-//! Studio's shared JSON clipboard and its system-clipboard summary marker.
+//! Shared JSON clipboard format and its system-clipboard summary marker.
 mod content;
 mod transport;
 #[cfg(windows)]

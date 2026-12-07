@@ -275,7 +275,16 @@ impl Mixer {
         let Some(track) = self.tracks.get_mut(&track_id) else {
             return false;
         };
-        if !track.complete || track.error.is_some() || track.stems.is_empty() {
+        if track.error.is_some() || track.stems.is_empty() {
+            return false;
+        }
+        let stem0 = &track.stems[0];
+        let prefix_len = stem0.partition_point(|a| {
+            (a.end_seconds() * 48000.0).round() as i64 <= dirty_begin_sample
+        });
+        let had_complete = track.complete;
+        let existing_suffix = track.window.take().and_then(|w| w.suffix);
+        if !had_complete && prefix_len == 0 && existing_suffix.is_none() {
             return false;
         }
         track.effects_only = false;
@@ -283,54 +292,76 @@ impl Mixer {
             self.job = None;
         }
         let stem0 = &track.stems[0];
-        let prefix_len = stem0.partition_point(|a| {
-            (a.end_seconds() * 48000.0).round() as i64 <= dirty_begin_sample
-        });
         let keep_prefix_end = if prefix_len > 0 {
             (stem0[prefix_len - 1].end_seconds() * 48000.0).round() as i64
         } else {
             i64::MIN
         };
+        let tail = if track.spec.effects.enabled() {
+            (24000i64 + track.spec.effects.reverb.map_or(0, |p| (p.decay * 48000.) as i64)).min(960000)
+        } else {
+            0
+        };
         let mut suffix = None;
         if let Some(dirty_end) = dirty_end_sample {
-            let tail = if track.spec.effects.enabled() {
-                (24000i64 + track.spec.effects.reverb.map_or(0, |p| (p.decay * 48000.) as i64)).min(960000)
-            } else {
-                0
-            };
             let settled = dirty_end + 28_000 + tail;
-            let s_idx = stem0.partition_point(|a| {
-                ((a.start_seconds() * 48000.0).round() as i64) < settled
-            });
-            if s_idx > prefix_len && s_idx < stem0.len() {
-                let start_sample = (stem0[s_idx].start_seconds() * 48000.0).round() as i64;
-                let suffix_stems = track.stems.iter_mut().map(|s| s.split_off(s_idx)).collect();
-                let suffix_signals = track
-                    .pitch_signals
-                    .iter_mut()
-                    .map(|p| p.split_off(s_idx))
-                    .collect();
-                let w_prefix = track.waveforms.partition_point(|w| {
-                    (w.end_seconds() * 48000.0).round() as i64 <= keep_prefix_end
+            if had_complete {
+                let s_idx = stem0.partition_point(|a| {
+                    ((a.start_seconds() * 48000.0).round() as i64) < settled
                 });
-                let w_suffix_idx = track.waveforms.partition_point(|w| {
-                    ((w.start_seconds() * 48000.0).round() as i64) < start_sample
+                if s_idx > prefix_len && s_idx < stem0.len() {
+                    let start_sample = (stem0[s_idx].start_seconds() * 48000.0).round() as i64;
+                    let suffix_stems = track.stems.iter_mut().map(|s| s.split_off(s_idx)).collect();
+                    let suffix_signals = track
+                        .pitch_signals
+                        .iter_mut()
+                        .map(|p| p.split_off(s_idx))
+                        .collect();
+                    let w_prefix = track.waveforms.partition_point(|w| {
+                        (w.end_seconds() * 48000.0).round() as i64 <= keep_prefix_end
+                    });
+                    let w_suffix_idx = track.waveforms.partition_point(|w| {
+                        ((w.start_seconds() * 48000.0).round() as i64) < start_sample
+                    });
+                    let suffix_waveforms = if w_suffix_idx <= track.waveforms.len() && w_suffix_idx >= w_prefix {
+                        track.waveforms.split_off(w_suffix_idx)
+                    } else {
+                        Vec::new()
+                    };
+                    track.waveforms.truncate(w_prefix);
+                    suffix = Some(RetainedSuffix {
+                        start_sample,
+                        stems: suffix_stems,
+                        pitch_signals: suffix_signals,
+                        waveforms: suffix_waveforms,
+                    });
+                }
+            } else if let Some(mut old_suffix) = existing_suffix
+                && let Some(old_stem0) = old_suffix.stems.first()
+            {
+                let trim_idx = old_stem0.partition_point(|a| {
+                    ((a.start_seconds() * 48000.0).round() as i64) < settled
                 });
-                let suffix_waveforms = if w_suffix_idx <= track.waveforms.len() && w_suffix_idx >= w_prefix {
-                    track.waveforms.split_off(w_suffix_idx)
-                } else {
-                    Vec::new()
-                };
-                track.waveforms.truncate(w_prefix);
-                suffix = Some(RetainedSuffix {
-                    start_sample,
-                    stems: suffix_stems,
-                    pitch_signals: suffix_signals,
-                    waveforms: suffix_waveforms,
-                });
+                if trim_idx < old_stem0.len() {
+                    let start_sample = (old_stem0[trim_idx].start_seconds() * 48000.0).round() as i64;
+                    if trim_idx > 0 {
+                        for s in &mut old_suffix.stems {
+                            s.drain(..trim_idx);
+                        }
+                        for p in &mut old_suffix.pitch_signals {
+                            p.drain(..trim_idx);
+                        }
+                        let w_trim = old_suffix.waveforms.partition_point(|w| {
+                            ((w.start_seconds() * 48000.0).round() as i64) < start_sample
+                        });
+                        old_suffix.waveforms.drain(..w_trim);
+                        old_suffix.start_sample = start_sample;
+                    }
+                    suffix = Some(old_suffix);
+                }
             }
         }
-        if suffix.is_none() {
+        if suffix.is_none() || !had_complete {
             let w_prefix = track.waveforms.partition_point(|w| {
                 (w.end_seconds() * 48000.0).round() as i64 <= keep_prefix_end
             });
@@ -723,6 +754,18 @@ mod tests {
         let suffix = window.suffix.as_ref().unwrap();
         assert_eq!(suffix.stems[0].len(), suffix_keep.len());
         assert!(Arc::ptr_eq(&suffix.stems[0][0], &suffix_keep[0]));
+
+        // Editing again while incomplete preserves prefix and valid remaining suffix.
+        assert!(mixer.invalidate_window(1, 48_000, Some(4 * 48_000), Some(48_000..5 * 48_000)));
+        let track = &mixer.tracks[&1];
+        assert!(!track.complete);
+        assert_eq!(track.stems[0].len(), 1);
+        assert!(Arc::ptr_eq(&track.stems[0][0], &prefix_keep[0]));
+        let window2 = track.window.as_ref().unwrap();
+        assert_eq!(window2.keep_prefix_end, 48_000);
+        let suffix2 = window2.suffix.as_ref().unwrap();
+        assert_eq!(suffix2.start_sample, 5 * 48_000);
+        assert!(Arc::ptr_eq(&suffix2.stems[0][0], &suffix_keep[1]));
     }
 
     #[test]

@@ -133,6 +133,26 @@ impl VoiceEffects {
         start: usize,
         output: &mut [[f32; 2]; BLOCK_FRAMES],
     ) -> Option<(usize, Option<Box<VoiceProcessor>>)> {
+        self.process_internal(input, start, output, None)
+    }
+
+    pub(crate) fn process_components(
+        &self,
+        input: &dyn VoiceInput,
+        start: usize,
+        primary_out: &mut [[f32; 2]; BLOCK_FRAMES],
+        aspiration_out: &mut [[f32; 2]; BLOCK_FRAMES],
+    ) -> Option<(usize, Option<Box<VoiceProcessor>>)> {
+        self.process_internal(input, start, primary_out, Some(aspiration_out))
+    }
+
+    fn process_internal(
+        &self,
+        input: &dyn VoiceInput,
+        start: usize,
+        output: &mut [[f32; 2]; BLOCK_FRAMES],
+        mut aspiration_out: Option<&mut [[f32; 2]; BLOCK_FRAMES]>,
+    ) -> Option<(usize, Option<Box<VoiceProcessor>>)> {
         let count = input.end_frame().saturating_sub(start).min(BLOCK_FRAMES);
         if count == 0 {
             return Some((0, None));
@@ -174,7 +194,15 @@ impl VoiceEffects {
             self.shared.meter.push(start + ready, meter);
         }
         for index in 0..ready {
-            output[index] = dsp.processor.decode(primary[index], aspiration[index]);
+            if let Some(asp) = aspiration_out.as_deref_mut() {
+                let (p, a) = dsp
+                    .processor
+                    .decode_components(primary[index], aspiration[index]);
+                output[index] = p;
+                asp[index] = a;
+            } else {
+                output[index] = dsp.processor.decode(primary[index], aspiration[index]);
+            }
         }
         dsp.cursor = Some(start + ready);
         Some((ready, retired))

@@ -1,5 +1,5 @@
-//! Inst 1.1 per-note "dynamics" curve (note-relative automation offsetting the note dynamic).
-//! The model prepare step (exe efb760) samples it once per 200 Hz frame and scales it by 0.25;
+//! Per-note "dynamics" curve (note-relative automation offsetting the note dynamic).
+//! Sampled once per 200 Hz frame and scaled by 0.25;
 //! notes whose curve has fewer than two points contribute nothing.
 use crate::model::{Automation, Note};
 use serde_json::Value;

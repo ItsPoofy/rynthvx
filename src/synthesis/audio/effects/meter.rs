@@ -3,7 +3,7 @@ use std::sync::{
     atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering, fence},
 };
 
-// SV2 bbd060 advances its 256-point display every 562 audio frames.
+// Advance the 256-point compressor meter display every 562 audio frames.
 const HOP: usize = 562;
 const CAPACITY: usize = 258;
 

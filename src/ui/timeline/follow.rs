@@ -75,7 +75,7 @@ fn update(
             }
             return;
         }
-        // FL Studio 26.1.6 e59f20 defaults to one third of the editor width.
+        // Default auto-follow scrolls at one third of the editor width.
         let anchor = ui
             .ctx()
             .data(|data| data.get_temp::<f64>(anchor_id))

@@ -1,4 +1,4 @@
-//! Finds installed Synthesizer V Studio and Instrument X apps, the voices and instruments in
+//! Finds installed external vocal and instrument host apps, the voices and instruments in
 //! their libraries, and the phoneme data and room models that come with them. RynthVX either
 //! reads these from where they are or copies them into its own library.
 
@@ -26,7 +26,7 @@ const OFFICIAL_INSTALLS: &[(&str, Family)] = &[
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
     Studio2,
-    /// Synthesizer V Studio 1 and Synthesizer V Studio Flat, which share one folder layout.
+    /// Legacy vocal editions that share one folder layout.
     Studio1,
     InstrumentX,
 }
@@ -39,7 +39,7 @@ impl Family {
 
 #[derive(Clone, Debug)]
 pub struct FoundApp {
-    /// The installation folder name, such as `Synthesizer V Studio 2 Pro`.
+    /// The installation folder name.
     pub name: String,
     pub family: Family,
     pub install: PathBuf,
@@ -106,8 +106,8 @@ fn family(install: &Path) -> Option<Family> {
     complete.then_some(*family)
 }
 
-/// Studio 2 editions keep voices in `%APPDATA%\Dreamtonics\Synthesizer V Studio 2`. Studio 1 and
-/// Flat keep them in the install's `data` folder or in `Documents\Dreamtonics\Synthesizer V Studio`.
+/// Second-generation editions store voices in `%APPDATA%` under the publisher folder,
+/// while first-generation editions keep them in the install's `data` folder or user Documents.
 fn library_folder(family: Family, install: &Path, publisher: &Path, documents: Option<&Path>) -> Option<PathBuf> {
     let candidates = match family {
         Family::Studio2 => vec![publisher.join(STUDIO_2).join(LIBRARY_FOLDER)],
@@ -141,8 +141,8 @@ fn found_app(name: String, family: Family, install: PathBuf, library: Option<Pat
     FoundApp { name, family, install, library, items, phoneme_data, room_pack, bytes }
 }
 
-/// Studio 2 and Instrument X store each voice or instrument as `<id>/<revision>`.
-/// Studio 1 and Flat store each voice as a folder holding its `.nofs` file.
+/// Modern vocal and instrument editions store each entry as `<id>/<revision>`.
+/// Legacy vocal editions store each voice as a folder holding its `.nofs` file.
 fn library_items(family: Family, library: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(library) else {
         return Vec::new();

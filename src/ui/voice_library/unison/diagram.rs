@@ -1,4 +1,4 @@
-use crate::{synthesis::{unison::{UnisonSettings,SeatingPlan},voice::Speaker},ui::theme::*};
+use crate::{synthesis::{unison::{UnisonSettings,SeatingPlan},voice::Speaker},ui::{control_hints::{ResponseHintExt, hint}, theme::*}};
 use eframe::egui::*;
 
 pub(super) fn show(ui:&mut Ui,settings:&UnisonSettings,plan:&SeatingPlan,speakers:&[Speaker],accent:Color32)->bool {
@@ -35,8 +35,13 @@ pub(super) fn show(ui:&mut Ui,settings:&UnisonSettings,plan:&SeatingPlan,speaker
     let response=ui.interact(icon,ui.id().with("shuffle-seating"),Sense::click());
     Image::new(include_image!("../../../../assets/icons/choir-shuffle.svg"))
         .tint(if response.hovered(){TEXT()}else{MUTED()}).paint_at(ui,icon.shrink(2.0));
-    response.on_hover_ui(|ui| {
-        ui.strong(crate::i18n::t("Shuffle Members"));
-        ui.label(crate::i18n::t("Click to shuffle the choir members and their positions. This can affect the sound texture."));
-    }).clicked()
+    response
+        .control_hint(
+            ui,
+            hint(
+                "Shuffle Members",
+                "Click to shuffle the choir members and their positions. This can affect the sound texture.",
+            ),
+        )
+        .clicked()
 }

@@ -155,16 +155,28 @@ pub fn parameter_paste_text(app: &mut App, text: &str) {
             return;
         }
     };
-    // Notes/groups retain their destination voice and complete control payload.
-    // Lane-specific editing bounds apply only to a curve-only paste.
-    if !data.notes.is_empty()||!data.groups.is_empty() {
-        let at=app.editor.transport.position;
-        if let Err(error)=app.paste_content(data,at){app.error=Some(error);}
-        return;
+    let from_synced_notes = !data.notes.is_empty() || !data.groups.is_empty();
+    if from_synced_notes {
+        if data.parameters.values().all(|curve| curve.points.is_empty()) {
+            let at = app.editor.transport.position;
+            if let Err(error) = app.paste_content(data, at) {
+                app.error = Some(error);
+            }
+            return;
+        }
+        data.notes.clear();
+        data.groups.clear();
+        data.library.clear();
+        data.tracks.clear();
+        data.pitch_controls.clear();
     }
     for parameter in crate::model::Parameter::ALL {
         if data.parameters.contains_key(parameter.key())
             && let Some(reason)=super::parameter_unavailable(app,&parameter) {
+            if from_synced_notes {
+                data.parameters.remove(parameter.key());
+                continue;
+            }
             app.status=crate::i18n::t(reason).into();
             return;
         }
@@ -173,6 +185,10 @@ pub fn parameter_paste_text(app: &mut App, text: &str) {
             let (low,high)=super::accepted_parameter_range(app,&parameter);
             for (_,value) in &mut curve.points {*value=(*value).clamp(low,high);}
         }
+    }
+    if data.parameters.values().all(|curve| curve.points.is_empty()) {
+        app.status = crate::i18n::t("No compatible parameters to paste").into();
+        return;
     }
     let at=app.editor.transport.position;
     if let Err(error)=app.paste_content(data,at){app.error=Some(error);}

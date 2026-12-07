@@ -183,6 +183,8 @@ impl App {
         ) {
             self.error = Some(error);
         }
+        crate::ui::lanes::parameter_deactivate(self);
+        self.phoneme_focus = None;
         self.status = format!("Recorded {count} MIDI notes.");
     }
 }

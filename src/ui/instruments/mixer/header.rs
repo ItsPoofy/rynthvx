@@ -28,7 +28,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, color: Color32, fit: 
         .iter()
         .position(|id| *id == app.editor.track)
         .unwrap_or(0);
-    // Instrument X 1113440: centered 244 x 32 preset row; close button in a 48px lane.
+    // Centered 244 x 32 preset row; close button occupies a 48 px right lane.
     let presets = Rect::from_center_size(rect.center(), vec2(244.0, 32.0) * fit);
     for (x, enabled, direction, icon, label) in [
         (14.0, index > 0, -1, Icon::ChevronLeft, "Previous Track"),

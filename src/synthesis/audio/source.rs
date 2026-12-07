@@ -51,6 +51,28 @@ impl AudioLayer {
             (first + (last - first) * fraction) * gains[c]
         })
     }
+
+    pub(crate) fn sample_components_with_gains(
+        &self,
+        position: f64,
+        gains: [f32; 2],
+    ) -> ([f32; 2], [f32; 2]) {
+        if self.audio.components_parts().is_none() || self.mic_gains.is_some() {
+            return (self.sample_with_gains(position, gains), [0.0; 2]);
+        }
+        if position < self.start_frame as f64 || position >= self.end_frame() as f64 {
+            return ([0.0; 2], [0.0; 2]);
+        }
+        let local = position - self.start_frame as f64;
+        let a = self.source_start + local.floor() as usize;
+        let b = (a + 1).min(self.source_start + self.frames - 1);
+        let fraction = local.fract() as f32;
+        let [pa, aa] = self.audio.voice_sample(a);
+        let [pb, ab] = self.audio.voice_sample(b);
+        let p = pa + (pb - pa) * fraction;
+        let asp = aa + (ab - aa) * fraction;
+        ([p * gains[0], p * gains[1]], [asp * gains[0], asp * gains[1]])
+    }
 }
 
 #[derive(Clone, Default)]

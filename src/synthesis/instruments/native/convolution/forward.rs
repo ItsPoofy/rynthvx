@@ -51,8 +51,7 @@ impl Key {
     }
 }
 
-/// The 1.1.0b1 float convolution leaf (RVA 0x86df90) starts at the bias and
-/// visits taps and input channels in order. Packed weights live with the model.
+/// Float convolution leaf starting at the bias and visiting taps and input channels in order.
 pub(crate) struct Forward {
     key: Key,
     projections: Vec<Linear>,

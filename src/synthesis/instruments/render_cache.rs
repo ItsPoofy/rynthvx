@@ -25,7 +25,7 @@ use std::{
 const MEMORY_BYTES: usize = 512 << 20;
 const MAGIC: &[u8; 4] = b"RVI1";
 /// Bump whenever instrument rendering changes its output, so older cached renders stop matching.
-const RENDER_VERSION: u32 = 8;
+const RENDER_VERSION: u32 = 10;
 
 #[derive(Clone)]
 pub(super) struct Rendered {

@@ -2,7 +2,7 @@ use crate::ui::theme::*;
 use eframe::egui::*;
 
 pub(super) fn show(ui: &mut Ui, labels: [(&str, &'static [u8]); 3]) -> Option<usize> {
-    // Inst X 1.1.0b1, 111c1a0: three columns, four-pixel gaps, 56-pixel rows.
+    // Grid card metrics: three columns, four-pixel gaps, 56-pixel rows.
     let width = ((ui.available_width() - 8.0) / 3.0).max(1.0);
     let label_size = 11.0;
     let widest_label = labels

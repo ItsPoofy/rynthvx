@@ -1,4 +1,4 @@
-pub(super) struct Guard(u32);
+pub(crate) struct Guard(u32);
 impl Guard {
     pub fn enter() -> Self {
         #[cfg(target_arch="x86_64")]

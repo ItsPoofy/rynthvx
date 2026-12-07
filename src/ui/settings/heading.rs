@@ -6,8 +6,7 @@ pub(super) struct TitleRow {
     pub controls: Rect,
 }
 
-// SV2 settings.css: .title-row and h2. The heading has 8px vertical
-// margins; controls share its center line.
+// Heading row: 8 px vertical margins, with controls sharing its center line.
 pub(super) fn show(ui: &mut Ui, title: &str) -> TitleRow {
     let text = ui
         .painter()
@@ -36,8 +35,7 @@ pub(super) fn show(ui: &mut Ui, title: &str) -> TitleRow {
 
 pub(super) fn dialog_title(ui: &Ui, header: Rect, title: &str) {
     let painter = ui.painter();
-    // SV2 bba8e0 submits its Settings heading at size 18. Center the visible
-    // title, including descenders, on the same line as the icon.
+    // Submit Settings heading at size 18 and center its visible bounds on the icon line.
     let font = FontId::new(18.0, crate::ui::theme::section_title_font().family);
     let text = painter.layout_no_wrap(title.to_owned(), font, crate::ui::theme::TEXT());
     let text_top = header.center().y - text.mesh_bounds.center().y;

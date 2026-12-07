@@ -6,7 +6,7 @@ use crate::{
 use eframe::egui::*;
 use std::collections::BTreeSet;
 
-// SV2 b06740: a full-height 10 px mouse target. 8a97f0 paints its rightmost 8 px.
+// Full-height 10 px drag target with 8 px painted color strip.
 pub(super) const HIT_WIDTH: f32 = 10.0;
 const COLOR_INSET: f32 = 2.0;
 
@@ -30,7 +30,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, header: Rect, track: &Track) {
     ui.painter()
         .rect_filled(color_rect, 0, TrackColors::new(track).accent);
 
-    // SV2 8a97f0: two columns of three 1 px grip dots, four pixels apart vertically.
+    // Paint two columns of three 1 px grip dots spaced 4 px apart vertically.
     if ui.rect_contains_pointer(header) || response.dragged_by(PointerButton::Primary) {
         let center = color_rect.center();
         for x in [-1.5, 1.5] {
@@ -91,7 +91,7 @@ pub(in crate::ui) fn finish_drag(app: &mut App, ui: &Ui, rows: &[(EntityId, Rect
         || drag.selection != app.editor.selected_tracks
         || (!held && !released);
     let source = rows.iter().position(|(id, _)| *id == drag.track);
-    // SV2 b44410 uses the captured pointer's vertical position, independent of its X.
+    // Resolve drop slot from the captured pointer's vertical position only.
     let target = pointer
         .filter(|pointer| ui.clip_rect().y_range().contains(pointer.y))
         .and_then(|pointer| {
@@ -109,7 +109,7 @@ pub(in crate::ui) fn finish_drag(app: &mut App, ui: &Ui, rows: &[(EntityId, Rect
             } else {
                 rows[target].1.bottom()
             };
-            // SV2 b481d0 produces a 1 px boundary; b0a410 expands it by 1 px on each side.
+            // 1 px target boundary expanded by 1 px on each side (3 px total).
             let top = (boundary - f32::from(target > source) - 1.0).clamp(
                 ui.clip_rect().top(),
                 (ui.clip_rect().bottom() - 3.0).max(ui.clip_rect().top()),
@@ -118,7 +118,7 @@ pub(in crate::ui) fn finish_drag(app: &mut App, ui: &Ui, rows: &[(EntityId, Rect
                 pos2(ui.max_rect().left(), top),
                 vec2(ui.max_rect().width(), 3.0),
             );
-            // SV2 theme 0xff0b002: translucent blue insertion highlight.
+            // Translucent blue insertion highlight.
             ui.painter().rect_filled(
                 marker,
                 0,

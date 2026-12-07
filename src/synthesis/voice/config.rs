@@ -315,8 +315,7 @@ impl VoiceConfiguration {
         let f0_configs = Sv1F0ModelConfig::parse(fields.remove("f0model-configs").as_deref())?;
         let hdvm = fields.remove(".hdvm").is_some_and(|value| value == "true");
         let arpabet_twdw = fields.remove(".arpabet-twdw").is_some_and(|value| value == "true");
-        // SV1's metadata reader checks resource presence for these capability
-        // markers (43daf0 -> 270070), rather than parsing their text as booleans.
+        // Check resource presence for these capability markers rather than parsing text as booleans.
         let f0_vibmod = fields.remove(".feature_f0_vibmod").is_some();
         let f0_orn = fields.remove(".feature_f0_orn").is_some();
         let timbre_enhancement = fields.remove(".feature_timbre_enhancement").is_some();

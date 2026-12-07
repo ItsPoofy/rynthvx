@@ -1,5 +1,5 @@
-//! Contextual callouts appear on a relevant event, independently of hover hints.
-//! Native SV2 b0fd00 gates them by preference; b0eb10 supplies the dismissal checkbox.
+//! Contextual callouts appear on a relevant event, independently of hover hints,
+//! gated by user preference and featuring a dismissal checkbox.
 mod callout;
 
 use crate::{app::App, synthesis::voice::VoiceFamily, ui::state::Column};

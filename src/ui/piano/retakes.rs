@@ -44,8 +44,8 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, canvas: Rect, groups: &[SceneGrou
             let left = x_at(canvas, &app.view.piano, crate::model::beats(start));
             let right = x_at(canvas, &app.view.piano, crate::model::beats(end));
             let width = (right - left).max(0.0);
-            // R3 b70930: reserve up to 24 px for the icon; show the number
-            // with 7–30 px left, the full label with 31+, and no text below 7.
+            // Reserve up to 24 px for the icon; show the number with 7–30 px left,
+            // the full label with 31+, and no text below 7 px.
             let icon_width = width.min(24.0);
             let text_width = width - icon_width;
             let text = if takes.active_take_id == 0 || text_width < 7.0 {

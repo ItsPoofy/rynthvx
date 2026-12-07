@@ -74,8 +74,8 @@ pub fn apply_sv1_migration(
         }
     }
 
-    // R3 converts each track's main group, then the groups its references
-    // place, each group once through the first reference it meets (RVA ac7c70).
+    // Convert each track's main group, then the groups its references
+    // place, each group once through the first reference encountered.
     let mut converted = BTreeSet::new();
     for track in 0..project.tracks.len() {
         let main_ref = &project.tracks[track].main_ref;
@@ -156,8 +156,8 @@ fn migrate_group(
         Vec::new()
     };
 
-    // R3 samples the deviation spans after the manual intervals have cleared
-    // their part of the pitch deviation (RVA ac84c0).
+    // Sample the deviation spans after the manual intervals have cleared
+    // their part of the pitch deviation.
     if !manual_intervals.is_empty() {
         let points = manual_points(&Sv1PitchEvaluator::new(group, time, context), &manual_intervals);
         apply_manual_points(group, points, &manual_intervals);

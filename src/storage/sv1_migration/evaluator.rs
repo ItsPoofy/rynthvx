@@ -1,25 +1,24 @@
-//! R2 manual pitch as R3 samples it while converting an R2 project
-//! (RVA aaeec0): the note transition curve (RVA aad4a0), the note vibrato
-//! (RVA aacf40) scaled by the vibrato envelope, and the pitch deviation.
+//! Evaluates legacy manual pitch during project conversion: the note transition
+//! curve, note vibrato scaled by the vibrato envelope, and the pitch deviation.
 
 use crate::model::{Automation, Group, Note, QUARTER, TimeAxis};
 use serde_json::{Map, Value};
 
-/// Per-tick vibrato rate R3 uses for notes without their own frequency.
-/// R3 does not scale it by tempo, so it is 5 Hz only at 120 BPM (RVA aacb00).
+/// Per-tick vibrato rate used for notes without their own frequency.
+/// Fixed relative to ticks (not scaled by tempo), giving 5 Hz at 120 BPM.
 const DEFAULT_VIBRATO_CYCLES_PER_TICK: f64 = 3.543_083_900_226_757_2e-9;
-/// Shortest transition window (RVA aad4a0).
+/// Shortest transition window.
 const MIN_TRANSITION_TICKS: f64 = (QUARTER / 256) as f64;
-/// Shortest vibrato fade (RVA aacf40).
+/// Shortest vibrato fade.
 const MIN_VIBRATO_FADE_TICKS: i64 = QUARTER / 128;
-/// R3 writes pi with this precision in its vibrato phase (RVA aacf40).
+/// Truncated pi precision used in the legacy vibrato phase calculation.
 #[allow(clippy::approx_constant)]
 const VIBRATO_PI: f64 = 3.14159;
 
 /// Everything outside the group that its pitch depends on, taken from the
-/// first reference R3 converts the group through (RVA ac7c70).
+/// first reference converted for the group.
 pub(super) struct GroupContext {
-    /// Voice of the reference, then of its track (RVA ab4730).
+    /// Voice of the reference, then of its track.
     pub voices: [Option<Map<String, Value>>; 2],
     pub offset: i64,
     /// The track's own pitch deviation and vibrato envelope, which R3 adds to
@@ -34,8 +33,7 @@ pub(super) struct TrackCurves {
 }
 
 impl GroupContext {
-    /// Voice-level R2 note default, or R3's fallback when neither voice sets
-    /// it (RVA ab4730).
+    /// Voice-level note default, or the fallback when neither voice sets it.
     fn voice_default(&self, key: &str, fallback: f64) -> f64 {
         self.voices
             .iter()
@@ -144,9 +142,9 @@ impl<'a> Sv1PitchEvaluator<'a> {
         })
     }
 
-    /// R3 writes each note's vibrato over the previous ones, so the last note
-    /// covering `tick` decides it. A note's vibrato runs into the next note's
-    /// timing offset (RVA aacf40).
+    /// Each note's vibrato overwrites earlier notes, so the last note
+    /// covering `tick` takes precedence. A note's vibrato runs into the next note's
+    /// timing offset.
     fn vibrato(&self, tick: i64) -> f64 {
         let last = self.notes.partition_point(|note| note.start <= tick);
         for index in (0..last).rev() {
@@ -172,8 +170,7 @@ impl<'a> Sv1PitchEvaluator<'a> {
     }
 }
 
-/// R3 resolves each R2 note value from the note, then the voices, then its
-/// own fallback (RVA ab4540, aabe80, aacb00).
+/// Resolves each legacy note value from the note, then the voices, then the fallback.
 fn eval_note(note: &Note, time: &TimeAxis, context: &GroupContext) -> Option<PitchEvalNote> {
     let end = note.onset.checked_add(note.duration)?;
     let position = note.onset.saturating_add(context.offset);

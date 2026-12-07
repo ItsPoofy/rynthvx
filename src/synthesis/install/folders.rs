@@ -9,7 +9,7 @@ pub enum Kind {
     R3Voice,
     /// R2 AI voices from `.sfpk` packages: `<voice name>/info.nofs`.
     R2Voice,
-    /// R2 AI Flat voices from `.sfpk` packages: `<voice name>/info.nofs`.
+    /// Legacy custom-edition AI voices from `.sfpk` packages: `<voice name>/info.nofs`.
     R2FlatVoice,
     /// Instruments: `<instrument id>/<revision>/*.dnni`.
     Instrument,

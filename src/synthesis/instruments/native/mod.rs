@@ -39,6 +39,7 @@ mod tensor;
 mod vocabulary;
 
 pub(super) use catalog::scan;
+pub(super) use ensemble::{preview_pitch, display_notes};
 pub(super) use wave_replacement::open_waveform;
 pub(super) use ensemble::{EnsembleStream, PreparedGroup, prepare, prepare_group, start_window};
 pub(super) use render::{PartialPlan, block_hashes, partial_eval_window};

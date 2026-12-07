@@ -1,5 +1,6 @@
 use super::{
     child,
+    control_hints::hint,
     icons::{Icon, IconButton},
     label,
     state::DragPayload,
@@ -59,6 +60,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let create = ui.add(
                 IconButton::new(Icon::Plus, crate::i18n::t("Create Track"))
+                    .control_hint(hint("Add Tracks", "Click here to add a new track."))
                     .size(vec2(23.0, 24.0))
                     .icon_size(17.0),
             );
@@ -66,6 +68,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             if ui
                 .add(
                     IconButton::new(Icon::TempoTracks, crate::i18n::t("Show / Hide Tempo and Time Signature Tracks"))
+                        .control_hint(hint(
+                            "Tempo/Signature Lanes",
+                            "Click here to show/hide the tempo and time signature lanes.",
+                        ))
                         .size(vec2(24.0, 24.0))
                         .icon_size(17.0)
                         .selected(app.show_time_tracks)

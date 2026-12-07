@@ -7,6 +7,7 @@ pub use keyboard::shortcuts;
 
 use super::{
     child,
+    control_hints::{hint, hint_with_shortcut},
     icons::{Icon, IconButton},
     theme::*,
 };
@@ -40,7 +41,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             .clicked()
         {
             app.stop_midi_recording(true);
-            app.editor.transport.toggle();
+            if !app.plugin_requests_host_play_toggle() {
+                app.editor.transport.toggle();
+            }
         }
         if ui
             .add(button(Icon::Stop, crate::i18n::t("Stop (Ctrl+Space)")))
@@ -48,6 +51,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             .clicked()
         {
             app.stop_midi_recording(true);
+            if app.is_host_transport_linked() {
+                app.host.push_command(crate::plugin::HostCommand::RequestHostPlayback(false));
+            }
             app.editor.transport.stop();
         }
         let recording = app.recording.active();
@@ -57,51 +63,72 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         ).clicked() {
             app.toggle_midi_recording();
         }
-        let transport = &mut app.editor.transport;
         if ui.add(button(Icon::Rewind, crate::i18n::t("Seek to the Beginning"))).clicked() {
-            transport.position = 0;
+            app.editor.transport.position = 0;
+            app.plugin_seek_to(0.0);
         }
         if ui.add(button(Icon::Forward, crate::i18n::t("Seek to the End"))).clicked() {
-            transport.position = app.editor.project.end();
+            let end_pos = app.editor.project.end();
+            app.editor.transport.position = end_pos;
+            let secs = app.editor.project.time.seconds_at(end_pos);
+            app.plugin_seek_to(secs);
         }
         if ui
             .add(
                 button(Icon::Loop, crate::i18n::t("Show Loop Markers / Loop Playback"))
-                    .selected(transport.looping)
+                    .control_hint(hint_with_shortcut(
+                        "Loop Mode",
+                        "Alt+L",
+                        "Turn on/off the loop region for playback.",
+                    ))
+                    .selected(app.editor.transport.looping)
                     .background(BACKGROUND()),
             )
             .clicked()
         {
-            transport.looping = !transport.looping;
-            app.preferences.looping=transport.looping;
+            app.editor.transport.looping = !app.editor.transport.looping;
+            app.preferences.looping = app.editor.transport.looping;
+            app.plugin_set_loop(app.editor.transport.looping);
         }
+        let transport = &mut app.editor.transport;
         ui.add_space(22.0);
         let position = transport.position;
         let time = &app.editor.project.time;
         let meter = time.meter_at(time.bar_at(position).0);
         let meter_index = meter.index;
-        if display(
-            ui,
-            &format!("{}/{}", meter.numerator, meter.denominator),
-            46.0,
-            left_corners(),
-        )
-        .on_hover_text(crate::i18n::t("Edit Current Time Signature"))
-        .clicked()
+        let tempo_locked = app.host.effective_sync_tempo_with_host();
+        if ui
+            .add_enabled_ui(!tempo_locked, |ui| {
+                display(
+                    ui,
+                    &format!("{}/{}", meter.numerator, meter.denominator),
+                    46.0,
+                    left_corners(),
+                )
+            })
+            .inner
+            .on_hover_text(crate::i18n::t("Edit Current Time Signature"))
+            .on_disabled_hover_text(crate::i18n::t("Synchronized with host tempo"))
+            .clicked()
         {
             super::time_edit::open(app, super::time_edit::Target::Meter(meter_index));
         }
         ui.add_space(1.0);
-        if app.bpm_edit.is_some() {
+        if app.bpm_edit.is_some() && !tempo_locked {
             super::tempo_input::show(app, ui);
-        } else if display(
-            ui,
-            &format!("{:.2}", app.editor.project.time.bpm_at(position)),
-            super::tempo_input::WIDTH,
-            CornerRadius::ZERO,
-        )
-        .on_hover_text(crate::i18n::t("Edit Current Tempo"))
-        .clicked()
+        } else if ui
+            .add_enabled_ui(!tempo_locked, |ui| {
+                display(
+                    ui,
+                    &format!("{:.2}", app.editor.project.time.bpm_at(position)),
+                    super::tempo_input::WIDTH,
+                    CornerRadius::ZERO,
+                )
+            })
+            .inner
+            .on_hover_text(crate::i18n::t("Edit Current Tempo"))
+            .on_disabled_hover_text(crate::i18n::t("Synchronized with host tempo"))
+            .clicked()
         {
             super::tempo_input::open(app, position, ui.ctx());
         }
@@ -115,6 +142,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             38.0,
             21.0,
             true,
+            Some(hint_with_shortcut(
+                "Metronome",
+                "Alt+M",
+                "Turn on/off a metronome sound that will play at every beat.",
+            )),
         )
         .clicked()
         {
@@ -143,6 +175,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             34.0,
             20.0,
             false,
+            Some(hint(
+                "Reset Playhead When Pausing",
+                "Turn this on to return the playhead to its original position when pausing the playback.",
+            )),
         )
         .clicked()
         {
@@ -158,6 +194,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             34.0,
             20.0,
             true,
+            None,
         );
         if follow.clicked() {
             app.preferences.follow_playhead = !app.preferences.follow_playhead;

@@ -206,6 +206,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ara2_sys"
+version = "0.1.0"
+dependencies = [
+ "vst3",
+]
+
+[[package]]
 name = "arboard"
 version = "3.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -694,6 +701,12 @@ checksum = "2ec7c5eb7a16992b1904d76c517d170ab353b0e0b3d5a0c81a8a0cd1037893cf"
 dependencies = [
  "bytemuck",
 ]
+
+[[package]]
+name = "com-scrape-types"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5ce183b975b8fc736a20919c4002717255fbd867df575c792aeefa9a56a73ad0"
 
 [[package]]
 name = "combine"
@@ -3238,8 +3251,63 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "rynthv_ara_vst3"
+version = "1.1.0"
+dependencies = [
+ "ara2_sys",
+ "rynthv_vst3_common",
+ "rynthvx",
+ "serde",
+ "serde_json",
+ "uuid",
+ "vst3",
+]
+
+[[package]]
+name = "rynthv_plugin_test"
+version = "1.1.0"
+dependencies = [
+ "ara2_sys",
+ "rynthv_vst3_common",
+ "rynthvx",
+ "serde",
+ "serde_json",
+ "vst3",
+ "windows",
+]
+
+[[package]]
+name = "rynthv_plugin_vst3"
+version = "1.1.0"
+dependencies = [
+ "rynthv_vst3_common",
+ "rynthvx",
+ "serde",
+ "serde_json",
+ "vst3",
+]
+
+[[package]]
+name = "rynthv_vst3_common"
+version = "1.1.0"
+dependencies = [
+ "arboard",
+ "eframe",
+ "egui_extras",
+ "pollster 0.4.0",
+ "raw-window-handle",
+ "rynthvx",
+ "serde",
+ "serde_json",
+ "uuid",
+ "vst3",
+ "wgpu",
+ "windows",
+]
+
+[[package]]
 name = "rynthvx"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "arboard",
  "blake3",
@@ -4049,6 +4117,15 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vst3"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e31e3fe7a6f028ded8c5a9984cf283319e6dc63572c9b71da1d4ee9d71d3b6bf"
+dependencies = [
+ "com-scrape-types",
+]
 
 [[package]]
 name = "walkdir"

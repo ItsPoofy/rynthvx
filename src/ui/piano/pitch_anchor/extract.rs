@@ -1,3 +1,5 @@
+mod instrument;
+
 use crate::{
     app::App,
     model::{GroupRef, PitchControl, PitchPoint, QUARTER},
@@ -45,6 +47,9 @@ pub(super) fn extract(
     let mut result = Vec::new();
     if time.0 > time.1 || !pitch.0.is_finite() || !pitch.1.is_finite() || pitch.0 > pitch.1 {
         return result;
+    }
+    if app.editor.current_track().is_instrument() {
+        return instrument::extract(app, reference, Bounds { time, pitch });
     }
     let owner = OwnerId::new(reference.id);
     let Some(group) = app.editor.project.group(&reference.group_id) else {

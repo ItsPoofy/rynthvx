@@ -277,14 +277,68 @@ impl<'a> MixSampler<'a> {
     }
 
     pub fn sample(&mut self, position: f64) -> Option<[f32; 2]> {
+        let mut output = [0.0; 2];
+        self.sample_internal(position, |_, primary, aspiration| {
+            output[0] += primary[0] + aspiration[0];
+            output[1] += primary[1] + aspiration[1];
+        })?;
+        Some(output)
+    }
+
+    pub(crate) fn sample_routed(
+        &mut self,
+        position: f64,
+        isolate_aspiration: bool,
+        per_track: bool,
+        mut track_bus: impl FnMut(u64) -> usize,
+        out_buses: &mut [[f32; 2]],
+    ) -> bool {
+        let bus_count = out_buses.len();
+        if bus_count == 0 {
+            return true;
+        }
+        self.sample_internal(position, |track_id, primary, aspiration| {
+            if per_track {
+                let slot = if track_id == 0 { 0 } else { track_bus(track_id) };
+                if isolate_aspiration {
+                    let p_bus = (slot * 2).min(bus_count - 1);
+                    let a_bus = (slot * 2 + 1).min(bus_count - 1);
+                    out_buses[p_bus][0] += primary[0];
+                    out_buses[p_bus][1] += primary[1];
+                    out_buses[a_bus][0] += aspiration[0];
+                    out_buses[a_bus][1] += aspiration[1];
+                } else {
+                    let bus = slot.min(bus_count - 1);
+                    out_buses[bus][0] += primary[0] + aspiration[0];
+                    out_buses[bus][1] += primary[1] + aspiration[1];
+                }
+            } else if isolate_aspiration {
+                out_buses[0][0] += primary[0];
+                out_buses[0][1] += primary[1];
+                let asp_bus = 1.min(bus_count - 1);
+                out_buses[asp_bus][0] += aspiration[0];
+                out_buses[asp_bus][1] += aspiration[1];
+            } else {
+                out_buses[0][0] += primary[0] + aspiration[0];
+                out_buses[0][1] += primary[1] + aspiration[1];
+            }
+        })
+        .is_some()
+    }
+
+    fn sample_internal(
+        &mut self,
+        position: f64,
+        mut sink: impl FnMut(u64, [f32; 2], [f32; 2]),
+    ) -> Option<()> {
         let frame_idx = position.floor() as usize;
         if self.source.pending.iter().any(|r| r.contains(&frame_idx)) {
             return None;
         }
-        let mut output = match &self.source.piano {
-            Some(piano) => piano.sample(position)?,
-            None => [0.0; 2],
-        };
+        if let Some(piano) = &self.source.piano {
+            let s = piano.sample(position)?;
+            sink(0, s, [0.0; 2]);
+        }
         let coeff = self.gain_coeff;
         for (vocal_source, vocal_state) in self.source.vocals.iter().zip(&mut self.state.vocals) {
             let sample = {
@@ -299,8 +353,11 @@ impl<'a> MixSampler<'a> {
             let smoothed = vocal_state.gains.get_or_insert(target);
             smoothed[0] += (target[0] - smoothed[0]) * coeff;
             smoothed[1] += (target[1] - smoothed[1]) * coeff;
-            output[0] += sample[0] * smoothed[0];
-            output[1] += sample[1] * smoothed[1];
+            sink(
+                vocal_source.track_id,
+                [sample[0] * smoothed[0], sample[1] * smoothed[1]],
+                [0.0; 2],
+            );
         }
         for active in &self.state.active_layers {
             let layer = &self.source.layers[active.index];
@@ -313,9 +370,8 @@ impl<'a> MixSampler<'a> {
             {
                 continue;
             }
-            let sample = layer.sample_with_gains(position, *smoothed);
-            output[0] += sample[0];
-            output[1] += sample[1];
+            let (p, a) = layer.sample_components_with_gains(position, *smoothed);
+            sink(layer.track_id, p, a);
         }
         for (morph, morph_state) in self.source.morphs.iter().zip(&mut self.state.morphs) {
             let seq = morph.seq();
@@ -334,20 +390,21 @@ impl<'a> MixSampler<'a> {
             let smoothed = morph_state.gains.get_or_insert(target);
             smoothed[0] += (target[0] - smoothed[0]) * coeff;
             smoothed[1] += (target[1] - smoothed[1]) * coeff;
-            output[0] += raw[0] * smoothed[0];
-            output[1] += raw[1] * smoothed[1];
+            sink(
+                morph.track_id,
+                [raw[0] * smoothed[0], raw[1] * smoothed[1]],
+                [0.0; 2],
+            );
         }
         for effect in &mut self.state.effects {
-            let sample = effect.sample(position, coeff, self.drop_tx)?;
-            output[0] += sample[0];
-            output[1] += sample[1];
+            let (p, a) = effect.sample_components(position, coeff, self.drop_tx)?;
+            sink(effect.source.track_id, p, a);
         }
         if let Some(metronome) = &mut self.metronome {
             let click = metronome.sample(position);
-            output[0] += click;
-            output[1] += click;
+            sink(0, [click, click], [0.0; 2]);
         }
-        Some(output)
+        Some(())
     }
 }
 

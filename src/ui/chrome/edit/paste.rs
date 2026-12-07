@@ -134,7 +134,12 @@ fn paste_text(app: &mut App, ctx: &Context, text: &str) {
         return;
     }
     let target = app.editor.note_paste_target();
-    if !content.notes.is_empty() || !content.groups.is_empty() {
+    if !app.editor.group_focus
+        && crate::ui::lanes::parameter_active(app)
+        && content.parameters.values().any(|curve| !curve.points.is_empty())
+    {
+        crate::ui::lanes::parameter_paste_text(app, text);
+    } else if !content.notes.is_empty() || !content.groups.is_empty() {
         if super::paste_options::queue(app, ctx, text, target, None) {
             return;
         }

@@ -1,7 +1,7 @@
 use crate::ui::{child, theme::*};
 use eframe::egui::*;
 
-// SV2 settings.css: .title-row, .setting and .key-binding-button.
+// Row and key-binding button metrics.
 const CONTROL_HEIGHT: f32 = 28.0;
 const KEY_WIDTH: f32 = 150.0;
 

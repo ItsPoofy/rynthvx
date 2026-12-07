@@ -20,47 +20,8 @@ pub struct EnsembleStream {
     players: usize,
 }
 
-fn fnv(bytes: &[u8], mut state: u64) -> u64 {
-    for &byte in bytes {
-        state = (state ^ u64::from(byte)).wrapping_mul(0x100000001b3);
-    }
-    state
-}
-fn combine(a: u64, b: u64) -> u64 {
-    a ^ b
-        .wrapping_add(a << 6)
-        .wrapping_add(a >> 2)
-        .wrapping_add(0x9e3779b9)
-}
-fn pitch_offsets(notes: &[Note], member: u32) -> Result<Vec<f64>> {
-    let raw = notes
-        .iter()
-        .map(|note| {
-            if note.duration_ticks == 0 {
-                return Err("Instrument ensemble requires original note duration".into());
-            }
-            let pitch = note.pitch as f32;
-            let pitch = if pitch == 0. { 0. } else { pitch };
-            let a = fnv(&note.duration_ticks.to_le_bytes(), 0xcbf29ce484222325);
-            let b = fnv(&pitch.to_le_bytes(), 0xcbf29ce484222325);
-            let seed = note.pitch_seed.wrapping_add(member.wrapping_mul(7919));
-            let h = combine(combine(a, b), fnv(&seed.to_le_bytes(), 0xffff9ce484222325));
-            let draw = (h.wrapping_mul(0x5deece66d).wrapping_add(11) >> 16) as u32;
-            Ok(((draw as f32 * 2f32.powi(-32)).min(0.999_999_9) - 0.5) as f64)
-        })
-        .collect::<Result<Vec<_>>>()?;
-    Ok(notes
-        .iter()
-        .enumerate()
-        .map(|(i, n)| {
-            let mut total = 0f64;
-            for delta in -2isize..=2 {
-                total += raw[(i as isize + delta).clamp(0, raw.len() as isize - 1) as usize];
-            }
-            (total * f64::from(n.pitch_dispersion)) / 5.
-        })
-        .collect())
-}
+mod spread;
+use spread::offsets as pitch_offsets;
 
 pub(crate) struct PreparedGroup {
     pub main: Arc<Archive>,
@@ -69,6 +30,38 @@ pub(crate) struct PreparedGroup {
     pub frames: usize,
     pub players: usize,
     pub controls: Vec<EffectiveNote>,
+}
+
+/// Display metadata uses exactly the same voice partition and ensemble offsets as preparation.
+pub(crate) fn display_notes(
+    values: &[serde_json::Value], players: usize,
+) -> Result<Vec<Vec<super::super::pitch::DisplayNote>>> {
+    let mut notes = values.iter().cloned().map(serde_json::from_value)
+        .collect::<std::result::Result<Vec<Note>, _>>().map_err(|error| error.to_string())?;
+    let mut result = Vec::new();
+    for (voice_index, voice) in super::score::partition(&mut notes).into_iter().enumerate() {
+        let input = voice.iter().map(|&index| notes[index].clone()).collect::<Vec<_>>();
+        for member in 0..players {
+            let offsets = if players > 1 { pitch_offsets(&input, voice_index as u32 * 100 + member as u32)? }
+                else { vec![0.0; input.len()] };
+            result.push(input.iter().zip(offsets).map(|(note, offset)| {
+                let compiled = if players > 1 { (f64::from(note.pitch as f32) + offset) as f32 }
+                    else { note.pitch as f32 };
+                super::super::pitch::DisplayNote { start: note.start, length: note.length,
+                    compiled, restored: note.pitch + offset }
+            }).collect());
+        }
+    }
+    Ok(result)
+}
+
+pub(crate) fn preview_pitch(
+    group: &PreparedGroup,
+    cancel: Arc<AtomicBool>,
+) -> Result<Vec<Vec<f32>>> {
+    super::compute::map(&group.members, cancel.clone(), |member| {
+        render::preview_pitch(member, &group.main, cancel.clone())
+    })
 }
 
 pub(crate) fn prepare_group(
@@ -90,18 +83,7 @@ pub(crate) fn prepare_group(
         .map_err(|e| format!("Instrument score: {e}"))?;
     super::score::validate(&notes)?;
     super::score::assign_performance_origins(&mut notes);
-    let voices = super::super::polyphony::voices(
-        &notes
-            .iter()
-            .map(|note| {
-                (
-                    note.start as i64,
-                    (note.start + note.length) as i64,
-                    note.pitch,
-                )
-            })
-            .collect::<Vec<_>>(),
-    );
+    let voices = super::score::partition(&mut notes);
     let frames = notes
         .iter()
         .map(|note| note.start + note.length)
@@ -122,52 +104,20 @@ pub(crate) fn prepare_group(
         None => main.clone(),
     };
     let indices: Vec<_> = (0..voices.len() * players).collect();
-    // 1.1.0b1 constructor 91ae0 dispatches member preparation through
-    // parallel range body 13a830, retaining one stream state per member.
+    // Dispatch member preparation in parallel, retaining one stream state per member.
     let prepared = super::compute::map(&indices, cancel.clone(), |&index| {
         let member = index % players;
-        let voice = &voices[index / players];
+        let voice_index = index / players;
+        let voice = &voices[voice_index];
         let mut input: Vec<_> = voice.iter().map(|&index| notes[index].clone()).collect();
-        if voices.len() > 1 {
-            let exact_connections: Vec<_> = input
-                .iter()
-                .map(|note| (note.linked_before, note.linked_after))
-                .collect();
-            for note in &mut input {
-                note.linked_before = false;
-                note.linked_after = false;
-            }
-            let rows: Vec<_> = input
-                .iter()
-                .map(|note| {
-                    (
-                        note.start as i64,
-                        (note.start + note.length) as i64,
-                        note.pitch,
-                    )
-                })
-                .collect();
-            for (left, right) in super::super::polyphony::connected_pairs(&rows) {
-                if exact_connections[left].1 && exact_connections[right].0 {
-                    input[left].linked_after = true;
-                    input[right].linked_before = true;
-                }
-            }
-        }
         if players > 1 {
-            let offsets = pitch_offsets(&input, member as u32)?;
+            let offsets = pitch_offsets(&input, voice_index as u32 * 100 + member as u32)?;
             for (note, offset) in input.iter_mut().zip(offsets) {
                 note.pitch = ((note.pitch as f32 as f64 + offset) as f32) as f64;
-                let delta = (member as u32).wrapping_mul(7919);
-                for seed in [
-                    &mut note.pitch_seed,
-                    &mut note.timbre_seed,
-                    &mut note.articulation_seed,
-                    &mut note.dynamics_seed,
-                ] {
-                    *seed = seed.wrapping_add(delta);
-                }
             }
+        }
+        for note in &mut input {
+            note.apply_member_seed(voice_index as u32, member as u32);
         }
         render::prepare_member_inputs(
             settings,
@@ -181,16 +131,18 @@ pub(crate) fn prepare_group(
             frames,
         )
     })?;
-    let mut controls = vec![None; notes.len()];
+    let mut controls = notes.iter().map(|note| EffectiveNote {
+        id: note.id,
+        dynamic: note.dynamic,
+        articulations: note.articulations.clone(),
+        vibrato_hz: note.vibrato_hz,
+        vibrato_phase: note.vibrato_phase,
+    }).collect::<Vec<_>>();
     for (voice, member) in voices.iter().zip(prepared.iter().step_by(players)) {
         for (&index, control) in voice.iter().zip(&member.controls) {
-            controls[index] = Some(control.clone());
+            controls[index] = control.clone();
         }
     }
-    let controls = controls
-        .into_iter()
-        .collect::<Option<Vec<_>>>()
-        .ok_or("Instrument voices lost note controls")?;
     Ok(PreparedGroup {
         main,
         wave_archive,

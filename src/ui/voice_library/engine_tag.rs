@@ -2,7 +2,7 @@ use crate::synthesis::voice::{VoiceCatalogEntry, VoiceFamily};
 use eframe::egui::*;
 
 /// Engine label for R2 AI bundles, derived from the detected family rather than the revision number.
-/// Flat banks are custom builds with no SV2 repack, so they carry no engine tag.
+/// Unbundled directory banks have no repack metadata, so they carry no engine tag.
 pub(super) fn label(entry: &VoiceCatalogEntry) -> Option<&'static str> {
     if entry.database_id.starts_with("flat:") {return None;}
     match entry.family {
@@ -12,7 +12,7 @@ pub(super) fn label(entry: &VoiceCatalogEntry) -> Option<&'static str> {
     }
 }
 
-/// The voice card only marks SV1, since only SV1 changes the panel's controls.
+/// The voice card only marks the first-generation legacy tag, since only it changes panel controls.
 pub(super) fn card_label(entry: &VoiceCatalogEntry) -> Option<&'static str> {
     label(entry).filter(|tag| *tag == "SV1")
 }

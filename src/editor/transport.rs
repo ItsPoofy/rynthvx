@@ -55,6 +55,16 @@ impl Transport {
         self.start_position = 0;
         self.last = None;
     }
+
+    pub fn sync_host(&mut self, playing: bool, position_ticks: i64) {
+        let pos = position_ticks.max(0);
+        if playing && !self.playing {
+            self.start_position = pos;
+        }
+        self.playing = playing;
+        self.position = pos;
+        self.last = Some(Instant::now());
+    }
     pub fn script_stop(&mut self) {
         self.playing=false;self.position=self.start_position;self.last=None;
     }

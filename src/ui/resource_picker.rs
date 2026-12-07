@@ -82,7 +82,7 @@ pub(crate) fn tag(painter: &Painter, left_center: Pos2, text: &str) -> Rect {
 }
 
 pub fn card(ui: &mut Ui, selected: bool, enabled: bool, compact: bool) -> (Response, Rect, Rect) {
-    // Native SV2P: BF8A00 uses 76/40 px rows; BE0FF0 uses 64/32 px artwork.
+    // Standard/compact card sizes: 76/40 px rows with 64/32 px artwork.
     let height = if compact { 40.0 } else { 76.0 };
     let artwork_size = if compact { 32.0 } else { 64.0 };
     let (rect, response) = ui.allocate_exact_size(

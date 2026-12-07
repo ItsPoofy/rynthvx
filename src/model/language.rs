@@ -90,7 +90,7 @@ impl Language {
     }
 
     /// The language whose conditioning a voice sings this language with.
-    /// Vietnamese has no voice data of its own; SV2 voices sing it as Cantonese.
+    /// Vietnamese has no dedicated voice data; compatible voices sing it as Cantonese.
     pub fn model_language(self) -> Self {
         match self {
             Self::Vietnamese => Self::Cantonese,

@@ -18,6 +18,7 @@ pub(super) struct PitchStream {
     pub s4_begin: usize,
     pub s4_lead: usize,
     pub pitch: Vec<f32>,
+    pub display_midi: Vec<f32>,
     pub conditioning_pitch: Vec<f32>,
     pub phase_buf: Vec<f32>,
 }
@@ -115,6 +116,7 @@ impl PitchStream {
             s4_begin: prepared_begin,
             s4_lead: warm_begin(segment.start) - prepared_begin,
             pitch: Vec::new(),
+            display_midi: Vec::new(),
             conditioning_pitch: Vec::new(),
             phase_buf: Vec::new(),
         })
@@ -138,7 +140,9 @@ impl PitchStream {
         }
         // Pitch smoothing reads three future raw frames. The graph itself
         // derives all additional network context from its full island geometry.
-        let raw_end = (self.s4_begin + target + 3).min(self.prepared_end);
+        let raw_end = self.assembler.required_raw_end(
+            (self.s4_begin + target + 3).min(self.prepared_end),
+        );
         while self.assembler.raw_len() < raw_end - self.s4_begin {
             if cancel.load(Ordering::Acquire) {
                 return Err("Instrument pitch cancelled".into());
@@ -166,7 +170,7 @@ impl PitchStream {
             self.assembler.push_raw(&raw);
         }
         let previous = self.pitch.len();
-        self.assembler.assemble_until(target, &mut self.pitch);
+        self.assembler.assemble_until(target, &mut self.pitch, &mut self.display_midi);
         self.conditioning_pitch
             .extend(
                 self.pitch[previous..]

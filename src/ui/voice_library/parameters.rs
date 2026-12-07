@@ -1,4 +1,5 @@
 use crate::synthesis::parameters::{ParameterSpec, VOICE_CONTROLS};
+use crate::ui::control_hints::{Hint, ResponseHintExt, hint};
 use crate::ui::slider::{Appearance, Slider};
 use crate::{app::App, synthesis::voice::VoiceFamily};
 use eframe::egui::*;
@@ -83,6 +84,9 @@ pub(crate) fn control(app: &mut App, ui: &mut Ui, mut spec: ParameterSpec) {
             .appearance(appearance)
             .bipolar()
             .show(ui);
+            if let Some(hint_info) = control_hint(spec.key) {
+                output.response.clone().control_hint(ui, hint_info);
+            }
             if bounded
                 && !{
                     let (low, high) = crate::ui::lanes::accepted_parameter_range(
@@ -109,7 +113,7 @@ pub(crate) fn control(app: &mut App, ui: &mut Ui, mut spec: ParameterSpec) {
         }
         _ => {
             ui.add_enabled_ui(false, |ui| {
-                Slider::new(
+                let output = Slider::new(
                     ui.id().with(spec.key),
                     crate::i18n::t(spec.label),
                     0.,
@@ -120,7 +124,24 @@ pub(crate) fn control(app: &mut App, ui: &mut Ui, mut spec: ParameterSpec) {
                 .appearance(appearance)
                 .bipolar()
                 .show(ui);
+                if let Some(hint_info) = control_hint(spec.key) {
+                    output.response.control_hint(ui, hint_info);
+                }
             });
         }
+    }
+}
+
+fn control_hint(key: &str) -> Option<Hint> {
+    match key {
+        "consonantStrength" => Some(hint(
+            "Consonant Strength",
+            "Controls the overall strength of plosives and sibilants in the selected group(s).",
+        )),
+        "consonantDuration" => Some(hint(
+            "Consonant Duration",
+            "Scales the duration of plosives and sibilants in the selected group(s).",
+        )),
+        _ => None,
     }
 }

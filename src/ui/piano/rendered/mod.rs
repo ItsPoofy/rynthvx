@@ -1,4 +1,5 @@
 mod pitch;
+mod instrument_pitch;
 mod pitch_band;
 mod waveform;
 mod waveform_flash;
@@ -46,8 +47,11 @@ pub fn waveforms(app: &App, ui: &Ui, canvas: Rect, groups: &[SceneGroup]) {
 pub fn pitch_underlay(app: &App, ui: &Ui, canvas: Rect, groups: &[SceneGroup]) {
     if !app.show_pitch
         || app.piano_tool.is_pitch()
-        || app.editor.current_track().is_instrument()
     {
+        return;
+    }
+    if app.editor.current_track().is_instrument() {
+        instrument_pitch::draw(app, ui, canvas, groups, false);
         return;
     }
     paint_pitch(app, ui, canvas, groups, pitch::draw_underlay);
@@ -58,7 +62,7 @@ pub fn pitch(app: &App, ui: &Ui, canvas: Rect, groups: &[SceneGroup]) {
         return;
     }
     if app.editor.current_track().is_instrument() {
-        crate::ui::instruments::visuals::show(app, ui, canvas, true);
+        instrument_pitch::draw(app, ui, canvas, groups, true);
         return;
     }
     paint_pitch(app, ui, canvas, groups, pitch::draw_overlay);

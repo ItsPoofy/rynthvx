@@ -1,6 +1,6 @@
 const RING: usize = 1455;
 const AIR: [f32; 4] = [-0.001, -0.005, -0.03, -0.231];
-// SV2 0x8940 slews direction/gain vectors; 0x9d00 slews fractional delay reads.
+// Slew direction/gain vectors and fractional delay reads to avoid zipper noise.
 const VECTOR_STEP: f32 = f32::from_bits(0x39da740e);
 const DELAY_STEP: f64 = 0.01;
 

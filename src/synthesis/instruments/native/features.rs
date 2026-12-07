@@ -37,6 +37,7 @@ pub(crate) struct PitchFeatures {
     explicit_vibrato: bool,
     frames: usize,
     width: usize,
+    targets: Vec<f32>,
 }
 
 impl PitchFeatures {
@@ -109,6 +110,7 @@ impl PitchFeatures {
             Vec::new()
         };
         let width = if explicit_vibrato { 523 } else { 522 };
+        let targets = score::pitch_targets(&notes, range.start, range.end);
         Self {
             notes,
             records,
@@ -124,6 +126,7 @@ impl PitchFeatures {
             explicit_vibrato,
             frames,
             width,
+            targets,
         }
     }
 
@@ -195,6 +198,12 @@ impl PitchFeatures {
                     out[t * w..t * w + 512].copy_from_slice(&expanded.data[t * 512..(t + 1) * 512]);
                     out[t * w + 512] = 0.5;
                     out[t * w + 517] = pitch_nat;
+                    if let Some(&target) = self.targets.get(global_range.start + t - self.seed_begin)
+                        && target.is_finite()
+                    {
+                        out[t * w + 515] = (((f64::from(target) - 69.0) / 12.0).exp2() * 440.0) as f32;
+                        out[t * w + 516] = 1.0;
+                    }
                 }
                 let first_seg = self
                     .segments

@@ -1,6 +1,7 @@
 use crate::{
     app::App,
     ui::{
+        control_hints::{hint, hint_with_shortcut},
         icons::{Icon, IconButton},
         state::DragPayload,
         theme::*,
@@ -28,14 +29,30 @@ fn contents(app: &mut App, ui: &mut Ui) {
         title(app, ui);
         if app.editor.current_track().is_instrument(){crate::ui::instruments::toolbar(app,ui);}else{editing_tools(app, ui);}
         ui.add_space(15.0);
-        for (icon, label, active) in [
-            (Icon::Pitch, crate::i18n::t("Show Pitch Curve"), &mut app.show_pitch),
-            (Icon::Waveform, crate::i18n::t("Show Rendered Waveform"), &mut app.show_waveform),
-            (Icon::Retake, crate::i18n::t("Show AI Retakes Widget"), &mut app.show_retakes),
+        for (icon, label, active, hint_info) in [
+            (
+                Icon::Pitch,
+                crate::i18n::t("Show Pitch Curve"),
+                &mut app.show_pitch,
+                hint("Pitch Visualization", "Show pitch curves overlaid on the notes."),
+            ),
+            (
+                Icon::Waveform,
+                crate::i18n::t("Show Rendered Waveform"),
+                &mut app.show_waveform,
+                hint("Waveform Visualization", "Show the rendered waveform under the notes."),
+            ),
+            (
+                Icon::Retake,
+                crate::i18n::t("Show AI Retakes Widget"),
+                &mut app.show_retakes,
+                hint("AI Retakes", "Show AI retakes widgets under the notes, if any take exists."),
+            ),
         ] {
             if ui
                 .add(
                     IconButton::new(icon, label)
+                        .control_hint(hint_info)
                         .framed()
                         .size(vec2(32.0, 24.0))
                         .selected(*active),
@@ -91,6 +108,11 @@ fn contents(app: &mut App, ui: &mut Ui) {
         if ui
             .add(
                 IconButton::new(Icon::Magnet, crate::i18n::t("Snap to Grid"))
+                    .control_hint(hint_with_shortcut(
+                        "Snap Mode",
+                        "Ctrl+G",
+                        "Snap the notes to the grid.",
+                    ))
                     .size(vec2(32.0, 24.0))
                     .framed()
                     .selected(app.view.snap),
@@ -142,6 +164,11 @@ fn editing_tools(app: &mut App, ui: &mut Ui) {
         if ui
             .add(
                 IconButton::new(Icon::NoteSelect, crate::i18n::t("Edit Notes (Alt+1)"))
+                    .control_hint(hint_with_shortcut(
+                        "Note Editing Mode",
+                        "Alt+1",
+                        "Area-select the notes to edit, or double-click to create a note.",
+                    ))
                     .size(vec2(40.0, 24.0))
                     .grouped()
                     .selected(app.piano_tool == super::Tool::NoteSelect),
@@ -155,6 +182,11 @@ fn editing_tools(app: &mut App, ui: &mut Ui) {
         if ui
             .add(
                 IconButton::new(Icon::NoteDraw, crate::i18n::t("Create Notes (Alt+2)"))
+                    .control_hint(hint_with_shortcut(
+                        "Note Creation Mode",
+                        "Alt+2",
+                        "Simply drag to create a note of any duration.",
+                    ))
                     .size(vec2(40.0, 24.0))
                     .grouped()
                     .selected(app.piano_tool == super::Tool::NoteDraw),
@@ -168,6 +200,11 @@ fn editing_tools(app: &mut App, ui: &mut Ui) {
         if ui
             .add(
                 IconButton::new(Icon::PitchAnchor, crate::i18n::t("Edit Pitch Control Points (Alt+3)"))
+                    .control_hint(hint_with_shortcut(
+                        "Pitch Control Points Mode",
+                        "Alt+3",
+                        "Area-select the smart pitch controls objects, or double-click to create a control point.",
+                    ))
                     .size(vec2(40.0, 24.0))
                     .grouped()
                     .selected(app.piano_tool == super::Tool::PitchAnchor),
@@ -183,6 +220,11 @@ fn editing_tools(app: &mut App, ui: &mut Ui) {
         if ui
             .add(
                 IconButton::new(Icon::PitchDraw, crate::i18n::t("Freehand Pitch (Alt+4): left-drag to draw, right-drag to erase"))
+                    .control_hint(hint_with_shortcut(
+                        "Pitch Control Curves Mode",
+                        "Alt+4",
+                        "Freehand edit the pitch by dragging. Hold the right mouse button to erase.",
+                    ))
                     .size(vec2(40.0, 24.0))
                     .grouped()
                     .selected(app.piano_tool == super::Tool::PitchDraw),

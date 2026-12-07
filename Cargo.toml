@@ -1,6 +1,6 @@
 [package]
 name = "rynthvx"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.99"
 publish = false
@@ -63,3 +63,13 @@ find-msvc-tools = "=0.1.15"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+[workspace]
+members = [
+    ".",
+    "crates/ara2_sys",
+    "crates/rynthv_vst3_common",
+    "crates/rynthv_plugin_vst3",
+    "crates/rynthv_ara_vst3",
+    "crates/rynthv_plugin_test",
+]

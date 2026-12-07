@@ -1,7 +1,7 @@
 use crate::ui::theme::*;
 use eframe::egui::*;
 
-// SV2 bdacd0/be7320/be7ab0: 20 px insets, 18 px labels + 6 px gaps,
+// Panel metrics: 20 px insets, 18 px labels + 6 px gaps,
 // 28 px fields, and 18 px bypass rows followed by 12 px spacing.
 pub(super) fn padded(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     Frame::new().inner_margin(20).show(ui, |ui| {
