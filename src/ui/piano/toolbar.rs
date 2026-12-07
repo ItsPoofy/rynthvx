@@ -27,7 +27,7 @@ fn contents(app: &mut App, ui: &mut Ui) {
     ui.horizontal_centered(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         title(app, ui);
-        if app.editor.current_track().is_instrument(){crate::ui::instruments::toolbar(app,ui);}else{editing_tools(app, ui);}
+        editing_tools(app, ui);
         ui.add_space(15.0);
         for (icon, label, active, hint_info) in [
             (
