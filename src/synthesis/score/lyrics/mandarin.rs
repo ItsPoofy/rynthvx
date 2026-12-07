@@ -84,6 +84,32 @@ impl MandarinLexicon {
         Ok(result)
     }
 
+    pub(in crate::synthesis::score) fn longest_word_chars(&self) -> usize {
+        self.longest_word
+    }
+
+    pub(in crate::synthesis::score) fn word_alternatives(
+        &self,
+        word: &str,
+    ) -> Result<Option<Vec<Vec<Vec<String>>>>> {
+        let Some(alternatives) = self.words.get(word) else {
+            return Ok(None);
+        };
+        let mut parsed = Vec::with_capacity(alternatives.len());
+        for alternative in alternatives {
+            if let Ok(phones) = alternative
+                .iter()
+                .map(|syllable| self.pinyin.syllable(syllable))
+                .collect::<Result<Vec<_>>>()
+                && !phones.is_empty()
+                && phones.iter().all(|s| !s.is_empty())
+            {
+                parsed.push(phones);
+            }
+        }
+        Ok((!parsed.is_empty()).then_some(parsed))
+    }
+
     fn resolve_word(&self, word: &str) -> Result<Vec<Vec<String>>> {
         let alternatives = self.words.get(word).ok_or_else(|| unknown(word))?;
         for alternative in alternatives {
@@ -133,7 +159,7 @@ fn unknown(text: &str) -> VoiceError {
     ))
 }
 
-fn is_han(ch: char) -> bool {
+pub(in crate::synthesis::score) fn is_han(ch: char) -> bool {
     matches!(ch, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}'
         | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{323af}')
 }
@@ -148,11 +174,23 @@ mod tests {
         let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let dir = std::env::temp_dir().join(format!("rynthvx-mandarin-{}-{unique}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("mandarin-dict.txt"), "he x 7\nzhong ts\\` u N\n").unwrap();
-        fs::write(dir.join("cedict.txt"), "和 和 [he2]\n和 和 [he4]\n重 重 [zhong4]\n重 重 [chong2]\n").unwrap();
+        fs::write(
+            dir.join("mandarin-dict.txt"),
+            "he x 7\nzhong ts\\` u N\nchong ts\\`h u N\nqing tsh i N\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("cedict.txt"),
+            "和 和 [he2]\n和 和 [he4]\n重 重 [zhong4]\n重 重 [chong2]\n重慶 重庆 [chong2 qing4]\n",
+        )
+        .unwrap();
         let lex = MandarinLexicon::load(&dir, false).unwrap();
         assert_eq!(lex.resolve("和").unwrap(), vec![vec!["x", "7"]]);
         assert_eq!(lex.resolve("重").unwrap(), vec![vec!["ts\\`", "u", "N"]]);
+        assert_eq!(lex.resolve("重庆").unwrap(), vec![vec!["ts\\`h", "u", "N"], vec!["tsh", "i", "N"]]);
+        let alts = lex.word_alternatives("重庆").unwrap().unwrap();
+        assert_eq!(alts[0], vec![vec!["ts\\`h", "u", "N"], vec!["tsh", "i", "N"]]);
+        assert_eq!(lex.longest_word_chars(), 2);
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -11,11 +11,27 @@ pub fn show(app: &mut App, ctx: &Context) {
         return;
     };
     if import.cleanup_prompt {
-        match cleanup::show(ctx, &mut import.overlap_handling) {
-            Some(true) => finish_import(app, import),
+        match cleanup::show(
+            ctx,
+            &mut import.overlap_handling,
+            &mut import.remember_overlap_handling,
+        ) {
+            Some(true) => {
+                if import.remember_overlap_handling {
+                    app.preferences.editor.import_overlap_handling =
+                        match import.overlap_handling {
+                            Some(crate::midi::OverlapHandling::Automatic) => {
+                                crate::ui::settings::ImportCleanupHandling::AlwaysCleanUp
+                            }
+                            _ => crate::ui::settings::ImportCleanupHandling::KeepManual,
+                        };
+                }
+                finish_import(app, import);
+            }
             Some(false) => {
                 import.cleanup_prompt = false;
                 import.overlap_handling = None;
+                import.remember_overlap_handling = false;
                 app.midi_import = Some(import);
             }
             None => app.midi_import = Some(import),
@@ -186,8 +202,21 @@ pub fn show(app: &mut App, ctx: &Context) {
                 _ => false,
             };
         if needs_cleanup {
-            import.cleanup_prompt = true;
-            app.midi_import = Some(import);
+            use crate::ui::settings::ImportCleanupHandling;
+            match app.preferences.editor.import_overlap_handling {
+                ImportCleanupHandling::AlwaysCleanUp => {
+                    import.overlap_handling = Some(crate::midi::OverlapHandling::Automatic);
+                    finish_import(app, import);
+                }
+                ImportCleanupHandling::KeepManual => {
+                    import.overlap_handling = Some(crate::midi::OverlapHandling::Manual);
+                    finish_import(app, import);
+                }
+                ImportCleanupHandling::AlwaysAsk => {
+                    import.cleanup_prompt = true;
+                    app.midi_import = Some(import);
+                }
+            }
         } else {
             finish_import(app, import);
         }

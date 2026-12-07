@@ -34,6 +34,7 @@ pub struct MidiImport {
     pub validation_error: Option<String>,
     pub cleanup_prompt: bool,
     pub overlap_handling: Option<OverlapHandling>,
+    pub remember_overlap_handling: bool,
     pub split_voices: bool,
     default_kind: MidiTrackKind,
     revision: u64,
@@ -117,6 +118,7 @@ impl App {
             validation_error: None,
             cleanup_prompt: false,
             overlap_handling: None,
+            remember_overlap_handling: false,
             split_voices: false,
             default_kind: if self.editor.current_track().is_instrument() {
                 MidiTrackKind::Instrument

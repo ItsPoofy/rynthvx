@@ -62,6 +62,74 @@ impl LyricFrontend {
         frontend.resolve_group(lyrics)
     }
 
+    pub(in crate::synthesis::score) fn contextual_mandarin(text: &str) -> bool {
+        let mut chars = text.trim().chars();
+        chars.next().is_some_and(mandarin::is_han) && chars.next().is_none()
+    }
+
+    pub(in crate::synthesis::score) fn mandarin_longest_word(&self) -> Result<usize> {
+        let Lexicon::Mandarin(lex) = self.dictionary(Language::Mandarin)? else {
+            return Err(VoiceError::new("Mandarin pronunciation frontend is unavailable"));
+        };
+        Ok(lex.longest_word_chars())
+    }
+
+    pub(in crate::synthesis::score) fn mandarin_word_for_model(
+        &self,
+        word: &str,
+        tree: &crate::synthesis::voice::PreparedTree,
+    ) -> Result<Option<Vec<Vec<String>>>> {
+        let Lexicon::Mandarin(lex) = self.dictionary(Language::Mandarin)? else {
+            return Err(VoiceError::new("Mandarin pronunciation frontend is unavailable"));
+        };
+        let Some(alternatives) = lex.word_alternatives(word)? else {
+            return Ok(None);
+        };
+        for alternative in alternatives {
+            let mut valid = true;
+            for syllable in &alternative {
+                let mut model_tokens = Vec::with_capacity(syllable.len());
+                for token in syllable {
+                    match self.model_token(Language::Mandarin, token, tree) {
+                        Ok(mapped) => model_tokens.push(mapped),
+                        Err(_) => {
+                            valid = false;
+                            break;
+                        }
+                    }
+                }
+                if !valid {
+                    break;
+                }
+                if self.conversion.is_some() {
+                    if let Ok(converted) = self.convert_tokens(Language::Mandarin, &model_tokens) {
+                        model_tokens = converted;
+                    } else {
+                        valid = false;
+                        break;
+                    }
+                }
+                for token in &model_tokens {
+                    let Ok(resolved) = self.resolve_token(Language::Mandarin, token, tree) else {
+                        valid = false;
+                        break;
+                    };
+                    if resolved.used_silence_fallback {
+                        valid = false;
+                        break;
+                    }
+                }
+                if !valid {
+                    break;
+                }
+            }
+            if valid {
+                return Ok(Some(alternative));
+            }
+        }
+        Ok(None)
+    }
+
     /// Fresh full-context frontend for offline comparisons; never a saved setting.
     pub fn without_incremental_cache(&self)->Result<Self> {
         let format=if self.local_alphabet {crate::model::PhonemeFormat::Original} else {crate::model::PhonemeFormat::System};

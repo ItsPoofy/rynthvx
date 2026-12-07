@@ -1,13 +1,18 @@
 use crate::midi::OverlapHandling;
 use eframe::egui::*;
 
-pub(super) fn show(ctx: &Context, selection: &mut Option<OverlapHandling>) -> Option<bool> {
+pub(super) fn show(
+    ctx: &Context,
+    selection: &mut Option<OverlapHandling>,
+    remember: &mut bool,
+) -> Option<bool> {
     dialog(
         ctx,
         "midi-import-cleanup",
         "Import MIDI",
         Some("Automatic cleanup preserves grace notes and separates remaining chords into tracks."),
         selection,
+        remember,
     )
 }
 
@@ -17,6 +22,7 @@ pub fn dialog(
     title: &str,
     footnote: Option<&str>,
     selection: &mut Option<OverlapHandling>,
+    remember: &mut bool,
 ) -> Option<bool> {
     let mut answer = None;
     let selected = selection.get_or_insert(OverlapHandling::Automatic);
@@ -47,6 +53,7 @@ pub fn dialog(
             if let Some(footnote) = footnote {
                 ui.small(crate::i18n::t(footnote));
             }
+            ui.checkbox(remember, crate::i18n::t("Do not ask me again"));
             ui.horizontal(|ui| {
                 if ui.button(crate::i18n::t("Cancel")).clicked() {
                     answer = Some(false);

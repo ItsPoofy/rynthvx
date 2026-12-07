@@ -66,22 +66,34 @@ pub(super) fn redistribute_onsets_with_sv1_vibmod(
         if notes[index].kind == 2 {
             continue;
         }
-        if let Some(previous) = previous
-            && prefix > 0
-        {
-            if notes[index].leading_gap_seconds>0.0 {
+        if let Some(previous) = previous {
+            let drain = if notes[index].leading_gap_seconds > 0.0 {
                 if !records[index].phones[0].separator {
                     return Err(VoiceError::new("Gap prefix lacks its source separator"));
                 }
-                notes[index].gap_prefix=records[index].phones[..prefix].iter().map(|p|p.token.clone()).collect();
-                notes[previous].gap_suffix=prefix;
+                let take = prefix
+                    .max(1)
+                    .min(records[index].phones.len().saturating_sub(1));
+                if take == 0 {
+                    return Err(VoiceError::new("Gap note lacks source phones"));
+                }
+                notes[index].gap_prefix = records[index].phones[..take]
+                    .iter()
+                    .map(|p| p.token.clone())
+                    .collect();
+                notes[previous].gap_suffix = take;
+                take
+            } else {
+                prefix
+            };
+            if drain > 0 {
+                let (earlier, current) = records.split_at_mut(index);
+                earlier[previous]
+                    .phones
+                    .extend(current[0].phones.drain(..drain));
+                let (earlier, current) = phone_sources.split_at_mut(index);
+                earlier[previous].extend(current[0].drain(..drain));
             }
-            let (earlier, current) = records.split_at_mut(index);
-            earlier[previous]
-                .phones
-                .extend(current[0].phones.drain(..prefix));
-            let (earlier,current)=phone_sources.split_at_mut(index);
-            earlier[previous].extend(current[0].drain(..prefix));
         }
         previous = Some(index);
     }

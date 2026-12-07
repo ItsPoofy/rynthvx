@@ -1,5 +1,7 @@
 mod editor;
-pub use editor::{EditorPreferences, EraseBehavior, GroupPaste, PastePosition};
+pub use editor::{
+    EditorPreferences, EraseBehavior, GroupPaste, ImportCleanupHandling, PastePosition,
+};
 pub mod appearance;
 mod audio;
 mod checkbox;

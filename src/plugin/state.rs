@@ -13,7 +13,7 @@ use std::{
 };
 
 pub const DEFAULT_PLUGIN_WINDOW_WIDTH: u32 = 900;
-pub const DEFAULT_PLUGIN_WINDOW_HEIGHT: u32 = 500;
+pub const DEFAULT_PLUGIN_WINDOW_HEIGHT: u32 = 580;
 pub const MIN_PLUGIN_WINDOW_WIDTH: u32 = 600;
 pub const MIN_PLUGIN_WINDOW_HEIGHT: u32 = 400;
 pub const MIN_PLUGIN_WINDOW_HEIGHT_CONDENSED: u32 = 300;
@@ -667,5 +667,12 @@ mod tests {
         let vst = PluginHostBridge::new(HostMode::Vst3Instrument);
         assert!(vst.is_plugin());
         assert!(vst.effective_sync_tempo_with_host());
+    }
+
+    #[test]
+    fn default_plugin_window_fits_all_sidebar_buttons() {
+        // Menu(27) + transport(44) + status(23) + gap(4) = 98 chrome px;
+        // 9 vocal tool-rail buttons (9*36 + 6*12 + 37 + 12 + 23 padding) = 468 workspace px -> 566 min total.
+        assert!(DEFAULT_PLUGIN_WINDOW_HEIGHT >= 566);
     }
 }

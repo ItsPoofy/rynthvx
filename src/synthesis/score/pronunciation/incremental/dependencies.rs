@@ -13,8 +13,19 @@ pub(super) fn units(notes:&[&NoteInput],joined:&[NoteInput],languages:&[Language
             && joined[at].phonemes.trim().is_empty()
             && dictionary_entry(&joined[at], Language::Korean, input.voice.dictionary.as_ref()).is_none()
             && LyricFrontend::contextual_korean(&joined[at].lyrics);
+        let mandarin = |at: usize| languages[at] == Language::Mandarin
+            && joined[at].phonemes.trim().is_empty()
+            && dictionary_entry(&joined[at], Language::Mandarin, input.voice.dictionary.as_ref()).is_none()
+            && joined[at]
+                .attributes
+                .get("phoneset")
+                .and_then(serde_json::Value::as_str)
+                != Some("xsampa")
+            && LyricFrontend::contextual_mandarin(&joined[at].lyrics);
         if index>0 && linked(notes[index-1],notes[index],languages[index-1],languages[index])
-            && (special::marker(&joined[index].lyrics).is_some() || korean(index - 1) && korean(index)) {
+            && (special::marker(&joined[index].lyrics).is_some()
+                || (korean(index - 1) && korean(index))
+                || (mandarin(index - 1) && mandarin(index))) {
             units.last_mut().unwrap().end=index+1;
         } else {units.push(index..index+1)}
     }

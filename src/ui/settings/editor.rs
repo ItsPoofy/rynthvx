@@ -2,7 +2,9 @@ mod preferences;
 use super::widgets::*;
 use crate::app::App;
 use eframe::egui::*;
-pub use preferences::{EditorPreferences, EraseBehavior, GroupPaste, PastePosition, WheelModifier};
+pub use preferences::{
+    EditorPreferences, EraseBehavior, GroupPaste, ImportCleanupHandling, PastePosition, WheelModifier,
+};
 
 pub(super) fn show(app: &mut App, ui: &mut Ui) {
     use rynthvx::storage::sv1_migration::Sv1ProjectHandling;
@@ -16,6 +18,18 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
                 (Sv1ProjectHandling::NeverMigrate, "Never Migrate"),
                 (Sv1ProjectHandling::AlwaysMigrate, "Always Migrate"),
                 (Sv1ProjectHandling::AlwaysAsk, "Always Ask"),
+            ],
+        );
+    });
+    row(ui, crate::i18n::t("Short Silences and Overlaps on Import"), |ui| {
+        choose(
+            ui,
+            "import-overlap-handling",
+            &mut app.preferences.editor.import_overlap_handling,
+            &[
+                (ImportCleanupHandling::AlwaysAsk, "Always Ask"),
+                (ImportCleanupHandling::AlwaysCleanUp, "Clean Up Automatically"),
+                (ImportCleanupHandling::KeepManual, "Process Manually"),
             ],
         );
     });

@@ -39,10 +39,19 @@ pub enum EraseBehavior {
     RemovePoints,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ImportCleanupHandling {
+    #[default]
+    AlwaysAsk,
+    AlwaysCleanUp,
+    KeepManual,
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EditorPreferences {
     pub sv1_project_handling: rynthvx::storage::sv1_migration::Sv1ProjectHandling,
+    pub import_overlap_handling: ImportCleanupHandling,
     pub snap_playhead: bool,
     pub horizontal_navigation: WheelModifier,
     pub horizontal_scroll_speed: f32,
@@ -74,6 +83,7 @@ impl Default for EditorPreferences {
     fn default() -> Self {
         Self {
             sv1_project_handling: Default::default(),
+            import_overlap_handling: Default::default(),
             snap_playhead: true,
             horizontal_navigation: WheelModifier::Shift,
             horizontal_scroll_speed: 1.0,

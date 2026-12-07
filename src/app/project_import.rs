@@ -35,6 +35,7 @@ enum Phase {
         imported: Imported,
         saved_path: Option<PathBuf>,
         handling: Option<OverlapHandling>,
+        remember: bool,
         modified_on_open: bool,
     },
 }
@@ -332,6 +333,7 @@ impl App {
                 mut imported,
                 saved_path,
                 mut handling,
+                mut remember,
                 modified_on_open,
             } => match ui::midi_import::cleanup::dialog(
                 ctx,
@@ -339,8 +341,18 @@ impl App {
                 "Import Project",
                 None,
                 &mut handling,
+                &mut remember,
             ) {
                 Some(true) => {
+                    if remember {
+                        self.preferences.editor.import_overlap_handling =
+                            match handling.unwrap_or(OverlapHandling::Manual) {
+                                OverlapHandling::Automatic => {
+                                    ui::settings::ImportCleanupHandling::AlwaysCleanUp
+                                }
+                                _ => ui::settings::ImportCleanupHandling::KeepManual,
+                            };
+                    }
                     let cleaned = handling.unwrap_or(OverlapHandling::Manual) == OverlapHandling::Automatic
                         && crate::editor::cleanup_project(&mut imported.project) > 0;
                     self.finalize_project_import(
@@ -361,6 +373,7 @@ impl App {
                             imported,
                             saved_path,
                             handling,
+                            remember,
                             modified_on_open,
                         },
                         ..import
@@ -418,11 +431,37 @@ impl App {
                 rows,
             }
         } else if from <= Step::Cleanup && crate::editor::project_needs_cleanup(&imported.project) {
-            Phase::Cleanup {
-                imported,
-                saved_path,
-                handling: Some(OverlapHandling::Automatic),
-                modified_on_open,
+            match self.preferences.editor.import_overlap_handling {
+                ui::settings::ImportCleanupHandling::AlwaysCleanUp => {
+                    let cleaned = crate::editor::cleanup_project(&mut imported.project) > 0;
+                    self.finalize_project_import(
+                        source,
+                        mode,
+                        mark_imported_on_open,
+                        modified_on_open || cleaned,
+                        imported,
+                        saved_path,
+                    );
+                    return;
+                }
+                ui::settings::ImportCleanupHandling::KeepManual => {
+                    self.finalize_project_import(
+                        source,
+                        mode,
+                        mark_imported_on_open,
+                        modified_on_open,
+                        imported,
+                        saved_path,
+                    );
+                    return;
+                }
+                ui::settings::ImportCleanupHandling::AlwaysAsk => Phase::Cleanup {
+                    imported,
+                    saved_path,
+                    handling: Some(OverlapHandling::Automatic),
+                    remember: false,
+                    modified_on_open,
+                },
             }
         } else {
             self.finalize_project_import(

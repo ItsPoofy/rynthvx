@@ -246,7 +246,8 @@ impl ViewRuntimeState {
             return;
         }
         self.scale_factor = clamped;
-        self.egui_ctx.set_pixels_per_point(clamped);
+        self.egui_ctx
+            .set_pixels_per_point(clamped * self.egui_ctx.zoom_factor());
         self.request_paint();
     }
 
@@ -272,7 +273,8 @@ impl ViewRuntimeState {
         };
 
         let events = std::mem::take(&mut self.pending_events);
-        let raw_input = RawInput {
+        let scale = self.scale_factor.max(0.25);
+        let mut raw_input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.logical_size())),
             max_texture_side: self
                 .gpu
@@ -284,6 +286,11 @@ impl ViewRuntimeState {
             focused: true,
             ..Default::default()
         };
+        raw_input
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .native_pixels_per_point = Some(scale);
 
         let full_output = self.egui_ctx.run_ui(raw_input, |ui| {
             app.render_ui(ui);
@@ -353,7 +360,7 @@ impl ViewRuntimeState {
                 .tessellate(full_output.shapes, full_output.pixels_per_point);
             let screen_descriptor = egui_wgpu::ScreenDescriptor {
                 size_in_pixels: [self.width_px.max(1), self.height_px.max(1)],
-                pixels_per_point: self.scale_factor.max(0.25),
+                pixels_per_point: full_output.pixels_per_point.max(0.25),
             };
 
             let current_tex = match gpu.surface.get_current_texture() {

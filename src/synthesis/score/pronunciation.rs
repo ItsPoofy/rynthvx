@@ -161,6 +161,56 @@ fn resolve_uncached(notes: &[&NoteInput], inherited: Language,
                 for (index,syllables) in indexes.into_iter().zip(words) {output[index].syllables=syllables;}
             }
         }
+        if language == Language::Mandarin {
+            let eligible = |index: usize| {
+                notes[index].phonemes.trim().is_empty()
+                    && dictionary_entry(notes[index], language, dictionary).is_none()
+                    && notes[index]
+                        .attributes
+                        .get("phoneset")
+                        .and_then(serde_json::Value::as_str)
+                        != Some("xsampa")
+                    && LyricFrontend::contextual_mandarin(&notes[index].lyrics)
+            };
+            let longest = frontend.mandarin_longest_word()?.max(1);
+            let mut first = start;
+            while first < end {
+                if !eligible(first) {
+                    first += 1;
+                    continue;
+                }
+                let mut stop = first + 1;
+                while stop < end && eligible(stop) {
+                    stop += 1;
+                }
+                let mut cursor = first;
+                while cursor < stop {
+                    let max_len = (stop - cursor).min(longest);
+                    let mut matched = false;
+                    for len in (2..=max_len).rev() {
+                        let phrase: String = notes[cursor..cursor + len]
+                            .iter()
+                            .map(|note| note.lyrics.trim())
+                            .collect();
+                        if let Some(syllables) = frontend.mandarin_word_for_model(&phrase, tree)?
+                            && syllables.len() == len
+                        {
+                            for (offset, syllable) in syllables.into_iter().enumerate() {
+                                output[cursor + offset] =
+                                    ResolvedNote::new(language, Ok(vec![syllable]));
+                            }
+                            cursor += len;
+                            matched = true;
+                            break;
+                        }
+                    }
+                    if !matched {
+                        cursor += 1;
+                    }
+                }
+                first = stop;
+            }
+        }
         if language == Language::Korean {
             let eligible = |index: usize| notes[index].phonemes.trim().is_empty()
                 && dictionary_entry(notes[index], language, dictionary).is_none()

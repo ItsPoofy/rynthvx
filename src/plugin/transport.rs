@@ -98,21 +98,31 @@ pub fn sync_time_axis_from_host(project: &mut Project, host: &HostTransportSnaps
     let mut updated = project.time.clone();
 
     if !host.ara_tempo_map.is_empty() {
-        let mut tempos = Vec::with_capacity(host.ara_tempo_map.len());
+        let mut raw = Vec::with_capacity(host.ara_tempo_map.len());
         for point in &host.ara_tempo_map {
             if point.bpm.is_finite() {
-                tempos.push(Tempo {
+                raw.push(Tempo {
                     position: crate::model::ticks(point.position_quarters.max(0.0)),
                     bpm: point.bpm.clamp(MIN_BPM, MAX_BPM),
                     extra: Default::default(),
                 });
             }
         }
+        raw.sort_by_key(|t| t.position);
+        let mut tempos: Vec<Tempo> = Vec::with_capacity(raw.len());
+        for tempo in raw {
+            if let Some(last) = tempos.last_mut()
+                && last.position == tempo.position
+            {
+                // Later marker at the same tick defines the active tempo going forward.
+                last.bpm = tempo.bpm;
+            } else {
+                tempos.push(tempo);
+            }
+        }
         if let Some(first) = tempos.first_mut() {
             first.position = 0;
         }
-        tempos.sort_by_key(|t| t.position);
-        tempos.dedup_by_key(|t| t.position);
         if !tempos.is_empty() {
             updated.tempo = tempos;
         }
@@ -171,5 +181,42 @@ fn normalize_denominator(value: u32) -> u32 {
     match value {
         1 | 2 | 4 | 8 | 16 | 32 => value,
         v => v.next_power_of_two().clamp(1, 32),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn variable_host_tempo_map_sorts_dedups_and_switches_back() {
+        let mut project = Project::default();
+        let mut snap = HostTransportSnapshot {
+            ara_tempo_map: vec![
+                HostTempoPoint { position_quarters: 36.7, bpm: 155.0 },
+                HostTempoPoint { position_quarters: -1.0, bpm: 95.0 },
+                HostTempoPoint { position_quarters: 0.0, bpm: 100.0 },
+                HostTempoPoint { position_quarters: 4.0, bpm: 104.0 },
+            ],
+            ..Default::default()
+        };
+        assert!(sync_time_axis_from_host(&mut project, &snap));
+        assert_eq!(project.time.tempo.len(), 3);
+        assert_eq!(project.time.tempo[0].position, 0);
+        assert!((project.time.tempo[0].bpm - 100.0).abs() < 1e-6);
+        assert!((project.time.tempo[1].bpm - 104.0).abs() < 1e-6);
+        assert!((project.time.tempo[2].bpm - 155.0).abs() < 1e-6);
+
+        // When host tempo map clears, falling back to current instantaneous tempo works in both directions.
+        snap.ara_tempo_map.clear();
+        snap.tempo_bpm = Some(155.0);
+        assert!(sync_time_axis_from_host(&mut project, &snap));
+        assert_eq!(project.time.tempo.len(), 1);
+        assert!((project.time.tempo[0].bpm - 155.0).abs() < 1e-6);
+
+        snap.tempo_bpm = Some(100.0);
+        assert!(sync_time_axis_from_host(&mut project, &snap));
+        assert_eq!(project.time.tempo.len(), 1);
+        assert!((project.time.tempo[0].bpm - 100.0).abs() < 1e-6);
     }
 }

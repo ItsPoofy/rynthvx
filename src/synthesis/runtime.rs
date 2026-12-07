@@ -77,6 +77,7 @@ pub struct Runtime {
     phonemes: BTreeMap<OwnerId, crate::synthesis::rendered::PhonemeSnapshot>,
     export: Option<Receiver<Result<Vec<PathBuf>, String>>>,
     last_revision: Option<u64>,
+    last_time: Option<crate::model::TimeAxis>,
     request_serial: u64,
     desired_playing: bool,
     desired_seconds: f64,
@@ -126,6 +127,7 @@ impl Runtime {
             phonemes: BTreeMap::new(),
             export: None,
             last_revision: None,
+            last_time: None,
             request_serial: 0,
             desired_playing: false,
             desired_seconds: 0.0,
@@ -203,6 +205,7 @@ impl Runtime {
             self.effects.forget_sources(voice.plan.requests.keys().copied());
         }
         self.last_revision = None;
+        self.last_time = None;
         self.export_owners
             .retain(|owner| self.routes.get(&owner.owner.reference()) != Some(key));
         self.morphs.dirty = true;
@@ -211,6 +214,7 @@ impl Runtime {
     }
     pub fn reset_project(&mut self) {
         self.last_revision = None;
+        self.last_time = None;
         self.last_audio_generation = 0;
         self.instruments.reset();
         self.morphs.reset();

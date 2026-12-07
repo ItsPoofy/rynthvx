@@ -134,6 +134,7 @@ impl Runtime {
         self.instrumentals.reconcile(project, &self.repaint);
         if self.last_revision == Some(revision)
             && self.last_audio_generation == self.instrumentals.generation
+            && self.last_time.as_ref() == Some(&project.time)
         {
             if self.instruments_changed || self.instruments.needs_sync() {
                 self.instruments_changed=false;
@@ -198,6 +199,7 @@ impl Runtime {
                 })
         });
         self.last_revision = Some(revision);
+        self.last_time = Some(project.time.clone());
         self.last_audio_generation = self.instrumentals.generation;
         self.request_serial = self.request_serial.wrapping_add(1);
         self.project_error = None;

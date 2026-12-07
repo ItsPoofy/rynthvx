@@ -88,3 +88,53 @@ pub(crate) fn prepare(notes: &[FrontendNote]) -> Result<Option<Vec<Part>>> {
     }
     Ok(Some(result))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::NotePerformance;
+
+    fn frontend_note(
+        phones: &[&str],
+        leading_gap_seconds: f64,
+        gap_prefix: &[&str],
+        gap_suffix: usize,
+    ) -> FrontendNote {
+        FrontendNote {
+            leading_gap_seconds,
+            gap_prefix: gap_prefix.iter().map(|s| (*s).to_owned()).collect(),
+            gap_suffix,
+            phones: phones.iter().map(|s| (*s).to_owned()).collect(),
+            pitch: 60.0,
+            pitch_offset: 0.0,
+            duration_seconds: 0.1,
+            frame_seconds: 0.005,
+            kind: 0,
+            flag: false,
+            even_syllable_duration: true,
+            sv2_parts: true,
+            tag: None,
+            parts: 1,
+            part_index: 0,
+            appended_durations: Vec::new(),
+            performance: NotePerformance::default(),
+        }
+    }
+
+    #[test]
+    fn prepare_handles_non_vowel_gap_note_with_separator_prefix() {
+        // Simulates あ -> (gap) -> っ -> (gap) -> た after onset redistribution:
+        // Previous note holds [a, sil], gap note holds [cl, sil, t] with gap_prefix=["sil"], gap_suffix=2.
+        let notes = [
+            frontend_note(&["a", "sil"], 0.0, &[], 1),
+            frontend_note(&["cl", "sil", "t"], 0.016, &["sil"], 2),
+            frontend_note(&["a"], 0.016, &["sil", "t"], 0),
+        ];
+        let parts = prepare(&notes).unwrap().expect("gap parts should be prepared");
+        assert_eq!(parts[0].note.phones, vec!["a"]);
+        assert_eq!(parts[1].note.phones, vec!["sil"]);
+        assert_eq!(parts[2].note.phones, vec!["cl"]);
+        assert_eq!(parts[3].note.phones, vec!["sil", "t"]);
+        assert_eq!(parts[4].note.phones, vec!["a"]);
+    }
+}

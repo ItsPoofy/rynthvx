@@ -45,6 +45,7 @@ pub struct PluginSession {
     pub component_handler: Mutex<Option<ComPtr<IComponentHandler>>>,
     pub shared_app: Arc<Mutex<SharedAppContainer>>,
     pub view_attached: AtomicBool,
+    had_native_tempo_map: AtomicBool,
     headless: Arc<Mutex<Option<HeadlessEngine>>>,
     bridge_client: Mutex<Option<AraBridgeClient>>,
     ara_reextract_hook: Mutex<Option<Arc<dyn Fn(&str) + Send + Sync>>>,
@@ -67,6 +68,7 @@ impl PluginSession {
             component_handler: Mutex::new(None),
             shared_app,
             view_attached: AtomicBool::new(false),
+            had_native_tempo_map: AtomicBool::new(false),
             headless,
             bridge_client: Mutex::new(None),
             ara_reextract_hook: Mutex::new(None),
@@ -197,6 +199,7 @@ impl PluginSession {
     fn tick_background(&self) {
         let attached = self.view_attached.load(Ordering::Acquire);
         if !attached {
+            self.dispatch_host_commands();
             if let Ok(mut app_guard) = self.shared_app.try_lock()
                 && let Some(app) = app_guard.app.as_mut()
             {
@@ -208,6 +211,7 @@ impl PluginSession {
                     if self.host.effective_sync_tempo_with_host() {
                         sync_time_axis_from_host(&mut engine.project, &t);
                     }
+                    self.host.audio.set_time_axis(&engine.project.time);
                     engine.runtime.sync_mixer(&engine.project);
                     engine.runtime.sync_project(&engine.project, 1);
                     engine
@@ -216,10 +220,6 @@ impl PluginSession {
                 }
                 engine.runtime.poll();
             }
-        }
-
-        if !attached {
-            self.dispatch_host_commands();
         }
     }
 
@@ -237,15 +237,32 @@ impl PluginSession {
                 .read()
                 .is_ok_and(|s| s.session_configuration.fl_link_enabled);
 
-        if is_fl_linked
-            && let Ok(ext) = self.host_ext.lock()
-        {
-            let fl_tempos = ext.read_fl_tempo_map();
-            if !fl_tempos.is_empty()
-                && let Ok(mut transport) = self.host.transport.write()
-                && transport.ara_tempo_map != fl_tempos
+        if let Ok(ext) = self.host_ext.lock() {
+            let native_tempos = if is_fl_linked {
+                ext.read_fl_tempo_map()
+            } else if ext.capabilities.has_reaper_api
+                && self.host.effective_sync_tempo_with_host()
             {
-                transport.ara_tempo_map = fl_tempos;
+                ext.read_reaper_tempo_map()
+            } else {
+                Vec::new()
+            };
+            if !native_tempos.is_empty() {
+                self.had_native_tempo_map.store(true, Ordering::Release);
+                if let Ok(mut transport) = self.host.transport.write()
+                    && transport.ara_tempo_map != native_tempos
+                {
+                    transport.ara_tempo_map = native_tempos;
+                    let snapshot = transport.clone();
+                    drop(transport);
+                    self.host
+                        .push_ui_event(rynthvx::plugin::UiBridgeEvent::HostTempoUpdated(snapshot));
+                }
+            } else if self.had_native_tempo_map.swap(false, Ordering::AcqRel)
+                && let Ok(mut transport) = self.host.transport.write()
+                && !transport.ara_tempo_map.is_empty()
+            {
+                transport.ara_tempo_map.clear();
                 let snapshot = transport.clone();
                 drop(transport);
                 self.host

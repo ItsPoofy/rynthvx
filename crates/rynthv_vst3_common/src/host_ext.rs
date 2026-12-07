@@ -109,6 +109,21 @@ pub struct HostExtensionHandles {
     reaper_stop: Option<unsafe extern "C" fn()>,
     reaper_set_cur_pos: Option<unsafe extern "C" fn(f64, bool, bool)>,
     reaper_get_set_repeat: Option<unsafe extern "C" fn(i32) -> i32>,
+    reaper_count_tempo_markers: Option<unsafe extern "C" fn(*mut c_void) -> i32>,
+    reaper_get_tempo_marker: Option<
+        unsafe extern "C" fn(
+            *mut c_void,
+            i32,
+            *mut f64,
+            *mut i32,
+            *mut f64,
+            *mut f64,
+            *mut i32,
+            *mut i32,
+            *mut bool,
+        ) -> bool,
+    >,
+    reaper_time_to_qn: Option<unsafe extern "C" fn(*mut c_void, f64) -> f64>,
     fl_ppq: Option<ComUnknown>,
     fl_transport: Option<ComUnknown>,
     fl_tempo: Option<ComUnknown>,
@@ -157,6 +172,9 @@ impl HostExtensionHandles {
             let stop = resolve("CSurf_OnStop");
             let pos = resolve("SetEditCurPos");
             let rep = resolve("GetSetRepeat");
+            let count_tempo = resolve("CountTempoTimeSigMarkers");
+            let get_tempo = resolve("GetTempoTimeSigMarker");
+            let time_to_qn = resolve("TimeMap2_timeToQN");
             if !play.is_null() {
                 handles.reaper_play = Some(unsafe { std::mem::transmute(play) });
             }
@@ -168,6 +186,11 @@ impl HostExtensionHandles {
             }
             if !rep.is_null() {
                 handles.reaper_get_set_repeat = Some(unsafe { std::mem::transmute(rep) });
+            }
+            if !count_tempo.is_null() && !get_tempo.is_null() && !time_to_qn.is_null() {
+                handles.reaper_count_tempo_markers = Some(unsafe { std::mem::transmute(count_tempo) });
+                handles.reaper_get_tempo_marker = Some(unsafe { std::mem::transmute(get_tempo) });
+                handles.reaper_time_to_qn = Some(unsafe { std::mem::transmute(time_to_qn) });
             }
             unsafe { ((*(*reaper_ptr.cast::<FUnknown>()).vtbl).release)(reaper_ptr.cast()) };
         }
@@ -289,19 +312,20 @@ impl HostExtensionHandles {
         let get_point: unsafe extern "system" fn(*mut FUnknown, usize, *mut [f64; 2]) =
             unsafe { std::mem::transmute(point_slot) };
 
-        let count = unsafe { get_count(tempo_iface.0) }.clamp(0, 4096) as usize;
+        let count = unsafe { get_count(tempo_iface.0) }.clamp(0, 262_144) as usize;
         if count == 0 {
             return Vec::new();
         }
         let ppq = self.fl_ppq().max(1.0);
         let mut points = Vec::new();
+        let min_bpm_step = if count > 1024 { 0.05 } else { 0.0005 };
         let mut last_bpm: Option<f64> = None;
         for idx in 0..count {
             let mut raw = [0.0_f64; 2];
             unsafe { get_point(tempo_iface.0, idx, &mut raw) };
             if raw[0].is_finite() && raw[1].is_finite() && raw[1] > 0.0 {
                 let bpm = raw[1].clamp(20.0, 999.0);
-                if last_bpm.is_some_and(|prev| (prev - bpm).abs() < 0.0005) {
+                if idx + 1 < count && last_bpm.is_some_and(|prev| (prev - bpm).abs() < min_bpm_step) {
                     continue;
                 }
                 last_bpm = Some(bpm);
@@ -309,6 +333,53 @@ impl HostExtensionHandles {
                     position_quarters: (raw[0].max(0.0)) / ppq,
                     bpm,
                 });
+            }
+        }
+        points
+    }
+
+    pub fn read_reaper_tempo_map(&self) -> Vec<HostTempoPoint> {
+        let (Some(count_fn), Some(get_fn), Some(time_to_qn)) = (
+            self.reaper_count_tempo_markers,
+            self.reaper_get_tempo_marker,
+            self.reaper_time_to_qn,
+        ) else {
+            return Vec::new();
+        };
+        let count = unsafe { count_fn(std::ptr::null_mut()) }.clamp(0, 16_384);
+        if count <= 0 {
+            return Vec::new();
+        }
+        let mut points = Vec::with_capacity(count as usize);
+        for idx in 0..count {
+            let mut timepos = 0.0_f64;
+            let mut measure = 0_i32;
+            let mut beat = 0.0_f64;
+            let mut bpm = 0.0_f64;
+            let mut ts_num = 0_i32;
+            let mut ts_den = 0_i32;
+            let mut linear = false;
+            let ok = unsafe {
+                get_fn(
+                    std::ptr::null_mut(),
+                    idx,
+                    &mut timepos,
+                    &mut measure,
+                    &mut beat,
+                    &mut bpm,
+                    &mut ts_num,
+                    &mut ts_den,
+                    &mut linear,
+                )
+            };
+            if ok && timepos.is_finite() && bpm.is_finite() && bpm > 0.0 {
+                let q = unsafe { time_to_qn(std::ptr::null_mut(), timepos) };
+                if q.is_finite() {
+                    points.push(HostTempoPoint {
+                        position_quarters: q.max(0.0),
+                        bpm: bpm.clamp(20.0, 999.0),
+                    });
+                }
             }
         }
         points
