@@ -229,7 +229,10 @@ fn editor(app: &mut App, ui: &mut Ui, seeked: bool) {
 fn piano_stack(app: &mut App, ui: &mut Ui) {
     let rect = ui.max_rect();
     let toolbar = Rect::from_min_size(rect.min, vec2(rect.width(), super::piano::TOOLBAR_HEIGHT));
-    let tabs = Rect::from_min_max(pos2(rect.left(), rect.bottom() - super::lane_tabs::HEIGHT), rect.max);
+    let tabs = Rect::from_min_max(
+        pos2(rect.left(), (rect.bottom() - super::lane_tabs::HEIGHT).max(toolbar.bottom())),
+        rect.max,
+    );
     ui.painter().rect_filled(rect, 4, PANEL());
     super::piano::toolbar(app, &mut child(ui, toolbar, "piano-toolbar"));
     if app.piano_collapsed || rect.height() <= super::piano::TOOLBAR_HEIGHT {
@@ -268,7 +271,7 @@ fn piano_stack(app: &mut App, ui: &mut Ui) {
     } else {
         1.0
     };
-    let mut y = tabs.top() - desired * scale - phonemes - wave;
+    let mut y = (tabs.top() - desired * scale - phonemes - wave).max(toolbar.bottom());
     super::piano::show(
         app,
         &mut child(

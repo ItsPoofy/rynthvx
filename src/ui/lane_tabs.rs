@@ -30,11 +30,11 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
-                if tab(ui, Icon::Phonemes, crate::i18n::t("Phoneme Timing"), app.view.phonemes, None)
-                    .0
-                    .clicked()
-                {
+                let phonemes_tab = tab(ui, Icon::Phonemes, crate::i18n::t("Phoneme Timing"), app.view.phonemes, None).0;
+                if phonemes_tab.clicked() {
                     app.view.phonemes = !app.view.phonemes;
+                } else if phonemes_tab.secondary_clicked() {
+                    app.view.phonemes = false;
                 }
                 for lane in &mut app.view.lanes {
                     let (response, closed) = tab(

@@ -263,7 +263,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, lane: &mut Lane) {
     });
 }
 
-const CHECK_GUTTER: f32 = 14.0;
+const CHECK_GUTTER: f32 = 12.0;
 const PILL_SEG_W: f32 = 22.0;
 
 fn is_parameter_edited(app: &App, parameter: &Parameter) -> bool {
@@ -433,7 +433,6 @@ fn vocal_mode_option(
     let pill_w = count as f32 * PILL_SEG_W;
     let gap = 4.0;
     let main_w = (width - pill_w - gap).max(20.0);
-    let corner = ui.visuals().widgets.inactive.corner_radius;
     let selected = *parameter == value;
 
     ui.allocate_ui_with_layout(vec2(width, row_h), Layout::left_to_right(Align::Center), |ui| {
@@ -447,20 +446,13 @@ fn vocal_mode_option(
         ui.add_space(gap);
 
         let (pill_rect, _) = ui.allocate_exact_size(vec2(pill_w, row_h), Sense::hover());
-        ui.painter()
-            .rect_filled(pill_rect, corner, BACKGROUND().lerp_to_gamma(PANEL(), 0.25));
+        ui.painter().rect_filled(pill_rect, CONTROL_RADIUS, crate::ui::theme::BUTTON());
         let seg_w = pill_w / count as f32;
         for (i, component) in mode.components.iter().enumerate() {
             let seg_rect = Rect::from_min_size(
                 pos2(pill_rect.left() + i as f32 * seg_w, pill_rect.top()),
                 vec2(seg_w, row_h),
             );
-            let seg_corner = CornerRadius {
-                nw: if i == 0 { corner.nw } else { 0 },
-                sw: if i == 0 { corner.sw } else { 0 },
-                ne: if i + 1 == count { corner.ne } else { 0 },
-                se: if i + 1 == count { corner.se } else { 0 },
-            };
             let unavailable = super::parameter_unavailable(app, &component.param);
             let active = *parameter == component.param;
             let comp_edited = is_parameter_edited(app, &component.param);
@@ -481,30 +473,17 @@ fn vocal_mode_option(
                 });
 
             let hovered = seg.hovered() && unavailable.is_none();
-            if active {
+            if active || seg.is_pointer_button_down_on() {
                 ui.painter().rect_filled(
                     seg_rect,
-                    seg_corner,
-                    accent(ui).lerp_to_gamma(PANEL(), 0.25),
-                );
-                ui.painter().rect_stroke(
-                    seg_rect.shrink(0.5),
-                    seg_corner,
-                    Stroke::new(1.0, accent(ui)),
-                    StrokeKind::Inside,
+                    CONTROL_RADIUS,
+                    BUTTON_ACTIVE().lerp_to_gamma(TEXT(), 0.22),
                 );
             } else if hovered {
                 ui.painter().rect_filled(
                     seg_rect,
-                    seg_corner,
-                    BUTTON_HOVER().lerp_to_gamma(TEXT(), 0.28),
-                );
-            }
-            if i > 0 {
-                ui.painter().vline(
-                    seg_rect.left(),
-                    seg_rect.y_range().shrink(4.0),
-                    Stroke::new(1.0, DIVIDER()),
+                    CONTROL_RADIUS,
+                    BUTTON_HOVER().lerp_to_gamma(TEXT(), 0.12),
                 );
             }
 
@@ -515,7 +494,7 @@ fn vocal_mode_option(
             } else if comp_edited {
                 TEXT()
             } else {
-                MUTED()
+                ICON_TOOL()
             };
             let chip_font = FontId::new((font.size - 1.5).max(9.5), font.family.clone());
             ui.painter().text(
@@ -549,12 +528,6 @@ fn vocal_mode_option(
                 }
             }
         }
-        ui.painter().rect_stroke(
-            pill_rect,
-            corner,
-            Stroke::new(1.0, BORDER().lerp_to_gamma(TEXT(), 0.12)),
-            StrokeKind::Inside,
-        );
     });
 }
 

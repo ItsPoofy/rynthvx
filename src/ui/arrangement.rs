@@ -170,16 +170,12 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         ARRANGEMENT_GRID,
     );
     super::render_progress::paint_ruler(app, ui, ruler, &app.view.arrangement);
+    let grid_bottom = (body.top() + time_height + tracks_height - scroll)
+        .min(body.bottom())
+        .max(body.top());
     grid(
         ui,
-        Rect::from_min_max(
-            body.min,
-            pos2(
-                body.right(),
-                (body.top() + time_height + tracks_height - scroll)
-                    .clamp(body.top() + time_height, body.bottom()),
-            ),
-        ),
+        Rect::from_min_max(body.min, pos2(body.right(), grid_bottom)),
         &app.view.arrangement,
         &app.editor.project.time,
         ARRANGEMENT_GRID,
@@ -219,12 +215,14 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         pos2(rect.left(), header.bottom() + time_height),
         rect.max,
     );
-    super::arrangement_tracks::show(
-        app,
-        &mut child(ui, tracks_rect, "tracks"),
-        ruler.left(),
-        scroll,
-    );
+    if tracks_rect.is_positive() {
+        super::arrangement_tracks::show(
+            app,
+            &mut child(ui, tracks_rect, "tracks"),
+            ruler.left(),
+            scroll,
+        );
+    }
     // Row dividers go on top of every row fill so none is half covered and they all read the same.
     let rows = if app.show_time_tracks { 2 } else { 0 };
     for row in 0..=rows {

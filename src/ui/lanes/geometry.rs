@@ -37,7 +37,7 @@ pub(super) fn labels(app: &App, parameter: &Parameter, low: f64, high: f64) -> (
         Parameter::Loudness => (format!("{low:+.0} dB"), format!("{high:+.0} dB")),
         Parameter::Vibrato => (format!("{low:.1} x"), format!("{high:.1} x")),
         Parameter::Tension => (crate::i18n::t("Relax").into(), crate::i18n::t("Tense").into()),
-        Parameter::Breathiness => (crate::i18n::t("Clean").into(), crate::i18n::t("Breathiness").into()),
+        Parameter::Breathiness => (crate::i18n::t("Clean").into(), crate::i18n::t("Breathy").into()),
         Parameter::Gender => (crate::i18n::t("Femini.").into(), crate::i18n::t("Mascul.").into()),
         Parameter::Voicing => (crate::i18n::t("Unvoic.").into(), crate::i18n::t("Voiced").into()),
         Parameter::Mouth => (crate::i18n::t("Closed").into(), crate::i18n::t("Open").into()),

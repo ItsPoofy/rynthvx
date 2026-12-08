@@ -12,7 +12,7 @@ pub fn canvas(
         icon.paint(
             ui,
             Rect::from_center_size(
-                pos2(rect.left() + 22.0, rect.top() + 16.0),
+                pos2(rect.left() + GUTTER * 0.5, rect.top() + 16.0),
                 vec2(18.0, 18.0),
             ),
             TEXT(),
