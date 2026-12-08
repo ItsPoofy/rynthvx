@@ -144,14 +144,7 @@ fn read(q: &Request, e: &Editor, s: &Runtime) -> Result<Value> {
             let Some(o) = output else {
                 return Ok(json!({"available":false,"busy":busy,"total":0,"valuesHz":[]}));
             };
-            let values = if q.args.get("memberIndex").is_some() {
-                o.member_pitch.get(index(q, "memberIndex")).ok_or(MISSING)?
-            } else {
-                &o.pitch
-            };
-            let range = page(q, values.len());
-            json!({"available":!values.is_empty(),"busy":busy,"total":values.len(),"memberCount":o.member_pitch.len(),
-                "start":range.start+1,"originSeconds":o.origin,"frameSeconds":0.005,"valuesHz":&values[range]})
+            rendered_instrument_pitch(q, r, o, busy)?
         }
         _ => return Err(INVALID),
     })
@@ -296,4 +289,111 @@ pub(super) fn dispatch(
         }
     }
     Ok((json!({"changed":changed,"readback":read(q,e,s)?}), target))
+}
+
+fn rendered_instrument_pitch(
+    q: &Request,
+    r: &GroupRef,
+    o: &crate::synthesis::instruments::Output,
+    busy: bool,
+) -> Result<Value> {
+    let players = crate::synthesis::instruments::players(r).unwrap_or(1).max(1);
+    let voice_count = o.member_pitch.len() / players;
+    let voice = index(q, "voiceIndex");
+    let member = index(q, "memberIndex");
+    let values: Vec<f32> = if q.args.get("voiceIndex").is_some() || q.args.get("memberIndex").is_some() {
+        if voice_count == 0 {
+            return Ok(json!({"available":false,"busy":busy,"total":0,"valuesHz":[]}));
+        }
+        if voice >= voice_count || member >= players {
+            return Err(MISSING);
+        }
+        o.member_pitch
+            .get(voice * players + member)
+            .ok_or(MISSING)?
+            .iter()
+            .map(|&midi| crate::synthesis::instruments::pitch::hz(midi))
+            .collect()
+    } else {
+        o.pitch.clone()
+    };
+    let note_count = o.pitch_notes.get(voice * players + member).map_or(0, Vec::len);
+    let range = page(q, values.len());
+    Ok(json!({
+        "available": !values.is_empty(),
+        "busy": busy,
+        "total": values.len(),
+        "memberCount": players,
+        "voiceCount": voice_count,
+        "noteCount": note_count,
+        "start": range.start + 1,
+        "originSeconds": o.origin,
+        "frameSeconds": 0.005,
+        "valuesHz": &values[range]
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::synthesis::instruments::{Output, pitch::DisplayNote};
+
+    fn test_request(args: Value) -> Request {
+        Request {
+            protocol_version: 1,
+            id: "1".into(),
+            session_id: "s".into(),
+            token: "t".into(),
+            deadline_epoch_ms: u64::MAX,
+            kind: "query".into(),
+            action: "get_rendered_instrument_pitch".into(),
+            args,
+            expected_revision: None,
+            expected_effect: None,
+            target: None,
+        }
+    }
+
+    #[test]
+    fn rendered_instrument_pitch_selects_voice_and_member_in_hz() {
+        let group = Group::new("g");
+        let mut r = GroupRef::new(&group, QUARTER * 4);
+        r.extra.insert("voice".into(), json!({"choirNumStems": 2}));
+        let o = Output {
+            track: 1,
+            origin: 0.5,
+            pitch: vec![220.0, 220.0],
+            member_pitch: vec![
+                vec![57.0, 57.0],
+                vec![58.0, 58.0],
+                vec![69.0, 69.0],
+                vec![81.0, 81.0],
+            ],
+            pitch_notes: vec![
+                vec![DisplayNote { start: 0, length: 2, compiled: 57.0, restored: 57.0 }],
+                vec![DisplayNote { start: 0, length: 2, compiled: 58.0, restored: 58.0 }],
+                vec![DisplayNote { start: 0, length: 2, compiled: 69.0, restored: 69.0 }],
+                vec![
+                    DisplayNote { start: 0, length: 1, compiled: 81.0, restored: 81.0 },
+                    DisplayNote { start: 1, length: 1, compiled: 81.0, restored: 81.0 },
+                ],
+            ],
+            controls: Default::default(),
+            source: Default::default(),
+        };
+        let value = rendered_instrument_pitch(
+            &test_request(json!({"voiceIndex": 2, "memberIndex": 2})),
+            &r,
+            &o,
+            false,
+        )
+        .ok()
+        .unwrap();
+        assert_eq!(value["memberCount"], 2);
+        assert_eq!(value["voiceCount"], 2);
+        assert_eq!(value["noteCount"], 2);
+        let hz = value["valuesHz"].as_array().unwrap();
+        assert!((hz[0].as_f64().unwrap() - 880.0).abs() < 1e-3);
+        assert!(rendered_instrument_pitch(&test_request(json!({"voiceIndex": 3})), &r, &o, false).is_err());
+    }
 }

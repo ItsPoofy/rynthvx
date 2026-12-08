@@ -74,6 +74,35 @@ pub(in crate::ui::instruments::effects) fn show(
             data.remove::<Drag>(id);
         }
     });
+    if app.preferences.graph_coordinate_entry {
+        let current = coordinates(value);
+        let hit = response
+            .hovered()
+            .then_some(((), position(rect, size, current), current.map(f64::from)));
+        crate::ui::graph_points::edit(
+            ui,
+            id.with("coordinates"),
+            hit,
+            ["X (m)", "Y (m)"],
+            true,
+            |_, old, [x, y]| {
+                let half = f64::from(size) / 2.0;
+                if old != current.map(f64::from)
+                    || !(-half..=half).contains(&x)
+                    || !(0.0..=half).contains(&y)
+                {
+                    return false;
+                }
+                if old[0] != x {
+                    value["positionX"] = json!(x as f32);
+                }
+                if old[1] != y {
+                    value["positionY"] = json!(y as f32);
+                }
+                true
+            },
+        );
+    }
     super::super::knobs(
         ui,
         value,

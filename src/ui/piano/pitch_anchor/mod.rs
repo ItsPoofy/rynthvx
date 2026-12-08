@@ -4,6 +4,7 @@ mod extract;
 mod geometry;
 mod gesture;
 mod interaction;
+pub(super) mod coordinates;
 mod transform;
 
 pub use commands::{

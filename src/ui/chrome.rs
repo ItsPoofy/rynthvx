@@ -284,7 +284,12 @@ fn modify_menu_items(app: &mut App, ui: &mut Ui) {
     if item(ui, crate::i18n::t("Create Anchor Points"), "Alt+A", vocal) {
         edit::create_anchor_points(app);
     }
-    if item(ui, crate::i18n::t("Trace Pitch into Control Points"), "", vocal) {
+    if item(
+        ui,
+        crate::i18n::t("Trace Pitch into Control Points"),
+        "",
+        super::modify_dialogs::can_trace_pitch(app),
+    ) {
         super::modify_dialogs::open_trace_pitch(app);
     }
     ui.separator();
@@ -424,7 +429,7 @@ pub fn shortcuts(app: &mut App, ctx: &Context) {
     } else if command(Key::Z, ctrl) {
         app.editor.undo();
     }
-    if !app.editor.current_track().is_instrument() && !super::lanes::parameter_active(app) && !super::phonemes::phoneme_active(app)
+    if !super::lanes::parameter_active(app) && !super::phonemes::phoneme_active(app)
         && super::piano::anchor_keyboard(app, ctx) {
         return;
     }

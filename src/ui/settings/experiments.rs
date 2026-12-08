@@ -10,6 +10,12 @@ pub(super) fn show(app:&mut App,ui:&mut Ui) {
     let before=settings;
     toggle(ui,crate::i18n::t("Enable Experimental Controls"),&mut settings.enabled);
     if settings.enabled {
+        section(ui, crate::i18n::t("Edit"));
+        toggle(
+            ui,
+            crate::i18n::t("Paste note automation into the focused lane"),
+            &mut app.preferences.lane_note_automation_paste,
+        );
         section(ui,crate::i18n::t("Vocal Mode"));
         toggle(ui,crate::i18n::t("Double Vocal Mode Display Range"),&mut settings.extended_styles);
         toggle(ui,crate::i18n::t("Show Negative Vocal Mode Range"),&mut settings.negative_styles);

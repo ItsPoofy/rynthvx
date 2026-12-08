@@ -76,7 +76,7 @@ pub(in crate::ui::instruments::effects) struct Equalizer {
 }
 
 impl Equalizer {
-    pub fn interact(ui: &mut Ui, value: &mut Value) -> Self {
+    pub fn interact(ui: &mut Ui, value: &mut Value, coordinate_entry: bool) -> Self {
         let id = ui.make_persistent_id("eq-band");
         let mut selected = ui
             .ctx()
@@ -86,6 +86,7 @@ impl Equalizer {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 148.0), Sense::hover());
         let area = rect.shrink(7.0);
         let bands = parameters(value);
+        let mut hit = None;
         for index in 0..bands.len() {
             let band = bands[index];
             let point = pos2(
@@ -99,6 +100,13 @@ impl Equalizer {
                     Sense::click_and_drag(),
                 )
                 .on_hover_cursor(CursorIcon::Grab);
+            if coordinate_entry && response.hovered() {
+                hit = Some((
+                    index,
+                    point,
+                    [f64::from(band.frequency), f64::from(band.gain)],
+                ));
+            }
             if response.clicked() || response.drag_started() {
                 selected = index;
             }
@@ -117,6 +125,37 @@ impl Equalizer {
                 band["freq"] = json!(frequency as f32);
                 band["gain"] = json!(gain);
             }
+        }
+        if coordinate_entry {
+            crate::ui::graph_points::edit(
+                ui,
+                id.with("coordinates"),
+                hit,
+                ["Hz", "dB"],
+                true,
+                |&i, old, [hz, db]| {
+                    if !(24.0..=19000.0).contains(&hz) || !(-24.0..=24.0).contains(&db) {
+                        return false;
+                    }
+                    let band_param = bands[i];
+                    if old != [f64::from(band_param.frequency), f64::from(band_param.gain)] {
+                        return false;
+                    }
+                    selected = i;
+                    let band = if i == 0 {
+                        &mut value["lowShelf"]
+                    } else {
+                        &mut value["filters"][i - 1]
+                    };
+                    if hz != old[0] {
+                        band["freq"] = json!(hz as f32);
+                    }
+                    if db != old[1] {
+                        band["gain"] = json!(db as f32);
+                    }
+                    true
+                },
+            );
         }
         ui.ctx().data_mut(|data| data.insert_temp(id, selected));
         Self { rect, selected }

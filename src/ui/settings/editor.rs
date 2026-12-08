@@ -239,6 +239,16 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         crate::i18n::t("Snap Points to Zero"),
         &mut app.preferences.editor.snap_points_to_zero,
     );
+    toggle(
+        ui,
+        crate::i18n::t("Snap new graph points to the grid"),
+        &mut app.preferences.snap_graph_points,
+    );
+    toggle(
+        ui,
+        crate::i18n::t("Edit point coordinates on hover"),
+        &mut app.preferences.graph_coordinate_entry,
+    );
     section(ui, crate::i18n::t("Automatic Processing"));
     toggle(
         ui,

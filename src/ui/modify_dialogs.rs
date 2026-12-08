@@ -42,6 +42,24 @@ pub fn open_ornament(app: &mut App) {
     });
 }
 
+pub fn can_trace_pitch(app: &App) -> bool {
+    !app.editor.is_editing()
+        && !app.editor.current_track().is_instrumental()
+        && app.editor.active_ref().is_some_and(|reference| {
+            !reference.mute
+                && app.editor.notes().iter().any(|n| {
+                    !n.muted()
+                        && app.editor.selected.contains(&n.id)
+                        && reference.note_range(n).is_some()
+                })
+        })
+        && (app.editor.current_track().is_instrument()
+            || app
+                .voice_selection()
+                .and_then(|key| app.synthesis.library.entry(&key).and_then(|e| e.family))
+                == Some(crate::synthesis::voice::VoiceFamily::Sv2))
+}
+
 pub fn open_trace_pitch(app: &mut App) {
     prepare_open(app);
     app.modify_dialog = Some(ModifyDialog::TracePitch {
@@ -159,7 +177,7 @@ pub fn show(app: &mut App, ctx: &Context) {
                         0.1,
                         1,
                         "",
-                        Some((crate::i18n::t("More points"), crate::i18n::t("Fewer points"))),
+                        Some((crate::i18n::t("Fewer points"), crate::i18n::t("More points"))),
                     );
                 }
                 ModifyDialog::SmartQuantize { simplicity } => {

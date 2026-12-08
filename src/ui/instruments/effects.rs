@@ -88,7 +88,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 });
             }
             section(ui, "eq", "Equalizer", &mut value["postRoomEq"], |ui, v| {
-                let graph = graphs::Equalizer::interact(ui, v);
+                let graph = graphs::Equalizer::interact(ui, v, app.preferences.graph_coordinate_entry);
                 let selected = graph.selected;
                 ui.push_id(selected, |ui| {
                     let p = if selected == 0 {

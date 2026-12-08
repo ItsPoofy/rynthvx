@@ -146,6 +146,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         } else {
             interaction(app, ui, &response, canvas, &groups);
         }
+        if app.piano_tool.is_pitch() && app.preferences.graph_coordinate_entry {
+            super::pitch_anchor::coordinates::show(app, ui, canvas);
+        }
     }
     // Rebuild only if interaction may have changed the notes or which ones are shown.
     if app.editor.is_editing()

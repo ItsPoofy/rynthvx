@@ -115,6 +115,27 @@ pub fn sample_pitch_deviation_segments(
     if selected_notes.is_empty() {
         return Vec::new();
     }
+    if app.editor.current_track().is_instrument() {
+        let Some(output) = app
+            .synthesis
+            .instruments
+            .outputs
+            .get(&reference.id)
+            .filter(|output| output.track == app.editor.track)
+        else {
+            return Vec::new();
+        };
+        let players = crate::synthesis::instruments::players(reference).unwrap_or(1);
+        let tuning = crate::synthesis::instruments::tuning_transposition(reference).unwrap_or(0.0);
+        return sample_instrument_pitch_deviation_segments(
+            output,
+            reference,
+            &app.editor.project.time,
+            &selected_notes,
+            players,
+            tuning,
+        );
+    }
 
     let pieces: Vec<_> = app
         .synthesis
@@ -344,4 +365,147 @@ fn residual(left: Sample, right: Sample, point: Sample) -> f64 {
 
     let time = (point_time + offset * COMPARISON_STEP as f64).clamp(0.0, span);
     (left.pitch + slope * time - point.pitch).abs()
+}
+
+fn sample_instrument_pitch_deviation_segments(
+    output: &crate::synthesis::instruments::Output,
+    reference: &GroupRef,
+    time_axis: &crate::model::TimeAxis,
+    selected_notes: &[&crate::model::Note],
+    players: usize,
+    tuning: f64,
+) -> Vec<Vec<(i64, f64)>> {
+    let voices = output.pitch_notes.len() / players.max(1);
+    if voices == 0 {
+        return Vec::new();
+    }
+    let total_frames = output.member_pitch.iter().map(Vec::len).max().unwrap_or(0);
+    let mut segments = Vec::new();
+    for note in selected_notes {
+        let global_start = reference.blick_offset.saturating_add(note.onset);
+        let global_end = global_start.saturating_add(note.duration);
+        let detune = note.extra.get("detune").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let base_midi = f64::from(note.pitch + reference.pitch_offset) + detune / 100.0;
+        let first = ((time_axis.seconds_at(global_start) - output.origin) * 200.0)
+            .floor()
+            .max(0.0) as usize;
+        let end = (((time_axis.seconds_at(global_end) - output.origin) * 200.0)
+            .ceil()
+            .max(0.0) as usize)
+            .min(total_frames);
+        if first >= end {
+            continue;
+        }
+        let voice = (0..voices)
+            .filter_map(|voice| {
+                output
+                    .pitch_notes
+                    .get(voice * players)
+                    .and_then(|notes| {
+                        notes
+                            .iter()
+                            .filter_map(|dn| {
+                                let dn_end = dn.start.saturating_add(dn.length);
+                                let overlap = end.min(dn_end).saturating_sub(first.max(dn.start));
+                                (overlap > 0).then(|| {
+                                    (
+                                        overlap,
+                                        (f64::from(dn.compiled) - (base_midi + tuning)).abs(),
+                                    )
+                                })
+                            })
+                            .max_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.total_cmp(&a.1)))
+                    })
+                    .map(|score| (voice, score))
+            })
+            .max_by(|a, b| a.1.0.cmp(&b.1.0).then_with(|| b.1.1.total_cmp(&a.1.1)))
+            .map(|(voice, _)| voice)
+            .unwrap_or(0);
+        let mut pts = Vec::new();
+        for frame in first..end {
+            let Some(sample) = crate::synthesis::instruments::pitch::frame(
+                &output.pitch_notes,
+                &output.member_pitch,
+                players,
+                voice,
+                frame,
+            ) else {
+                continue;
+            };
+            let seconds = output.origin + frame as f64 / 200.0;
+            let position = time_axis.position_at(seconds);
+            if position < global_start || position > global_end {
+                continue;
+            }
+            let Some(local_time) = position.checked_sub(reference.blick_offset) else {
+                continue;
+            };
+            if pts.last().is_some_and(|&(t, _)| t >= local_time) {
+                continue;
+            }
+            pts.push((
+                local_time,
+                (f64::from(sample.center) - tuning - base_midi) * 100.0,
+            ));
+        }
+        if pts.len() >= 2 {
+            segments.push(pts);
+        }
+    }
+    segments
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        model::{Group, Note, QUARTER, TimeAxis},
+        synthesis::instruments::{Output, pitch::DisplayNote},
+    };
+
+    #[test]
+    fn instrument_trace_samples_matching_polyphonic_voice_and_subtracts_tuning() {
+        let group = Group::new("g");
+        let mut reference = GroupRef::new(&group, QUARTER * 4);
+        reference.blick_offset = QUARTER;
+        let time_axis = TimeAxis::default(); // 120 BPM => 0.5 s per QUARTER
+        let note_low = Note::new(0, QUARTER, 60);
+        let note_high = Note::new(0, QUARTER, 72);
+        // Both notes start at 0.5 s = frame 100 for length 100 frames (0.5 s)
+        let output = Output {
+            track: 1,
+            origin: 0.0,
+            pitch: Vec::new(),
+            member_pitch: vec![vec![61.0; 250], vec![73.5; 250]],
+            pitch_notes: vec![
+                vec![DisplayNote {
+                    start: 100,
+                    length: 100,
+                    compiled: 61.0,
+                    restored: 61.0,
+                }],
+                vec![DisplayNote {
+                    start: 100,
+                    length: 100,
+                    compiled: 73.0,
+                    restored: 73.0,
+                }],
+            ],
+            controls: Default::default(),
+            source: Default::default(),
+        };
+        let segments = sample_instrument_pitch_deviation_segments(
+            &output,
+            &reference,
+            &time_axis,
+            &[&note_high],
+            1,
+            1.0, // +1 semitone tuning transposition
+        );
+        assert_eq!(segments.len(), 1);
+        assert!(segments[0].len() > 10);
+        // 73.5 MIDI - 1.0 tuning - 72.0 base = +0.5 semitone = +50 cents (within pitch::frame weight eps)
+        assert!((segments[0][0].1 - 50.0).abs() < 0.2);
+        let _ = note_low;
+    }
 }
