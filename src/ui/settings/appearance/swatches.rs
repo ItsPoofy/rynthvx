@@ -67,10 +67,12 @@ fn swatch(ui: &mut Ui, cell: Rect, slot: Slot, palette: &mut Palette, preset: Pa
     let response = response
         .on_hover_cursor(CursorIcon::PointingHand)
         .on_hover_text(slot.label());
+    let parent = ui.layer_id();
     Popup::menu(&response)
         .id(popup_id)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
+            crate::ui::popup::register_child(ui.ctx(), parent, ui.layer_id());
             ui.spacing_mut().slider_width = 275.0;
             ui.label(RichText::new(slot.label()).color(TEXT()));
             let mut edited = color;

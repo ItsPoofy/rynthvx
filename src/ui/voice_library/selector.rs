@@ -161,11 +161,15 @@ fn voice_picker(anchor: &Response, catalog: Option<&VoiceCatalog>, selected: Opt
                         weak(ui, if track_actions && needle.is_empty() && representatives.is_empty() {crate::i18n::t("No voices available. Configure the databases directory in Manage Voices.")}
                             else {crate::i18n::t("No matching voices")});
                     }
+                    let mut first_category = true;
                     for category in 0..7 {
                         let banks:Vec<_>=entries.iter().filter(|entry|category_of(entry)==category).collect();
                         if banks.is_empty() {continue;}
                         {
-                            separator(ui);
+                            if !first_category {
+                                separator(ui);
+                            }
+                            first_category = false;
                             let title=LABELS.get(category as usize).copied()
                                 .unwrap_or_else(||crate::i18n::t("Other voices · unavailable"));
                             menu_row(ui,title,None,false);

@@ -107,13 +107,25 @@ pub(crate) fn tab(ui: &mut Ui, icon: Icon, text: &str, active: bool, lane: Optio
 
         let close = ui.interact(close_rect, id.with("close"), Sense::click());
         close.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, crate::lformat!("Close {text}")));
-        if close.hovered() {
-            ui.painter().rect_filled(close_rect, 3, BUTTON_HOVER());
+        let hovered = close.hovered();
+        if hovered {
+            let fill = if close.is_pointer_button_down_on() {
+                BUTTON().lerp_to_gamma(TEXT(), 0.40)
+            } else {
+                BUTTON().lerp_to_gamma(TEXT(), 0.28)
+            };
+            ui.painter().rect_filled(close_rect, 3, fill);
+            ui.painter().rect_stroke(
+                close_rect,
+                3,
+                Stroke::new(1.0, BORDER().lerp_to_gamma(TEXT(), 0.25)),
+                StrokeKind::Inside,
+            );
         }
         Icon::Close.paint(
             ui,
             Rect::from_center_size(close_rect.center(), Vec2::splat(CLOSE_WIDTH - 2.0)),
-            if close.hovered() { TEXT() } else { MUTED() },
+            if hovered { Color32::WHITE } else { MUTED() },
         );
         closed = close.clicked();
         close

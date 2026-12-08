@@ -12,14 +12,16 @@ use super::{
     theme::*,
 };
 use crate::app::App;
-use eframe::egui::*;
+use eframe::{egui::*, emath::GuiRounding};
+
+const GROUP_GAP: f32 = 2.0;
 
 pub fn show(app: &mut App, ui: &mut Ui) {
     let rect = ui.max_rect();
-    let controls = Rect::from_center_size(
-        pos2(rect.center().x, rect.center().y - 1.0),
-        vec2(transport_width(), 30.0),
-    );
+    let w = transport_width();
+    let left = (rect.center().x - w * 0.5).round_to_pixels(ui.pixels_per_point());
+    let top = (rect.center().y - 16.0).round_to_pixels(ui.pixels_per_point());
+    let controls = Rect::from_min_size(pos2(left, top), vec2(w, 30.0));
     let mut bar = child(ui, controls, "transport-buttons");
     bar.horizontal_centered(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
@@ -102,42 +104,37 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         let meter = time.meter_at(time.bar_at(position).0);
         let meter_index = meter.index;
         let tempo_locked = app.host.effective_sync_tempo_with_host();
-        if ui
-            .add_enabled_ui(!tempo_locked, |ui| {
-                display(
-                    ui,
-                    &format!("{}/{}", meter.numerator, meter.denominator),
-                    46.0,
-                    left_corners(),
-                )
-            })
-            .inner
+        let meter_response = meter_tempo_display(
+            ui,
+            !tempo_locked,
+            &format!("{}/{}", meter.numerator, meter.denominator),
+            46.0,
+            left_corners(),
+        );
+        if meter_response
             .on_hover_text(crate::i18n::t("Edit Current Time Signature"))
             .on_disabled_hover_text(crate::i18n::t("Synchronized with host tempo"))
             .clicked()
         {
             super::time_edit::open(app, super::time_edit::Target::Meter(meter_index));
         }
-        ui.add_space(1.0);
+        ui.add_space(GROUP_GAP);
         if app.bpm_edit.is_some() && !tempo_locked {
             super::tempo_input::show(app, ui);
-        } else if ui
-            .add_enabled_ui(!tempo_locked, |ui| {
-                display(
-                    ui,
-                    &format!("{:.2}", app.editor.project.time.bpm_at(position)),
-                    super::tempo_input::WIDTH,
-                    CornerRadius::ZERO,
-                )
-            })
-            .inner
-            .on_hover_text(crate::i18n::t("Edit Current Tempo"))
-            .on_disabled_hover_text(crate::i18n::t("Synchronized with host tempo"))
-            .clicked()
+        } else if meter_tempo_display(
+            ui,
+            !tempo_locked,
+            &format!("{:.2}", app.editor.project.time.bpm_at(position)),
+            super::tempo_input::WIDTH,
+            CornerRadius::ZERO,
+        )
+        .on_hover_text(crate::i18n::t("Edit Current Tempo"))
+        .on_disabled_hover_text(crate::i18n::t("Synchronized with host tempo"))
+        .clicked()
         {
             super::tempo_input::open(app, position, ui.ctx());
         }
-        ui.add_space(1.0);
+        ui.add_space(GROUP_GAP);
         let metronome = app.synthesis.metronome_enabled();
         if toggle::show(
             ui,
@@ -171,7 +168,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             92.0,
             left_corners(),
         );
-        ui.add_space(1.0);
+        ui.add_space(GROUP_GAP);
         if toggle::show(
             ui,
             Icon::Return,
@@ -190,7 +187,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             app.editor.transport.return_on_pause = !app.editor.transport.return_on_pause;
             app.preferences.return_on_pause = app.editor.transport.return_on_pause;
         }
-        ui.add_space(1.0);
+        ui.add_space(GROUP_GAP);
         let follow = toggle::show(
             ui,
             Icon::FollowPlayhead,
@@ -224,12 +221,31 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 
 fn transport_width() -> f32 {
     let playback_buttons = 6.0 * 32.0;
-    let meter_and_tempo = 46.0 + 1.0 + super::tempo_input::WIDTH + 1.0 + 38.0;
-    let clock_and_follow = 92.0 + 1.0 + 34.0 + 1.0 + 34.0;
+    let meter_and_tempo = 46.0 + GROUP_GAP + super::tempo_input::WIDTH + GROUP_GAP + 38.0;
+    let clock_and_follow = 92.0 + GROUP_GAP + 34.0 + GROUP_GAP + 34.0;
     playback_buttons + 22.0 + meter_and_tempo + 16.0 + clock_and_follow
 }
 fn left_corners() -> CornerRadius {
     CornerRadius { nw: 3, sw: 3, ne: 0, se: 0 }
+}
+
+fn meter_tempo_display(
+    ui: &mut Ui,
+    enabled: bool,
+    text: &str,
+    width: f32,
+    corners: CornerRadius,
+) -> Response {
+    ui.scope_builder(
+        UiBuilder::new().layout(Layout::left_to_right(Align::Center)),
+        |ui| {
+            if !enabled {
+                ui.disable();
+            }
+            display(ui, text, width, corners)
+        },
+    )
+    .inner
 }
 
 fn display(ui: &mut Ui, text: &str, width: f32, corners: CornerRadius) -> Response {

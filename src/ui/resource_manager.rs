@@ -213,7 +213,11 @@ pub fn more(ui: &mut Ui, label: &str, content: impl FnOnce(&mut Ui)) {
             .circle_filled(rect.center() + vec2(0., offset), 1.5, MUTED());
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, label));
-    Popup::menu(&response).show(content);
+    let parent = ui.layer_id();
+    Popup::menu(&response).show(|ui| {
+        crate::ui::popup::register_child(ui.ctx(), parent, ui.layer_id());
+        content(ui);
+    });
 }
 pub fn details_action(ui: &mut Ui, expanded: &mut Option<String>, database_id: &str) {
     let open = expanded.as_deref() == Some(database_id);

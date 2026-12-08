@@ -340,11 +340,8 @@ fn buffer_row(ui: &mut Ui, audio: &mut OutputSettings, devices: &Devices) {
             .as_ref()
             .ok()
             .and_then(|c| c.buffer)
+            .filter(|&(lo, hi)| lo < hi)
             .map_or((64, 4096), |(lo, hi)| (lo.max(16), hi.max(lo.max(16))));
-        if min >= max {
-            ui.label(format!("{min}"));
-            return;
-        }
         let auto = output::AUTO_BUFFER.clamp(min, max);
         let is_auto = audio.buffer_frames == 0;
         let current = if is_auto {

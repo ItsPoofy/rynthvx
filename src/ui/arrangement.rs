@@ -124,8 +124,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         scroll(ui, &response, body, &mut app.view.arrangement,2.0..=100.0, &app.preferences.editor)
     };
     let scroll_id = Id::new("track-scroll");
-    let max_scroll =
-        (app.editor.project.tracks.len() as f32 * 56.0 - (body.height() - time_height)).max(0.0);
+    let viewport_height = (body.height() - time_height).max(0.0);
+    let tracks_height = app.editor.project.tracks.len() as f32 * 56.0;
+    let trailing_space = 56.0_f32.min(viewport_height * 0.5);
+    let max_scroll = (tracks_height + trailing_space - viewport_height).max(0.0);
     let scroll = ui.ctx().data_mut(|d| {
         let value = d.get_temp::<f32>(scroll_id).unwrap_or(0.0);
         let value = (value - vertical).clamp(0.0, max_scroll);
@@ -174,8 +176,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             body.min,
             pos2(
                 body.right(),
-                (body.top() + time_height + app.editor.project.tracks.len() as f32 * 56.0)
-                    .min(body.bottom()),
+                (body.top() + time_height + tracks_height - scroll)
+                    .clamp(body.top() + time_height, body.bottom()),
             ),
         ),
         &app.view.arrangement,

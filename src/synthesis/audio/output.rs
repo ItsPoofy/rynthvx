@@ -129,8 +129,8 @@ pub fn capabilities(settings: &OutputSettings) -> Result<Capabilities, AudioErro
     rates.sort_unstable();
     rates.dedup();
     let buffer = match *default.buffer_size() {
-        cpal::SupportedBufferSize::Range { min, max } => Some((min, max)),
-        cpal::SupportedBufferSize::Unknown => None,
+        cpal::SupportedBufferSize::Range { min, max } if min < max => Some((min, max)),
+        cpal::SupportedBufferSize::Range { .. } | cpal::SupportedBufferSize::Unknown => None,
     };
     Ok(Capabilities { default_rate: default.sample_rate(), rates, buffer })
 }
@@ -169,7 +169,7 @@ pub(crate) fn stream_config(
 /// The buffer size to request: the user's choice, else [`AUTO_BUFFER`], clamped to the device range.
 pub(crate) fn buffer_size(supported: &cpal::SupportedBufferSize, settings: &OutputSettings) -> cpal::BufferSize {
     match *supported {
-        cpal::SupportedBufferSize::Range { min, max } => {
+        cpal::SupportedBufferSize::Range { min, max } if min < max => {
             let wanted = if settings.buffer_frames == 0 { AUTO_BUFFER } else { settings.buffer_frames };
             let frames = wanted.clamp(min, max);
             if settings.buffer_frames == 0 && frames <= min {
@@ -178,9 +178,13 @@ pub(crate) fn buffer_size(supported: &cpal::SupportedBufferSize, settings: &Outp
                 cpal::BufferSize::Fixed(frames)
             }
         }
-        cpal::SupportedBufferSize::Unknown if settings.buffer_frames > 0 => {
+        cpal::SupportedBufferSize::Range { .. } | cpal::SupportedBufferSize::Unknown
+            if settings.buffer_frames > 0 =>
+        {
             cpal::BufferSize::Fixed(settings.buffer_frames)
         }
-        cpal::SupportedBufferSize::Unknown => cpal::BufferSize::Default,
+        cpal::SupportedBufferSize::Range { .. } | cpal::SupportedBufferSize::Unknown => {
+            cpal::BufferSize::Default
+        }
     }
 }

@@ -239,14 +239,6 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         crate::i18n::t("Snap Points to Zero"),
         &mut app.preferences.editor.snap_points_to_zero,
     );
-    let mut experiments = app.synthesis.library.settings.experiments;
-    if toggle_changed(
-        ui,
-        crate::i18n::t("Double Expression Display Range"),
-        &mut experiments.extended_expression,
-    ) {
-        app.synthesis.set_experiments(experiments);
-    }
     section(ui, crate::i18n::t("Automatic Processing"));
     toggle(
         ui,
@@ -295,9 +287,4 @@ fn choose<T: PartialEq + Clone>(ui: &mut Ui, id: &str, value: &mut T, options: &
                 ui.selectable_value(value, choice.clone(), crate::i18n::t(label));
             }
         });
-}
-fn toggle_changed(ui: &mut Ui, label: &str, value: &mut bool) -> bool {
-    let before = *value;
-    toggle(ui, label, value);
-    *value != before
 }

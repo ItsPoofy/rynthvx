@@ -16,6 +16,7 @@ pub(super) fn show(app:&mut App,ui:&mut Ui) {
         toggle(ui,crate::i18n::t("Random Vocal Mode Blending"),&mut settings.random_styles);
         toggle(ui,crate::i18n::t("Separate Pitch, Timbre and Pronunciation Curves"),&mut settings.component_curves);
         section(ui,crate::i18n::t("Voice"));
+        toggle(ui,crate::i18n::t("Double Expression Display Range"),&mut settings.extended_expression);
         toggle(ui,crate::i18n::t("Voice Blending"),&mut settings.voice_blending);
         toggle(ui,crate::i18n::t("Random Voice Blending"),&mut settings.random_voices);
         toggle(ui,crate::i18n::t("Growl"),&mut settings.growl);

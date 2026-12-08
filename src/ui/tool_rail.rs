@@ -59,15 +59,17 @@ fn show(app: &mut App, ui: &mut Ui) -> Response {
                         panel.label()
                     },
                 )
-                .control_hint(panel_hint(panel))
-                .selected(
-                    app.view.columns.contains(&panel) && !app.view.auto_hidden.contains(&panel),
-                ),
+                .control_hint(panel_hint(panel, instrument))
+                .selected(if instrument && panel == Column::Dictionary {
+                    app.instrument_mixer && !app.settings
+                } else {
+                    app.view.columns.contains(&panel) && !app.view.auto_hidden.contains(&panel)
+                }),
             )
             .clicked()
         {
             if instrument && panel == Column::Dictionary {
-                app.instrument_mixer = true;
+                app.instrument_mixer = !app.instrument_mixer;
             } else {
                 app.view.toggle(panel);
             }
@@ -99,7 +101,7 @@ fn show(app: &mut App, ui: &mut Ui) -> Response {
     if content
         .add(button(Icon::Product, crate::i18n::t("Product Manager")).control_hint(hint(
             "Product Manager",
-            "Download, install and uninstall voices. Start a trial, or activate an offline license.\n\n(Requires an internet connection)",
+            "Install and uninstall voices.",
         )))
         .clicked()
     {
@@ -134,33 +136,46 @@ fn button(icon: Icon, label: &'static str) -> IconButton {
         .icon_size(20.0)
 }
 
-fn panel_hint(panel: Column) -> Hint {
-    match panel {
-        Column::Note => hint_with_shortcut(
+fn panel_hint(panel: Column, instrument: bool) -> Hint {
+    match (instrument, panel) {
+        (true, Column::Note) => hint_with_shortcut(
+            "Notes Panel",
+            "Ctrl+B",
+            "Customize the selected notes, articulations, retakes, and other detailed edits.",
+        ),
+        (true, Column::Voice) => hint(
+            "Instrument Panel",
+            "Set an instrument for the current track, or customize ensemble, performance, and tuning settings.",
+        ),
+        (true, Column::Dictionary) => hint(
+            "Mixer Panel",
+            "Open the microphone mixer and room simulation for the current instrument.",
+        ),
+        (false, Column::Note) => hint_with_shortcut(
             "Notes Panel",
             "Ctrl+B",
             "Customize the selected notes, perform retakes, and other detailed edits.",
         ),
-        Column::Voice => hint(
+        (false, Column::Voice) => hint(
             "Voice Panel",
             "Set a voice for the current group, or customize the Vocal Modes and other parameters for the whole group.",
         ),
-        Column::Dictionary => hint(
+        (false, Column::Dictionary) => hint(
             "Dictionary Panel",
             "Override the pronunciation of lyrics for a certain language, and apply the dictionary to the current group.",
         ),
-        Column::Effects => hint(
+        (_, Column::Effects) => hint(
             "Effects Panel",
             "Add a project-wide spatial simulation and configure audio effects on the current track.",
         ),
-        Column::Render => hint(
+        (_, Column::Render) => hint(
             "Render Panel",
             "Export the whole project as an audio file, or select the tracks and export them as stems.",
         ),
-        Column::Script => hint(
+        (_, Column::Script) => hint(
             "Scripts Panel",
-            "Add your own or community scripts to the script folder to extend Synthesizer V Studio.",
+            "Add your own or community scripts to the script folder to extend RynthVX.",
         ),
-        Column::Editor => hint("Editor", ""),
+        (_, Column::Editor) => hint("Editor", ""),
     }
 }
