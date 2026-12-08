@@ -13,7 +13,7 @@ pub(super) fn show(app:&mut App,ui:&mut Ui) {
         section(ui, crate::i18n::t("Edit"));
         toggle(
             ui,
-            crate::i18n::t("Paste note automation into the focused lane"),
+            crate::i18n::t("Paste Note Automation into the Focused Lane"),
             &mut app.preferences.lane_note_automation_paste,
         );
         section(ui,crate::i18n::t("Vocal Mode"));

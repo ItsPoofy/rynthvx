@@ -51,7 +51,7 @@ pub(super) fn rocoflex(app: &mut App, ui: &mut Ui) {
 }
 
 pub(super) fn audio_converter(app: &mut App, ui: &mut Ui) {
-    let choose = crate::i18n::t("Choose file\u{2026}");
+    let choose = crate::i18n::t("Choose File\u{2026}");
     let automatic = crate::i18n::t("Find Automatically");
     let controls_width =
         button_width(ui, choose) + button_width(ui, automatic) + ui.spacing().item_spacing.x;

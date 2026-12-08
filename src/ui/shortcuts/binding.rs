@@ -36,7 +36,32 @@ impl Binding {
     pub fn matches(self, key: Key, modifiers: Modifiers) -> bool {
         self.key == key && modifiers.matches_exact(self.modifiers())
     }
+    /// Modifier keys arrive as their own key presses; they only qualify another key.
+    pub fn is_modifier(key: Key) -> bool {
+        matches!(
+            key,
+            Key::ShiftLeft
+                | Key::ShiftRight
+                | Key::ControlLeft
+                | Key::ControlRight
+                | Key::AltLeft
+                | Key::AltRight
+                | Key::SuperLeft
+                | Key::SuperRight
+        )
+    }
+    /// The modifiers currently held, as they will prefix a recorded shortcut.
+    pub fn modifier_label(modifiers: Modifiers) -> String {
+        let mut parts = Self::capture(Key::A, modifiers).modifier_parts();
+        parts.push("");
+        parts.join("+")
+    }
     pub fn label(self) -> String {
+        let mut parts = self.modifier_parts();
+        parts.push(self.key.name());
+        parts.join("+")
+    }
+    fn modifier_parts(self) -> Vec<&'static str> {
         let mut parts = Vec::new();
         if self.modifiers & 1 != 0 {
             parts.push(if cfg!(target_os = "macos") {
@@ -54,8 +79,7 @@ impl Binding {
         if self.modifiers & 4 != 0 {
             parts.push("Alt");
         }
-        parts.push(self.key.name());
-        parts.join("+")
+        parts
     }
 }
 

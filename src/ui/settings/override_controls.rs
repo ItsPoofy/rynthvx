@@ -48,7 +48,7 @@ pub(super) fn file_field(ui: &mut Ui, path: &mut Option<PathBuf>) -> bool {
             )
             .on_hover_text(file.display().to_string());
         } else {
-            ui.label(t("Not specified"));
+            ui.label(t("Not Specified"));
         }
     });
     *path != before || picked

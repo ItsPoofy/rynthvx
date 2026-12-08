@@ -118,7 +118,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         {
             super::time_edit::open(app, super::time_edit::Target::Meter(meter_index));
         }
-        ui.add_space(GROUP_GAP);
+        group_gap(ui);
         if app.bpm_edit.is_some() && !tempo_locked {
             super::tempo_input::show(app, ui);
         } else if meter_tempo_display(
@@ -134,7 +134,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         {
             super::tempo_input::open(app, position, ui.ctx());
         }
-        ui.add_space(GROUP_GAP);
+        group_gap(ui);
         let metronome = app.synthesis.metronome_enabled();
         if toggle::show(
             ui,
@@ -168,7 +168,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             92.0,
             left_corners(),
         );
-        ui.add_space(GROUP_GAP);
+        group_gap(ui);
         if toggle::show(
             ui,
             Icon::Return,
@@ -187,7 +187,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             app.editor.transport.return_on_pause = !app.editor.transport.return_on_pause;
             app.preferences.return_on_pause = app.editor.transport.return_on_pause;
         }
-        ui.add_space(GROUP_GAP);
+        group_gap(ui);
         let follow = toggle::show(
             ui,
             Icon::FollowPlayhead,
@@ -224,6 +224,15 @@ fn transport_width() -> f32 {
     let meter_and_tempo = 46.0 + GROUP_GAP + super::tempo_input::WIDTH + GROUP_GAP + 38.0;
     let clock_and_follow = 92.0 + GROUP_GAP + 34.0 + GROUP_GAP + 34.0;
     playback_buttons + 22.0 + meter_and_tempo + 16.0 + clock_and_follow
+}
+/// Starts the next pill a whole number of physical pixels after the previous one, so every
+/// gap renders at the same width instead of rounding to different sizes.
+fn group_gap(ui: &mut Ui) {
+    let ppp = ui.pixels_per_point();
+    let x = ui.cursor().min.x;
+    let edge = (x * ppp).round() / ppp;
+    let gap = (GROUP_GAP * ppp).floor().max(1.0) / ppp;
+    ui.add_space(edge + gap - x);
 }
 fn left_corners() -> CornerRadius {
     CornerRadius { nw: 3, sw: 3, ne: 0, se: 0 }

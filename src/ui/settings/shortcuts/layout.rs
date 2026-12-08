@@ -26,7 +26,7 @@ pub(super) fn header(ui: &mut Ui, search: &mut String) -> bool {
     controls.put(
         search_rect,
         TextEdit::singleline(search)
-            .hint_text(crate::i18n::t("Search shortcuts..."))
+            .hint_text(crate::i18n::t("Search Shortcuts…"))
             .margin(vec2(12.0, 0.0))
             .vertical_align(Align::Center)
             .min_size(search_rect.size()),

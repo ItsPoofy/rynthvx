@@ -21,9 +21,11 @@ fn show(app: &mut App, ui: &mut Ui) -> Response {
 
     let grip = Rect::from_min_size(rect.min + vec2(3.0, 3.0), vec2(rect.width() - 6.0, 10.0));
     let mut drag = ui.interact(grip, Id::new("tool-rail-grip"), Sense::drag());
-    for x in [-5.0, 0.0, 5.0] {
-        ui.painter()
-            .circle_filled(grip.center() + vec2(x, 0.0), 1.0, MUTED());
+    if drag.hovered() || drag.dragged() {
+        for x in [-5.0, 0.0, 5.0] {
+            ui.painter()
+                .circle_filled(grip.center() + vec2(x, 0.0), 1.0, MUTED());
+        }
     }
     let content_rect = Rect::from_min_max(
         pos2(rect.left() + 3.0, grip.bottom() + 5.0),

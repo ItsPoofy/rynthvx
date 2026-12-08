@@ -300,7 +300,7 @@ fn device_row(ui: &mut Ui, audio: &mut OutputSettings, devices: &Devices) {
                 .iter()
                 .find(|d| d.id == audio.device)
                 .map(|d| d.name.clone())
-                .unwrap_or_else(|| crate::i18n::t("Not connected (using system default)").to_owned())
+                .unwrap_or_else(|| crate::i18n::t("Not Connected (Using System Default)").to_owned())
         };
         crate::ui::theme::dropdown("settings-output-device")
             .width(ui.available_width()).truncate()

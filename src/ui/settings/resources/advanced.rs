@@ -22,7 +22,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
 fn conversion(app: &mut App, ui: &mut Ui) {
     let mut experiments = app.synthesis.library.settings.experiments;
     let before = experiments;
-    toggle(ui, t("Force unified phoneme data for legacy voices"), &mut experiments.phone_conversion);
+    toggle(ui, t("Force Unified Phoneme Data for Legacy Voices"), &mut experiments.phone_conversion);
     if experiments != before {
         app.synthesis.set_experiments(experiments);
     }

@@ -69,7 +69,7 @@ impl GraphicsInfo {
 }
 
 pub(super) fn show(app: &mut crate::app::App, ui: &mut eframe::egui::Ui) {
-    super::widgets::row(ui, crate::i18n::t("UI graphics backend"), |ui| {
+    super::widgets::row(ui, crate::i18n::t("UI Graphics Backend"), |ui| {
         crate::ui::theme::dropdown("graphics-backend")
             .width(ui.available_width())
             .selected_text(app.preferences.graphics_backend.label())

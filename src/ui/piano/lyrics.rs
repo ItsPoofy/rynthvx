@@ -30,7 +30,12 @@ pub(super) fn lyric(app: &mut App, ui: &mut Ui, rect: Rect, reference: &GroupRef
     r.max.x = if edit.phonemes {
         let text=ui.painter().layout_no_wrap(edit.text.clone(),FontId::proportional(12.0),super::super::theme::TEXT());
         (r.min.x+(text.size().x+8.0).max(50.0)).min(clip.right())
-    }else {r.max.x.max(r.min.x+130.0).min(clip.right())};
+    } else {
+        // Match the note, and only widen once the text needs more room than it has.
+        let font = TextStyle::Body.resolve(ui.style());
+        let text = ui.painter().layout_no_wrap(edit.text.clone(), font, Color32::WHITE);
+        (r.min.x + r.width().max(text.size().x + 12.0).max(24.0)).min(clip.right())
+    };
     let mut edit_ui = child(ui, r, ("lyric", edit.id));
     let output = TextEdit::singleline(&mut edit.text)
             .id(Id::new(("lyric-input", edit.id)))

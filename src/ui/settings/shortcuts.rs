@@ -55,12 +55,15 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
             category = shortcut.category;
         }
         let capturing = state.capture.as_deref() == Some(shortcut.id);
-        let button_label = if capturing {
-            crate::i18n::t("Press a Shortcut...")
+        let held = ui.input(|input| input.modifiers);
+        let button_label = if !capturing {
+            label
+        } else if held.any() {
+            Binding::modifier_label(held)
         } else {
-            &label
+            crate::i18n::t("Press a Shortcut…").into()
         };
-        if layout::row(ui, name, button_label, true)
+        if layout::row(ui, name, &button_label, true)
             .on_hover_text(crate::i18n::t(
                 "Click to record a shortcut. Press Backspace to clear it or Escape to cancel.",
             ))
@@ -112,7 +115,7 @@ fn capture(app: &mut App, ui: &Ui, state: &mut State) {
                 pressed: true,
                 repeat: false,
                 ..
-            } => Some((*key, *modifiers)),
+            } if !Binding::is_modifier(*key) => Some((*key, *modifiers)),
             _ => None,
         });
         if key.is_some() {

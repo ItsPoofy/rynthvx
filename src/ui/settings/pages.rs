@@ -131,9 +131,9 @@ pub(super) fn rendering(app: &mut App, ui: &mut Ui) {
         .map(|root| format!("{}: {}", crate::i18n::t("Cache Location"), root.display()))
         .unwrap_or_else(|| crate::i18n::t("Cache Location").to_owned());
     row(ui, &location_label, |ui| {
-        if ui.button(crate::i18n::t("Change Cache Location...")).clicked()
+        if ui.button(crate::i18n::t("Change Cache Location…")).clicked()
             && let Some(path) = rfd::FileDialog::new()
-                .set_title(crate::i18n::t("Change Cache Location..."))
+                .set_title(crate::i18n::t("Change Cache Location…"))
                 .pick_folder()
         {
             app.preferences.render_cache_location = Some(path);

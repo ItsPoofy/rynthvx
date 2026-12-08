@@ -58,7 +58,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
                 if response.clicked() {
                     action = Some(Action::Apply { name: builtin.name.clone(), palette: builtin.palette, custom: false });
                 }
-                response.on_hover_text(crate::i18n::t("Built-in theme"));
+                response.on_hover_text(crate::i18n::t("Built-in Theme"));
             }
             for (offset, entry) in app.appearance.custom.iter_mut().enumerate() {
                 let key = format!("theme-thumbnail-{}", entry.custom.path.display());
