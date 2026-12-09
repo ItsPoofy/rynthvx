@@ -57,17 +57,12 @@ pub struct FoundApp {
 /// Every official edition installed under Program Files or the user's Programs folder.
 #[cfg(windows)]
 pub fn detect() -> Vec<FoundApp> {
-    let Some(roaming) = crate::platform::roaming_directory() else {
-        return Vec::new();
-    };
-    let publisher = roaming.join(PUBLISHER_FOLDER);
-    let documents = crate::platform::documents_directory().map(|folder| folder.join(PUBLISHER_FOLDER));
     program_folders()
         .into_iter()
         .filter_map(|install| {
             let family = family(&install)?;
             let name = install.file_name()?.to_string_lossy().into_owned();
-            let library = library_folder(family, &install, &publisher, documents.as_deref());
+            let library = library_folder(family, &install);
             Some(found_app(name, family, install, library))
         })
         .collect()
@@ -76,6 +71,22 @@ pub fn detect() -> Vec<FoundApp> {
 #[cfg(not(windows))]
 pub fn detect() -> Vec<FoundApp> {
     Vec::new()
+}
+
+/// The official app installed in `install`, a folder the user chose, recognised by its contents.
+pub fn inspect(install: &Path) -> Option<FoundApp> {
+    let family = if install.join(STUDIO_2_PHONEMES).is_dir() {
+        Family::Studio2
+    } else if install.join(STUDIO_PHONEMES).is_dir() {
+        Family::Studio1
+    } else if install.join(ROOM_PACK).is_file() {
+        Family::InstrumentX
+    } else {
+        return None;
+    };
+    let name = install.file_name()?.to_string_lossy().into_owned();
+    let library = library_folder(family, install);
+    Some(found_app(name, family, install.to_path_buf(), library))
 }
 
 #[cfg(windows)]
@@ -108,18 +119,30 @@ fn family(install: &Path) -> Option<Family> {
 
 /// Second-generation editions store voices in `%APPDATA%` under the publisher folder,
 /// while first-generation editions keep them in the install's `data` folder or user Documents.
-fn library_folder(family: Family, install: &Path, publisher: &Path, documents: Option<&Path>) -> Option<PathBuf> {
-    let candidates = match family {
-        Family::Studio2 => vec![publisher.join(STUDIO_2).join(LIBRARY_FOLDER)],
-        Family::Studio1 => {
-            let mut candidates =
-                vec![install.join("data").join(PUBLISHER_FOLDER).join(STUDIO).join(LIBRARY_FOLDER)];
-            candidates.extend(documents.map(|folder| folder.join(STUDIO).join(LIBRARY_FOLDER)));
-            candidates
-        }
-        Family::InstrumentX => vec![publisher.join(INSTRUMENT_X).join(LIBRARY_FOLDER)],
+fn library_folder(family: Family, install: &Path) -> Option<PathBuf> {
+    let (publisher, documents) = user_folders();
+    let candidates: Vec<PathBuf> = match family {
+        Family::Studio2 => publisher.map(|folder| folder.join(STUDIO_2).join(LIBRARY_FOLDER)).into_iter().collect(),
+        Family::Studio1 => std::iter::once(install.join("data").join(PUBLISHER_FOLDER).join(STUDIO).join(LIBRARY_FOLDER))
+            .chain(documents.map(|folder| folder.join(STUDIO).join(LIBRARY_FOLDER)))
+            .collect(),
+        Family::InstrumentX => publisher.map(|folder| folder.join(INSTRUMENT_X).join(LIBRARY_FOLDER)).into_iter().collect(),
     };
     candidates.into_iter().find(|folder| folder.is_dir())
+}
+
+/// The publisher folders in the user's roaming application data and Documents.
+#[cfg(windows)]
+fn user_folders() -> (Option<PathBuf>, Option<PathBuf>) {
+    (
+        crate::platform::roaming_directory().map(|folder| folder.join(PUBLISHER_FOLDER)),
+        crate::platform::documents_directory().map(|folder| folder.join(PUBLISHER_FOLDER)),
+    )
+}
+
+#[cfg(not(windows))]
+fn user_folders() -> (Option<PathBuf>, Option<PathBuf>) {
+    (None, None)
 }
 
 fn found_app(name: String, family: Family, install: PathBuf, library: Option<PathBuf>) -> FoundApp {
@@ -212,7 +235,7 @@ pub fn copy(apps: &[FoundApp]) -> Copied {
             }
         }
         if let Some(source) = &app.room_pack {
-            match copy_room_pack(source) {
+            match install_room_pack(source) {
                 Ok(path) => copied.room_pack = Some(path),
                 Err(error) => copied.errors.push(error),
             }
@@ -246,8 +269,9 @@ fn copy_phoneme_data(source: &Path) -> Result<PathBuf, String> {
     Ok(root)
 }
 
-fn copy_room_pack(source: &Path) -> Result<PathBuf, String> {
-    let target = folders::root()?.join(ROOM_PACK);
+/// Copies a room model pack into the library, unless one is already there, and returns its path.
+pub fn install_room_pack(source: &Path) -> Result<PathBuf, String> {
+    let target = folders::room_pack()?;
     if !target.exists() {
         staged(|staging| {
             let assembled = staging.join(ROOM_PACK);

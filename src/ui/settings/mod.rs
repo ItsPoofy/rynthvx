@@ -33,6 +33,8 @@ use eframe::egui::*;
 pub use appearance::Appearance;
 pub use preferences::Preferences;
 pub use graphics::{GraphicsBackend, GraphicsInfo};
+pub(crate) use audio::device_rows;
+pub(crate) use pages::{default_track_row, language_row, scaling_row};
 
 fn settings_font(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("Settings".into()))

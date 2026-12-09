@@ -53,12 +53,22 @@ pub fn voices_root() -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// RynthVX's phoneme data folder (`Library/Phonemes`), which may not exist yet.
+pub fn phonemes_folder() -> Result<PathBuf, String> {
+    root().map(|root| root.join("Phonemes"))
+}
+
 /// RynthVX's phoneme data folder (`Library/Phonemes`), created on demand.
 pub fn phonemes_root() -> Result<PathBuf, String> {
-    let path = root()?.join("Phonemes");
+    let path = phonemes_folder()?;
     std::fs::create_dir_all(&path)
         .map_err(|error| format!("Cannot create library folder {}: {error}", path.display()))?;
     Ok(path)
+}
+
+/// Where RynthVX keeps its room model pack (`Library/rooms.drirpack`).
+pub fn room_pack() -> Result<PathBuf, String> {
+    root().map(|root| root.join("rooms.drirpack"))
 }
 
 /// The install folder for `kind`, created on demand.

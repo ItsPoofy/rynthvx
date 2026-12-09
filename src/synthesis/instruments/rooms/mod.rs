@@ -111,9 +111,12 @@ impl Pack {
     }
 }
 
+/// The room model pack in RynthVX's library, or else the one in the Instrument X install.
 pub fn installed_path() -> Option<PathBuf> {
-    std::env::var_os("ProgramFiles").map(PathBuf::from)
-        .map(|p| p.join("Instrument X/rooms.drirpack")).filter(|p| p.is_file())
+    crate::synthesis::install::room_pack().ok()
+        .into_iter()
+        .chain(std::env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join("Instrument X/rooms.drirpack")))
+        .find(|p| p.is_file())
 }
 
 pub fn load(path: &Path) -> Result<Arc<Pack>, String> {

@@ -71,17 +71,27 @@ impl Appearance {
 }
 
 pub fn show(app: &mut App, ui: &mut Ui) {
+    scan(app);
+    group::show(ui, crate::i18n::t("Presets"), |ui| presets::show(app, ui));
+    ui.add_space(14.0);
+    group::show(ui, crate::i18n::t("Colors"), |ui| swatches::show(app, ui));
+    ui.add_space(14.0);
+    save_row(app, ui);
+}
+
+/// The theme preset box on its own, as first-run setup shows it.
+pub fn preset_grid(app: &mut App, ui: &mut Ui) {
+    scan(app);
+    group::show(ui, crate::i18n::t("Presets"), |ui| presets::show(app, ui));
+}
+
+fn scan(app: &mut App) {
     if !app.appearance.scanned {
         app.appearance.rescan();
         if app.appearance.name.is_empty() && library::builtin(&app.preferences.theme_preset).is_none() {
             app.appearance.name.clone_from(&app.preferences.theme_preset);
         }
     }
-    group::show(ui, crate::i18n::t("Presets"), |ui| presets::show(app, ui));
-    ui.add_space(14.0);
-    group::show(ui, crate::i18n::t("Colors"), |ui| swatches::show(app, ui));
-    ui.add_space(14.0);
-    save_row(app, ui);
 }
 
 fn apply_preset(app: &mut App, name: &str, palette: Palette, custom: bool) {

@@ -3,6 +3,18 @@ use crate::{app::App, ui::state::Column};
 use eframe::egui::*;
 
 pub(super) fn general(app: &mut App, ui: &mut Ui) {
+    language_row(app, ui);
+    default_track_row(app, ui);
+    scaling_row(app, ui);
+    super::graphics::show(app, ui);
+    section(ui, crate::i18n::t("Help and Guidance"));
+    toggle(ui, crate::i18n::t("Show Status Bar"), &mut app.preferences.show_status_bar);
+    toggle(ui, crate::i18n::t("Show Control Hints"), &mut app.preferences.control_hints);
+    toggle(ui, crate::i18n::t("Show Contextual Tooltips"), &mut app.preferences.contextual_tooltips);
+    super::executables::rocoflex(app, ui);
+}
+
+pub(crate) fn language_row(app: &mut App, ui: &mut Ui) {
     row(ui, crate::i18n::t("Interface Language"), |ui| {
         crate::ui::theme::dropdown("interface-language").width(ui.available_width()).truncate()
             .selected_text(app.preferences.language.name()).show_ui(ui,|ui| {
@@ -13,6 +25,9 @@ pub(super) fn general(app: &mut App, ui: &mut Ui) {
                 }
             });
     });
+}
+
+pub(crate) fn default_track_row(app: &mut App, ui: &mut Ui) {
     row(ui, crate::i18n::t("Default Initial Track"), |ui| {
         crate::ui::theme::dropdown("default-initial-track")
             .width(ui.available_width()).truncate()
@@ -22,6 +37,9 @@ pub(super) fn general(app: &mut App, ui: &mut Ui) {
                 ui.selectable_value(&mut app.preferences.default_instrument_track, true, crate::i18n::t("Instrument Track"));
             });
     });
+}
+
+pub(crate) fn scaling_row(app: &mut App, ui: &mut Ui) {
     row(ui, crate::i18n::t("Interface Scaling"), |ui| {
         let scale = crate::ui::slider::Slider::new(
             ui.make_persistent_id("zoom"), "", f64::from(app.preferences.zoom * 100.0),
@@ -34,12 +52,6 @@ pub(super) fn general(app: &mut App, ui: &mut Ui) {
             app.preferences.zoom = (change.value / 100.0) as f32;
         }
     });
-    super::graphics::show(app, ui);
-    section(ui, crate::i18n::t("Help and Guidance"));
-    toggle(ui, crate::i18n::t("Show Status Bar"), &mut app.preferences.show_status_bar);
-    toggle(ui, crate::i18n::t("Show Control Hints"), &mut app.preferences.control_hints);
-    toggle(ui, crate::i18n::t("Show Contextual Tooltips"), &mut app.preferences.contextual_tooltips);
-    super::executables::rocoflex(app, ui);
 }
 
 pub(super) fn editing(app: &mut App, ui: &mut Ui) {

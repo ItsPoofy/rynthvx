@@ -23,11 +23,10 @@ struct PageState {
     last_frame: u64,
 }
 
-pub(super) fn show(app: &mut App, ui: &mut Ui) {
-    let id = Id::new("settings-audio-page");
+/// Device lists for the page or panel with `id`, rescanned when it reopens or the device changes.
+fn scanned(ui: &Ui, id: Id, settings: &OutputSettings) -> Arc<Devices> {
     let mut state: PageState = ui.ctx().data_mut(|d| d.get_temp(id)).unwrap_or_default();
     let frame = ui.ctx().cumulative_frame_nr();
-    let settings = &app.preferences.audio;
     let key = (settings.host.clone(), settings.device.clone());
     let reopened = state.last_frame + 1 < frame;
     if reopened || state.devices.as_ref().is_none_or(|d| d.scanned_for != key) {
@@ -35,6 +34,26 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     }
     state.last_frame = frame;
     let devices = state.devices.clone().expect("scanned devices");
+    ui.ctx().data_mut(|d| d.insert_temp(id, state));
+    devices
+}
+
+/// The output device and MIDI input rows, as first-run setup shows them.
+pub(crate) fn device_rows(app: &mut App, ui: &mut Ui) {
+    if !app.host.is_plugin() {
+        let devices = scanned(ui, Id::new("setup-audio-devices"), &app.preferences.audio);
+        let before = app.preferences.audio.device.clone();
+        device_row(ui, &mut app.preferences.audio, &devices);
+        if app.preferences.audio.device != before {
+            app.preferences.audio.sample_rate = 0;
+            app.synthesis.configure_output(&app.preferences.audio);
+        }
+    }
+    midi_input(app, ui);
+}
+
+pub(super) fn show(app: &mut App, ui: &mut Ui) {
+    let devices = scanned(ui, Id::new("settings-audio-page"), &app.preferences.audio);
 
     let before = app.preferences.audio.clone();
     if app.host.is_plugin() {
@@ -185,7 +204,6 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
 
     section(ui, crate::i18n::t("MIDI Input"));
     midi_input(app, ui);
-    ui.ctx().data_mut(|d| d.insert_temp(id, state));
 }
 
 #[derive(Clone, Default)]

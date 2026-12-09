@@ -173,6 +173,7 @@ impl SynthesisSettings {
             return Some(configured);
         }
         let roots = self.phoneme_sources.iter().cloned()
+            .chain(crate::synthesis::install::phonemes_folder().ok())
             .chain(self.scan_roots().into_iter().map(|(_, root)| root));
         for root in roots {
             let candidate = resolve_phoneme_directory(version, &root);

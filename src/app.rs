@@ -1,7 +1,7 @@
 mod language_detection;
 mod editing_preferences;
 mod export;
-mod first_run;
+pub mod first_run;
 mod instrumental;
 mod library_install;
 mod clipboard;
