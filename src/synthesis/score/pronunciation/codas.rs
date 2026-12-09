@@ -1,13 +1,17 @@
 /// A Japanese coda becomes a standalone nucleus when a continuation note
 /// needs the final syllable. Otherwise it stays attached to its vowel.
-pub(super) fn allocate_tail(syllables: &mut Vec<Vec<String>>, continuations: usize) {
+pub(super) fn allocate_tail(syllables: &mut Vec<Vec<super::Phone>>, continuations: usize) {
     if syllables.len() > continuations {
         return;
     }
     let Some(last) = syllables.last_mut().filter(|phones| phones.len() > 1) else {
         return;
     };
-    let Some(nucleus) = last.last().and_then(|phone| match phone.as_str() {
+    // Phones chosen by an RNNI model keep their own syllable layout.
+    let Some(nucleus) = last.last().and_then(|phone| match phone {
+        super::Phone::Stock(token) => Some(token.as_str()),
+        super::Phone::Selected(_) => None,
+    }).and_then(|token| match token {
         "-i" => Some("i"),
         "-u" => Some("u"),
         "-N" => Some("N"),
@@ -16,5 +20,5 @@ pub(super) fn allocate_tail(syllables: &mut Vec<Vec<String>>, continuations: usi
         return;
     };
     last.pop();
-    syllables.push(vec![nucleus.to_owned()]);
+    syllables.push(vec![super::Phone::Stock(nucleus.to_owned())]);
 }

@@ -87,6 +87,7 @@ pub(super) fn prepare_acoustics_with_host(
         crate::synthesis::score::vietnamese::apply_timing(&prepared_phrase, &mut duration, voice.phoneme_model()?)?;
         crate::synthesis::score::phonemes::apply(&prepared_phrase,&mut duration)?;
     }
+    crate::synthesis::advanced_dictionary::prosody::duration(&mut prepared_phrase,&mut duration);
     let phrase = &prepared_phrase;
     if duration
         .prediction
@@ -225,6 +226,11 @@ pub(super) fn prepare_acoustics_with_host(
     } else {
         None
     };
+    if host_pitch.is_none() {
+        crate::synthesis::advanced_dictionary::prosody::pitch(&mut prepared_phrase,&duration,&mut pitch)?;
+    }
+    // Pitch prosody records the phones it reshaped on the phrase.
+    let phrase = &prepared_phrase;
     if voice.family != VoiceFamily::Sv2 {
         crate::synthesis::engine::pitch::apply_dds_curves(&prepared_phrase, &mut pitch)?;
     }

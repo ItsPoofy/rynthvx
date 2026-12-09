@@ -19,6 +19,7 @@ pub(super) fn prepare(
     voice: &PreparedVoice,
     identity: u64,
     phrase: &PreparedPhrase,
+    prepared_phrase: &mut PreparedPhrase,
     base: &OwnerSynthesis,
     mapping: &Mapping,
 ) -> Result<Prepared> {
@@ -33,6 +34,8 @@ pub(super) fn prepare(
     crate::synthesis::score::gaps::publish(phrase, &mut current, voice.phoneme_model()?)?;
     crate::synthesis::score::vietnamese::apply_timing(phrase, &mut current, voice.phoneme_model()?)?;
     crate::synthesis::score::phonemes::apply(phrase,&mut current)?;
+    // Cached rows already carry dictionary timing, so compare after applying it.
+    crate::synthesis::advanced_dictionary::prosody::duration(prepared_phrase, &mut current);
     let old = &base.duration;
     validate_arrays(&current)?;
     validate_arrays(old)?;

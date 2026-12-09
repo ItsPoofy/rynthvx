@@ -48,7 +48,7 @@ pub(super) fn validate_owner(input: &OwnerInput, family: VoiceFamily) -> Result<
             let supported = match key.as_str() {
                 "rynthvExperiments" => true,
                 "isInstrumental" => value.as_bool() == Some(false),
-                "dictionary" => value.is_string(),
+                "dictionary" | "advancedDictionary" => value.is_string(),
                 "voicePresetName" => value.as_str() == Some(""),
                 "voice" => {
                     validate_voice(value, label, family,
@@ -151,7 +151,8 @@ fn attribute_supported(key: &str, value: &Value, family: VoiceFamily) -> bool {
             .as_str()
             .is_some_and(|id| id.is_empty() || Language::parse(id).is_some()),
 
-        "phoneset" => value.is_string(),
+        "phoneset" | "advancedDictionary" => value.is_string(),
+        "advancedDictionaryPronunciation" => value.is_object(),
         crate::model::VIETNAMESE_DIALECT_ATTRIBUTE => value
             .as_str()
             .is_some_and(|id| crate::model::VietnameseDialect::parse(id).is_some()),

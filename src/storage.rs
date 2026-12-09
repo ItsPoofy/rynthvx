@@ -64,7 +64,7 @@ impl ProjectFormat {
         if matches!(self, Self::Rvp | Self::Svp | Self::Ixp) {
             return true;
         }
-        if project.tracks.iter().any(|track| track.rocoflex.is_some()) {
+        if requires_rvp(project) {
             return false;
         }
         true
@@ -73,6 +73,16 @@ impl ProjectFormat {
     pub fn omits_tracks(self, project: &Project) -> bool {
         project.tracks.iter().any(|track| !native_export::includes_track(self, track))
     }
+}
+
+fn requires_rvp(project: &Project) -> bool {
+    project.tracks.iter().any(|track| track.rocoflex.is_some()
+        || std::iter::once(&track.main_ref).chain(&track.groups)
+            .any(|reference| reference.extra.contains_key("advancedDictionary")))
+        || project.library.iter().chain(project.tracks.iter().map(|track| &track.main_group))
+            .flat_map(|group| &group.notes).any(|note| note.attributes.contains_key("advancedDictionary")
+                || note.attributes.contains_key("advancedDictionaryPronunciation"))
+        || project.dictionaries.values().any(|dictionary| dictionary.target_model().is_some())
 }
 
 /// Update native audio-reference metadata in memory; never writes a file.
@@ -116,13 +126,17 @@ fn decode_project(bytes: &[u8], path: &Path, format: ProjectFormat) -> Result<Lo
         serde_json::from_slice(bytes).map_err(|e| format!("Project parsing failed: {e}"))?
     };
     match format {
-        ProjectFormat::Rvp => rvp::validate_version(&project)?,
+        ProjectFormat::Rvp => {
+            rvp::validate_version(&project)?;
+            project.normalize_advanced_dictionaries();
+        }
         ProjectFormat::Svp if !(113..=SVP_VERSION).contains(&project.version) => {
             return Err(crate::lformat!("Supported SVP versions: 113–{}. File version: {}.", SVP_VERSION, project.version));
         }
         ProjectFormat::Svp => {
             if project.version < 203 { phoneme_migration::mark(&mut project); }
             for track in &mut project.tracks { track.rocoflex = None; }
+            for dictionary in project.dictionaries.values_mut() { dictionary.model = None; }
         }
         ProjectFormat::Ixp|ProjectFormat::Tlp|ProjectFormat::Tlpx => {}
     }
@@ -159,7 +173,7 @@ fn decode_project(bytes: &[u8], path: &Path, format: ProjectFormat) -> Result<Lo
 pub fn save(path: &Path, project: &Project) -> Result<(), String> {
     let format = ProjectFormat::from_path(path).ok_or("PROJECT_UNSUPPORTED_FORMAT")?;
     if !format.can_save(project) {
-        return Err(if project.tracks.iter().any(|track| track.rocoflex.is_some()) {
+        return Err(if requires_rvp(project) {
             "RVP_SAVE_REQUIRED"
         } else {
             "PROJECT_FORMAT_INCOMPATIBLE"

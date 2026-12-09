@@ -4,6 +4,7 @@ mod japanese;
 mod korean;
 pub(in crate::synthesis) mod mandarin;
 pub(in crate::synthesis) mod spanish;
+pub(in crate::synthesis) use spanish::{dictionary_syllables,spanish_spelling};
 mod alphabet;
 mod cache;
 mod conversion;
@@ -27,7 +28,7 @@ use std::{
 };
 
 pub struct LyricFrontend {
-    catalog: crate::model::PhonemeCatalog,
+    pub(in crate::synthesis::score) catalog: crate::model::PhonemeCatalog,
     directory: PathBuf,
     default_language: Language,
     default_language_key:String,
@@ -36,6 +37,7 @@ pub struct LyricFrontend {
     lexical_cache: std::sync::Mutex<cache::LexicalCache>,
     pub(in crate::synthesis::score) pronunciation_cache: std::sync::Mutex<super::pronunciation::Cache>,
     pub(in crate::synthesis::score) incremental:bool,
+    pub(in crate::synthesis::score) dictionary_voice: Option<String>,
     conversion: Option<std::sync::Arc<crate::synthesis::phone_conversion::PhoneConversion>>,
     vietnamese: vietnamese::Realization,
 }
@@ -137,7 +139,15 @@ impl LyricFrontend {
             &self.dictionaries.keys().map(|language|language.id().to_owned()).collect::<Vec<_>>(),format)?;
         copy.incremental=false;
         copy.conversion=self.conversion.clone();
+        copy.dictionary_voice=self.dictionary_voice.clone();
         Ok(copy)
+    }
+
+    pub fn set_dictionary_voice(&mut self, database_id: &str, revision: &str) {
+        self.dictionary_voice = Some(format!("{database_id}@{revision}"));
+    }
+    pub(in crate::synthesis::score) fn supports_language(&self, language: Language) -> bool {
+        self.dictionaries.contains_key(&language)
     }
 
     pub fn supports_xsampa(&self)->bool {self.catalog.uses_system_symbols()}
@@ -224,12 +234,16 @@ impl LyricFrontend {
             incremental:true,
             conversion:None,
             vietnamese:Default::default(),
+            dictionary_voice:None,
         })
     }
 
     pub(super) fn language(&self, input: &OwnerInput) -> Result<Language> {
         let language = super::options::language(input, self.default_language)?;
         if !self.dictionaries.contains_key(&language) {
+            if input.notes.iter().any(|note| input.voice.advanced_language(&note.attributes).is_some()) {
+                return Ok(self.default_language);
+            }
             return Err(VoiceError::new(format!(
                 "The current voice does not support {}",
                 language.label()

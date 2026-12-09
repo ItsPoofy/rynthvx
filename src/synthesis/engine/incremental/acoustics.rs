@@ -1,4 +1,5 @@
 mod duration;
+mod prosody;
 mod topology;
 
 use crate::synthesis::{
@@ -51,13 +52,16 @@ pub fn recompute(
         phones,
         phone_rows,
     } = if edit.pitch_controls_only {
+        prepared_phrase
+            .dictionary_timing_changes
+            .clone_from(&base.prepared.phrase.dictionary_timing_changes);
         duration::Prepared {
             duration: base.duration.clone(),
             phones: base.prepared.phones.clone(),
             phone_rows: (0..base.prepared.phones.len()).map(Some).collect(),
         }
     } else {
-        duration::prepare(voice, duration_identity, phrase, base, &mapping)?
+        duration::prepare(voice, duration_identity, phrase, &mut prepared_phrase, base, &mapping)?
     };
     let duration_ms = started.elapsed().as_secs_f64() * 1000.0;
     let work_frames = mapping.record_frames[edit.work_records.start]
@@ -137,29 +141,39 @@ pub fn recompute(
         ));
     }
     let local = write_frames.start - work_frames.start..write_frames.end - work_frames.start;
-    let note_pitch = Some(saved_pitch.update(
+    let current_pitch = saved_pitch.update(
         phrase,
         &edit.changed_note_ids,
         write_frames.clone(),
         &patch.pitch[local.clone()],
-    )?);
+    )?;
     let mut pitch = base.pitch.clone();
     pitch.pitch[write_frames.clone()].copy_from_slice(&patch.pitch[local.clone()]);
     pitch.predicted_controls.slope[write_frames.clone()]
         .copy_from_slice(&patch.predicted_controls.slope[local.clone()]);
     pitch.predicted_controls.offset[write_frames.clone()]
         .copy_from_slice(&patch.predicted_controls.offset[local]);
+    let refresh = prosody::pitch(
+        &mut prepared_phrase,
+        &duration,
+        (&base.prepared.phrase, &base.duration),
+        saved_pitch.pitch(),
+        current_pitch.pitch(),
+        &mut pitch,
+        write_frames,
+    )?;
+    let note_pitch = Some(current_pitch);
     crate::synthesis::engine::pitch::apply_deviation(
         &prepared_phrase,
         &mut pitch,
-        write_frames.clone(),
+        refresh.clone(),
     );
     crate::synthesis::engine::pitch::apply_tones(
         &prepared_phrase,
         &mut pitch,
-        write_frames.clone(),
+        refresh.clone(),
     )?;
-    crate::synthesis::engine::pitch::apply_growl(&prepared_phrase, &mut pitch, write_frames)?;
+    crate::synthesis::engine::pitch::apply_growl(&prepared_phrase, &mut pitch, refresh)?;
     let pitch_ms = started.elapsed().as_secs_f64() * 1000.0;
 
     checkpoint(RenderStage::Timbre)?;

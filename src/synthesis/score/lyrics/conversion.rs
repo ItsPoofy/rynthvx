@@ -103,7 +103,7 @@ impl LyricFrontend {
                 continue;
             }
             for phone in 0..notes[index].phones.len() {
-                if notes[index].phones[phone].xsampa {
+                if notes[index].phones[phone].xsampa || notes[index].phones[phone].dictionary.is_some() {
                     self.convert_score_run(notes, &mut pending, &mut language, tree)?;
                     continue;
                 }

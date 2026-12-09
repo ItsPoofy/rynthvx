@@ -12,6 +12,25 @@ use crate::{
 use records::RecordLayout;
 use std::ops::Range;
 
+/// Dictionary prosody is reapplied locally, but only for edited notes.
+/// Different marks on untouched notes mean a dictionary or model change, which
+/// needs a whole-owner render.
+fn untouched_marks_match(
+    edited: &std::collections::BTreeSet<u64>,
+    previous: &PreparedPhrase,
+    phrase: &PreparedPhrase,
+) -> bool {
+    let untouched = |phrase: &PreparedPhrase| {
+        phrase
+            .dictionary_marks
+            .iter()
+            .filter(|(source, _)| !edited.contains(&source.note_id))
+            .map(|(source, mark)| (*source, *mark))
+            .collect::<Vec<_>>()
+    };
+    untouched(previous) == untouched(phrase)
+}
+
 #[derive(Clone, Debug)]
 pub struct IncrementalEdit {
     pub previous_records: Range<usize>,
@@ -37,6 +56,11 @@ impl IncrementalEdit {
         let Some(changed) = input::changed_notes(old, new) else {
             return Ok(None);
         };
+        let edited: std::collections::BTreeSet<u64> =
+            new.notes[changed.clone()].iter().map(|note| note.id).collect();
+        if !untouched_marks_match(&edited, previous, phrase) {
+            return Ok(None);
+        }
 
         if previous.notes.iter().zip(&previous.source_note_ids)
             .chain(phrase.notes.iter().zip(&phrase.source_note_ids))

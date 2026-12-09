@@ -340,6 +340,10 @@ mod tests {
             }],
             f0_post_rest_splits: Vec::new(),
             source_note_ids: vec![Some(1), Some(2)],
+            dictionary_fallbacks: Default::default(),
+            dictionary_marks: Default::default(),
+            dictionary_timing_changes: Default::default(),
+            dictionary_pitch_changes: Default::default(),
             phone_sources: vec![
                 vec![
                     Some(PhoneSource { note_id: 1, phone_index: 0 }),
@@ -404,6 +408,10 @@ mod tests {
             }],
             f0_post_rest_splits: Vec::new(),
             source_note_ids: vec![Some(1), Some(1), Some(2)],
+            dictionary_fallbacks: Default::default(),
+            dictionary_marks: Default::default(),
+            dictionary_timing_changes: Default::default(),
+            dictionary_pitch_changes: Default::default(),
             phone_sources: vec![
                 vec![Some(PhoneSource { note_id: 1, phone_index: 0 })],
                 vec![

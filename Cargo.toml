@@ -18,6 +18,7 @@ path = "src/synthesis_cli.rs"
 [dependencies]
 whatlang = "=0.18.0"
 wasmi = { version = "=2.0.4", default-features = false, features = ["std", "validate", "stable", "portable-dispatch"] }
+librnni = { git = "https://github.com/aosumi-rena/librnni", rev = "50718ece39052f69d3fef268751ce5b41b2c8aaa" }
 arboard = {version="=3.6.1",default-features=false}
 blake3 = {version="=1.8.7", features=["pure"]}
 rustfft = "=6.4.1"

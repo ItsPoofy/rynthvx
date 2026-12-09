@@ -68,6 +68,14 @@ impl Editor {
     }
 
     pub fn set_voice_language(&mut self, language: Option<Language>) -> Result<(), String> {
+        self.set_voice_language_choice(language, None)
+    }
+
+    pub fn set_voice_advanced_language(&mut self, model: &str) -> Result<(), String> {
+        self.set_voice_language_choice(None, Some(model))
+    }
+
+    fn set_voice_language_choice(&mut self, language: Option<Language>, model: Option<&str>) -> Result<(), String> {
         let target = self.active_ref().unwrap_or(&self.current_track().main_ref);
         let target_id = target.id;
         let database = target
@@ -76,7 +84,8 @@ impl Editor {
             .ok_or("The voice's database field must be an object")?;
         let value = language.map_or("", Language::id);
         let alphabet = language.map_or("", Language::phoneme_alphabet);
-        if database
+        if target.extra.get("advancedDictionary").and_then(serde_json::Value::as_str) == model
+            && database
             .get("languageOverride")
             .and_then(serde_json::Value::as_str)
             == Some(value)
@@ -98,6 +107,11 @@ impl Editor {
             .chain(&mut track.groups)
             .find(|reference| reference.id == target_id)
             .expect("selected reference exists");
+        if let Some(id) = model {
+            reference.extra.insert("advancedDictionary".into(), id.into());
+        } else {
+            reference.extra.remove("advancedDictionary");
+        }
         let database = reference
             .database
             .as_object_mut()

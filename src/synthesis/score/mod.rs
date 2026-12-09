@@ -21,10 +21,13 @@ mod voice_binding;
 mod voice_options;
 
 pub use lyrics::LyricFrontend;
+pub use pronunciation::special::spelling as dictionary_spelling;
 pub use owner::{prepare_owner, prepare_owner_for_voice};
 pub use performance::PreparedPerformanceControls;
 pub use pitch::PreparedPitchControls;
 pub use automation::PreparedAutomation;
+pub(in crate::synthesis) use lyrics::{dictionary_syllables,spanish_spelling};
+pub(in crate::synthesis) use pronunciation::dictionary_transcription;
 pub use types::{ExplicitScore, F0PostRestSplit, PreparedPhrase, ScoreNote, ScorePhone,PhoneSource};
 pub use voice_binding::validate_voice;
 

@@ -119,13 +119,14 @@ pub fn synthesize(voice:&PreparedVoice,identity:Option<u64>,input:&OwnerInput,
                 .map_err(VoiceError::new)?;
             let directory_version = settings.phoneme_version_for(target_voice.family, version);
             let directory = settings.require_phoneme_directory(directory_version).map_err(VoiceError::new)?;
-            let frontend = if conversion.is_some() || directory_version == crate::synthesis::settings::PhonemeVersion::R3Ai2
+            let mut frontend = if conversion.is_some() || directory_version == crate::synthesis::settings::PhonemeVersion::R3Ai2
                 && version.format() == crate::model::PhonemeFormat::Original {
                 let converter = crate::synthesis::phone_conversion::PhoneConversion::discover(&directory, conversion)?;
                 LyricFrontend::with_conversion(&directory, &source.default_language, &source.supported_languages, converter)?
             } else {
                 LyricFrontend::with_format(&directory, &source.default_language, &source.supported_languages, version.format())?
             };
+            frontend.set_dictionary_voice(&source.voice.database_id,&source.voice.revision.to_string());
             let mut target_phrase=crate::synthesis::score::prepare_owner_for_voice(&other,&frontend,target_voice)?;
             if target.inherit_modes {target_phrase.vocal_modes=phrase.vocal_modes.clone();}
             let rendered=super::synthesize(target_voice,identity,&target_phrase,&mut checkpoint)?;

@@ -1,4 +1,4 @@
-use crate::{model::Language,synthesis::{plan::{NoteInput,OwnerInput},score::LyricFrontend,voice::{PreparedTree,Result}}};
+use crate::{model::Language,synthesis::{plan::NoteInput,score::LyricFrontend,voice::{PreparedTree,Result}}};
 use std::ops::Range;
 use super::super::{special,automatic,split_syllables,dictionary_entry};
 
@@ -6,16 +6,16 @@ fn linked(left:&NoteInput,right:&NoteInput,language:Language,next:Language)->boo
     language==next && left.onset.0.checked_add(left.duration)==Some(right.onset.0)
 }
 pub(super) fn units(notes:&[&NoteInput],joined:&[NoteInput],languages:&[Language],frontend:&LyricFrontend,
-    tree:&PreparedTree,input:&OwnerInput,european:bool)->Result<Vec<Range<usize>>> {
+    tree:&PreparedTree,dictionary:Option<&crate::model::PronunciationDictionary>,european:bool)->Result<Vec<Range<usize>>> {
     let mut units:Vec<Range<usize>>=Vec::new();
     for index in 0..notes.len() {
         let korean = |at: usize| languages[at] == Language::Korean
             && joined[at].phonemes.trim().is_empty()
-            && dictionary_entry(&joined[at], Language::Korean, input.voice.dictionary.as_ref()).is_none()
+            && dictionary_entry(&joined[at], dictionary).is_none()
             && LyricFrontend::contextual_korean(&joined[at].lyrics);
         let mandarin = |at: usize| languages[at] == Language::Mandarin
             && joined[at].phonemes.trim().is_empty()
-            && dictionary_entry(&joined[at], Language::Mandarin, input.voice.dictionary.as_ref()).is_none()
+            && dictionary_entry(&joined[at], dictionary).is_none()
             && joined[at]
                 .attributes
                 .get("phoneset")
@@ -37,7 +37,7 @@ pub(super) fn units(notes:&[&NoteInput],joined:&[NoteInput],languages:&[Language
             while index>0 {
                 let first=units[index].start;
                 if !linked(notes[first-1],notes[first],languages[first-1],languages[first])
-                    || tail_boundary(&joined[first],languages[first],frontend,tree,input,european)? {break}
+                    || tail_boundary(&joined[first],languages[first],frontend,tree,dictionary,european)? {break}
                 let end=units.remove(index).end;
                 index-=1;units[index].end=end;
             }
@@ -47,17 +47,16 @@ pub(super) fn units(notes:&[&NoteInput],joined:&[NoteInput],languages:&[Language
     Ok(units)
 }
 
-
-fn tail_boundary(note:&NoteInput,language:Language,frontend:&LyricFrontend,tree:&PreparedTree,input:&OwnerInput,european:bool)->Result<bool> {
+fn tail_boundary(note:&NoteInput,language:Language,frontend:&LyricFrontend,tree:&PreparedTree,dictionary:Option<&crate::model::PronunciationDictionary>,european:bool)->Result<bool> {
     if note.lyrics.trim().starts_with(['\'','’']) && special::spelling(&note.lyrics).is_empty() {return Ok(false)}
     let direct=special::direct(&note.lyrics);
     let result=if let Some(phones)=direct {split_syllables(phones,language,tree,frontend,
         note.attributes.get("phoneset").and_then(|v|v.as_str())==Some("xsampa"))}
         else {automatic(note,language,frontend,european,tree).and_then(|parts|parts.into_iter().map(|part|
             part.iter().map(|token|frontend.model_token(language,token,tree)).collect()).collect())};
-    let result=if let Some((phones,xsampa))=dictionary_entry(note,language,input.voice.dictionary.as_ref()) {
-        split_syllables(phones,language,tree,frontend,xsampa)
-    }else{result};
+    let (language,result)=if let Some((authored,phones,xsampa))=dictionary_entry(note,dictionary) {
+        (authored,split_syllables(phones,authored,tree,frontend,xsampa))
+    }else{(language,result)};
     let Ok(parts)=result else {return Ok(true)};
     for token in parts.iter().flatten() {
         let phone=frontend.resolve_token(language,token,tree)?;

@@ -56,8 +56,22 @@ impl VoiceInput {
             .or_else(|| self.track_default_options.get("voice").and_then(|voice| voice.get(name))
                 .filter(|value| !value.is_null() && value.as_str() != Some("default")))
     }
-}
 
+    pub fn group_advanced_language(&self) -> Option<&str> {
+        static EMPTY: Extra = Extra::new();
+        self.advanced_language(&EMPTY)
+    }
+
+    pub fn native_dictionary(&self, group: crate::model::Language) -> Option<&crate::model::PronunciationDictionary> {
+        self.dictionary.as_ref().filter(|d| self.group_advanced_language().is_none()
+            && d.target_model().is_none() && d.language == group)
+    }
+
+    pub fn advanced_language<'a>(&'a self, note: &'a Extra) -> Option<&'a str> {
+        crate::model::effective_advanced_language(note, &self.instance_options, &self.database,
+            &self.track_default_options, &self.track_default_database)
+    }
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct TempoPoint {
     pub position: GlobalBlick,

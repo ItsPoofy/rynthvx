@@ -132,6 +132,11 @@ impl NotePitchCache {
         Ok(accumulated)
     }
 
+    /// Raw model pitch for the whole phrase.
+    pub(crate) fn pitch(&self) -> &[f32] {
+        &self.pitch
+    }
+
     pub(crate) fn update(
         &self,
         phrase: &PreparedPhrase,

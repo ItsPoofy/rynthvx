@@ -47,6 +47,8 @@ struct KeyPayload<'a> {
     version: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     vietnamese_revision: Option<u8>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    rnni_models: Vec<(String, String, u64, Option<u128>)>,
     voice_tag: &'a str,
     experiments: KeyExperiments<'a>,
     content_offset: i64,
@@ -131,6 +133,14 @@ struct CachedPhone {
     error: Option<String>,
     predicted_activity: Option<f64>,
     predicted_position: f64,
+    #[serde(default)]
+    dictionary_selected: bool,
+    #[serde(default)]
+    dictionary_fallback: bool,
+    #[serde(default)]
+    dictionary_timing: bool,
+    #[serde(default)]
+    dictionary_pitch: bool,
 }
 
 struct WriteJob {
@@ -148,6 +158,7 @@ pub(crate) fn cache_key(voice_tag: Option<&str>, input: &OwnerInput) -> Option<u
     let payload = KeyPayload {
         version: VOCAL_CACHE_VERSION,
         vietnamese_revision: crate::synthesis::score::vietnamese::cache_revision(input),
+        rnni_models: crate::synthesis::advanced_dictionary::cache_identity(input),
         voice_tag,
         experiments: KeyExperiments {
             settings: input.experiments.settings,
@@ -307,6 +318,10 @@ fn load_file(
                 boundary_position: p.boundary_position,
                 has_activity: p.has_activity,
                 strength: p.strength,
+                dictionary_selected: p.dictionary_selected,
+                dictionary_fallback: p.dictionary_fallback,
+                dictionary_timing: p.dictionary_timing,
+                dictionary_pitch: p.dictionary_pitch,
                 error: p.error.map(|e| Arc::from(e.as_str())),
                 predicted_activity: p.predicted_activity,
                 predicted_position: p.predicted_position,
@@ -441,6 +456,10 @@ pub(crate) fn enqueue_write(key: u64, input: &OwnerInput, clip: &RenderedClip) {
                 error: p.error.as_deref().map(str::to_owned),
                 predicted_activity: p.predicted_activity,
                 predicted_position: p.predicted_position,
+                dictionary_selected: p.dictionary_selected,
+                dictionary_fallback: p.dictionary_fallback,
+                dictionary_timing: p.dictionary_timing,
+                dictionary_pitch: p.dictionary_pitch,
             })
             .collect(),
     };
@@ -557,6 +576,10 @@ mod tests {
                 error: None,
                 predicted_activity: Some(0.5),
                 predicted_position: 0.5,
+                dictionary_selected: false,
+                dictionary_fallback: false,
+                dictionary_timing: false,
+                dictionary_pitch: false,
             }],
         };
 

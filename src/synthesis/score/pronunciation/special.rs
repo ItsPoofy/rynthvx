@@ -1,10 +1,10 @@
-use super::{ResolvedNote, NoteInput};
+use super::{ResolvedNote, NoteInput, Phone};
 use crate::synthesis::voice::{PreparedTree, Result};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Marker { Syllable, Sustain }
 
-pub(super) fn spelling(lyrics: &str) -> &str {
+pub fn spelling(lyrics: &str) -> &str {
     lyrics.trim().strip_prefix(['\'', '’']).unwrap_or(lyrics.trim())
 }
 pub(super) fn marker(lyrics: &str) -> Option<Marker> {
@@ -35,16 +35,17 @@ fn adjacent(notes: &[&NoteInput], rows: &[ResolvedNote], left: usize, right: usi
         && rows[left].language == rows[right].language
 }
 
+/// A syllable carried to a following '+' note: phones, dictionary alphabet,
+/// dictionary fallback and Vietnamese syllable metadata.
+type PendingSyllable = (Vec<Phone>, Option<bool>, bool, Option<crate::synthesis::score::vietnamese::Syllable>);
+
 pub(super) fn distribute(notes: &[&NoteInput], rows: &mut [ResolvedNote], tree: &PreparedTree, frontend: &super::LyricFrontend, default_language: crate::model::Language) -> Result<()> {
 
-    let mut pending: std::collections::VecDeque<(
-        Vec<String>,
-        Option<bool>,
-        Option<crate::synthesis::score::vietnamese::Syllable>,
-    )> = std::collections::VecDeque::new();
-    let mut previous_tail: Option<Vec<String>> = None;
+    let mut pending: std::collections::VecDeque<PendingSyllable> = std::collections::VecDeque::new();
+    let mut previous_tail: Option<Vec<Phone>> = None;
     let mut previous_tail_alphabet=None;
     let mut previous_tail_vietnamese = None;
+    let mut previous_fallback=false;
     let mut previous_tail_owner:Option<usize>=None;
     for index in 0..rows.len() {
         let linked = index > 0 && adjacent(notes, rows, index-1, index);
@@ -52,9 +53,10 @@ pub(super) fn distribute(notes: &[&NoteInput], rows: &mut [ResolvedNote], tree: 
         let reattack = notes[index].lyrics.trim().starts_with(['\'', '’']);
         match marker(&notes[index].lyrics) {
             Some(Marker::Syllable) => {
-                if let Some((syllable,alphabet,metadata)) = pending.pop_front() {
+                if let Some((syllable,alphabet,fallback,metadata)) = pending.pop_front() {
                     rows[index].syllables = vec![syllable];
                     rows[index].vietnamese = metadata.into_iter().map(Some).collect();
+                    rows[index].dictionary_fallback=fallback;
                     rows[index].dictionary_alphabet=alphabet;
                     if let Some(xsampa)=alphabet {rows[index].xsampa=xsampa;}
                 } else if reattack {
@@ -80,6 +82,7 @@ pub(super) fn distribute(notes: &[&NoteInput], rows: &mut [ResolvedNote], tree: 
                     if reattack {
                         rows[index].vietnamese = previous_tail_vietnamese.into_iter().map(Some).collect();
                         rows[index].dictionary_alphabet=previous_tail_alphabet;
+                        rows[index].dictionary_fallback=previous_fallback;
                         if let Some(xsampa)=previous_tail_alphabet {rows[index].xsampa=xsampa;}
                     }
                     rows[index].error = None;
@@ -105,8 +108,9 @@ pub(super) fn distribute(notes: &[&NoteInput], rows: &mut [ResolvedNote], tree: 
                         Vec::new()
                     };
                     let alphabet = rows[index].dictionary_alphabet;
+                    let fallback = rows[index].dictionary_fallback;
                     pending.extend(remaining.into_iter().enumerate().map(|(part, syllable)| {
-                        (syllable, alphabet, metadata.get(part).copied().flatten())
+                        (syllable, alphabet, fallback, metadata.get(part).copied().flatten())
                     }));
                 }
             }
@@ -119,10 +123,15 @@ pub(super) fn distribute(notes: &[&NoteInput], rows: &mut [ResolvedNote], tree: 
             else {
                 let phones:Vec<_>=rows[index].syllables.iter().flatten().cloned().collect();
                 for (i,token) in phones.iter().enumerate() {
-                    if matches!(frontend.phone_class(rows[index].language,token,tree)?,Some("vowel"|"diphthong")) {
+                    let class=match token {
+                        Phone::Stock(s)=>frontend.phone_class(rows[index].language,s,tree)?,
+                        Phone::Selected(p)=>tree.resolve_phone_alphabet(&p.language,&p.token,p.xsampa)?.source_class,
+                    };
+                    if matches!(class,Some("vowel"|"diphthong")) {
                         previous_tail=Some(phones[i..].to_vec());
                         previous_tail_alphabet=rows[index].dictionary_alphabet;
                         previous_tail_vietnamese=rows[index].vietnamese.last().copied().flatten();
+                        previous_fallback=rows[index].dictionary_fallback;
                         previous_tail_owner=Some(index);
                     }
                 }
@@ -135,6 +144,7 @@ pub(super) fn distribute(notes: &[&NoteInput], rows: &mut [ResolvedNote], tree: 
 pub(super) fn validate(row:&mut ResolvedNote,tree:&PreparedTree,frontend:&super::LyricFrontend)->Result<()> {
     if row.kind==2 || row.error.is_some() {return Ok(());}
     for token in row.syllables.iter().flatten() {
+        let Phone::Stock(token)=token else {continue};
         if frontend.converting() {frontend.phone_class(row.language,token,tree)?;continue;}
         if frontend.resolve_token(row.language,token,tree)?.used_silence_fallback {
             if frontend.unmapped_phone_class(row.language,token)?.is_some() {

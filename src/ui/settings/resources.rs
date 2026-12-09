@@ -1,6 +1,7 @@
 mod advanced;
 mod instruments;
 mod layout;
+mod models;
 mod phoneme;
 mod voices;
 
@@ -37,6 +38,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     voices::show(app, ui);
     phoneme::show(app, ui);
     instruments::show(app, ui);
+    models::show(app, ui);
     advanced::show(app, ui);
 }
 
