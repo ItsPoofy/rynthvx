@@ -414,6 +414,7 @@ mod tests {
         }
         let phonetics = Phonetics {
             japanese: true,
+            english: None,
             direct,
             kana: HashMap::new(),
             small: HashMap::new(),
