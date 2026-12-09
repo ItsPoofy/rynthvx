@@ -205,8 +205,14 @@ struct ViewRuntimeState {
 }
 
 impl ViewRuntimeState {
+    /// Physical pixels per egui point: the host DPI scale times the interface
+    /// zoom, matching the `pixels_per_point` egui renders with.
+    fn pixels_per_point(&self) -> f32 {
+        self.scale_factor.max(0.25) * self.egui_ctx.zoom_factor()
+    }
+
     fn logical_size(&self) -> Vec2 {
-        let s = self.scale_factor.max(0.25);
+        let s = self.pixels_per_point();
         vec2(self.width_px.max(1) as f32 / s, self.height_px.max(1) as f32 / s)
     }
 
@@ -245,9 +251,9 @@ impl ViewRuntimeState {
         if (self.scale_factor - clamped).abs() < 0.001 {
             return;
         }
+        // The next frame reports the new scale as `native_pixels_per_point`;
+        // the interface zoom stays untouched.
         self.scale_factor = clamped;
-        self.egui_ctx
-            .set_pixels_per_point(clamped * self.egui_ctx.zoom_factor());
         self.request_paint();
     }
 
@@ -272,7 +278,10 @@ impl ViewRuntimeState {
             return;
         };
 
-        let events = std::mem::take(&mut self.pending_events);
+        // Hosts consume modifier key presses, so egui would never see Ctrl,
+        // Shift or Alt change; report the live keyboard state every frame.
+        let mut events = vec![Event::ModifiersChanged(current_modifiers())];
+        events.append(&mut self.pending_events);
         let scale = self.scale_factor.max(0.25);
         let mut raw_input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.logical_size())),
@@ -644,7 +653,7 @@ unsafe extern "system" fn plugin_wnd_proc(
                 };
                 state.tracking_mouse_leave = unsafe { TrackMouseEvent(&mut tme).is_ok() };
             }
-            let pos = lparam_pos(lparam, state.scale_factor);
+            let pos = lparam_pos(lparam, state.pixels_per_point());
             state.push_event(Event::PointerMoved(pos));
             state.request_paint();
             LRESULT(0)
@@ -657,56 +666,51 @@ unsafe extern "system" fn plugin_wnd_proc(
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             let _ = unsafe { SetFocus(Some(hwnd)) };
-            let pos = lparam_pos(lparam, state.scale_factor);
+            let pos = lparam_pos(lparam, state.pixels_per_point());
             state.push_event(button_event(pos, PointerButton::Primary, true));
             state.request_paint();
             LRESULT(0)
         }
         WM_LBUTTONUP => {
-            let pos = lparam_pos(lparam, state.scale_factor);
+            let pos = lparam_pos(lparam, state.pixels_per_point());
             state.push_event(button_event(pos, PointerButton::Primary, false));
             state.request_paint();
             LRESULT(0)
         }
         WM_RBUTTONDOWN => {
             let _ = unsafe { SetFocus(Some(hwnd)) };
-            let pos = lparam_pos(lparam, state.scale_factor);
+            let pos = lparam_pos(lparam, state.pixels_per_point());
             state.push_event(button_event(pos, PointerButton::Secondary, true));
             state.request_paint();
             LRESULT(0)
         }
         WM_RBUTTONUP => {
-            let pos = lparam_pos(lparam, state.scale_factor);
+            let pos = lparam_pos(lparam, state.pixels_per_point());
             state.push_event(button_event(pos, PointerButton::Secondary, false));
             state.request_paint();
             LRESULT(0)
         }
         WM_MBUTTONDOWN => {
             let _ = unsafe { SetFocus(Some(hwnd)) };
-            let pos = lparam_pos(lparam, state.scale_factor);
+            let pos = lparam_pos(lparam, state.pixels_per_point());
             state.push_event(button_event(pos, PointerButton::Middle, true));
             state.request_paint();
             LRESULT(0)
         }
         WM_MBUTTONUP => {
-            let pos = lparam_pos(lparam, state.scale_factor);
+            let pos = lparam_pos(lparam, state.pixels_per_point());
             state.push_event(button_event(pos, PointerButton::Middle, false));
             state.request_paint();
             LRESULT(0)
         }
         WM_MOUSEWHEEL => {
             let delta = ((wparam.0 >> 16) as u16 as i16) as f32 / (WHEEL_DELTA as f32);
-            let mods = current_modifiers();
-            if mods.ctrl {
-                state.push_event(Event::Zoom((delta * 0.1).exp()));
-            } else {
-                state.push_event(Event::MouseWheel {
-                    unit: MouseWheelUnit::Line,
-                    delta: vec2(0.0, delta * 3.0),
-                    phase: TouchPhase::Move,
-                    modifiers: mods,
-                });
-            }
+            state.push_event(Event::MouseWheel {
+                unit: MouseWheelUnit::Line,
+                delta: vec2(0.0, delta * 3.0),
+                phase: TouchPhase::Move,
+                modifiers: current_modifiers(),
+            });
             state.request_paint();
             LRESULT(0)
         }
@@ -904,7 +908,6 @@ impl PluginPlugView {
         let render_state_opt = gpu.as_ref().map(|g| g.render_state.clone());
 
         let egui_ctx = Context::default();
-        egui_ctx.set_pixels_per_point(initial_scale);
 
         {
             let mut app_guard = match self.session.shared_app.lock() {

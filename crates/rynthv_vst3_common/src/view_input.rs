@@ -15,11 +15,11 @@ use windows::Win32::{
 };
 use windows::core::PCWSTR;
 
-pub fn lparam_pos(lparam: LPARAM, scale: f32) -> Pos2 {
+pub fn lparam_pos(lparam: LPARAM, pixels_per_point: f32) -> Pos2 {
     let raw = lparam.0 as u32;
     let x = (raw & 0xffff) as i16 as f32;
     let y = ((raw >> 16) & 0xffff) as i16 as f32;
-    Pos2::new(x / scale.max(0.1), y / scale.max(0.1))
+    Pos2::new(x / pixels_per_point.max(0.1), y / pixels_per_point.max(0.1))
 }
 
 pub fn current_modifiers() -> Modifiers {
