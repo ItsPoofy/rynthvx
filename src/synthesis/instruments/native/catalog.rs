@@ -201,17 +201,10 @@ pub fn scan(settings: &InstrumentSettings, cancel: Arc<AtomicBool>) -> Result<Ca
                         ));
                     }
                 }
-                if !errors.is_empty() && (mains.is_empty() || aux.len() != 1) {
-                    out.unavailable
-                        .push(UnavailableRevision { selection, errors });
-                }
-                for mut entry in mains {
-                    if aux.len() == 1 {
-                        entry.auxiliary = Some(aux[0].clone());
-                        entry.identity.push_str(&identity(&aux[0])?);
-                    }
-                    out.entries.push(entry);
-                }
+                finish_revision(
+                    &mut out, selection, mains, aux, errors,
+                    settings.local_performance.then(super::super::controller::installed),
+                )?;
             }
         }
     }
@@ -227,6 +220,44 @@ pub fn scan(settings: &InstrumentSettings, cancel: Arc<AtomicBool>) -> Result<Ca
             .then(b.selection.revision.cmp(&a.selection.revision))
     });
     Ok(out)
+}
+
+
+/// Preserve discoverable main models while explaining why the selected performance
+/// path cannot render them. An installed local controller does not need an auxiliary.
+fn finish_revision(
+    catalog: &mut Catalog,
+    selection: InstrumentSelection,
+    mains: Vec<Entry>,
+    auxiliary: Vec<std::path::PathBuf>,
+    mut errors: Vec<String>,
+    local_performance: Option<bool>,
+) -> Result<()> {
+    let can_render = local_performance.unwrap_or(auxiliary.len() == 1);
+    if !mains.is_empty() && !can_render {
+        let problem = if local_performance == Some(false) {
+            "The local instrument performance controller is not installed. Install the instrument performance component, or disable local performance to use the instrument's auxiliary model."
+        } else if auxiliary.is_empty() {
+            "Instrument auxiliary model is missing. Add the complete instrument revision folder, including its auxiliary DNNI model."
+        } else {
+            "Multiple instrument auxiliary models were found. Use a complete revision folder containing exactly one matching auxiliary DNNI model."
+        };
+        catalog.warnings.push(format!(
+            "{} revision {}: {problem}", selection.database_id, selection.revision,
+        ));
+        errors.push(problem.to_owned());
+    }
+    if !errors.is_empty() && (mains.is_empty() || !can_render) {
+        catalog.unavailable.push(UnavailableRevision { selection, errors });
+    }
+    for mut entry in mains {
+        if auxiliary.len() == 1 {
+            entry.auxiliary = Some(auxiliary[0].clone());
+            entry.identity.push_str(&identity(&auxiliary[0])?);
+        }
+        catalog.entries.push(entry);
+    }
+    Ok(())
 }
 
 fn use_latest_artwork(catalog: &mut Catalog) {
@@ -259,3 +290,81 @@ fn directories(p: &Path) -> Result<Vec<std::path::PathBuf>> {
     Ok(a)
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::synthesis::voice::VoiceRevision;
+
+    fn entry() -> Entry {
+        Entry {
+            selection: InstrumentSelection {
+                database_id: "test-instrument".into(),
+                revision: VoiceRevision::release(100),
+            },
+            name: "Test instrument".into(), vendor: String::new(),
+            main: "main.dnni".into(), auxiliary: None, pitch_range: None,
+            gain_db: 0.0, microphones: Vec::new(), close_microphones: Default::default(),
+            identity: "main-identity".into(), room: None, artwork: None,
+            explicit_vibrato: false, articulations: Default::default(),
+        }
+    }
+
+    #[test]
+    fn missing_auxiliary_keeps_instrument_visible_and_explains_unavailability() {
+        let main = entry();
+        let selection = main.selection.clone();
+        let mut catalog = Catalog::default();
+        finish_revision(&mut catalog, selection.clone(), vec![main], vec![], vec![], None).unwrap();
+        assert_eq!(catalog.entries.len(), 1);
+        assert!(!InstrumentSettings::default().can_render(&catalog.entries[0]));
+        assert_eq!(catalog.unavailable.len(), 1);
+        assert_eq!(catalog.unavailable[0].selection, selection);
+        assert!(catalog.unavailable[0].errors[0].contains("auxiliary model is missing"));
+        assert!(catalog.warnings[0].contains("revision 100"));
+    }
+
+    #[test]
+    fn ambiguous_auxiliaries_are_not_selected_arbitrarily() {
+        let main = entry();
+        let mut catalog = Catalog::default();
+        finish_revision(&mut catalog, main.selection.clone(), vec![main],
+            vec!["first.dnni".into(), "second.dnni".into()], vec![], None).unwrap();
+        assert!(catalog.entries[0].auxiliary.is_none());
+        assert_eq!(catalog.unavailable.len(), 1);
+        assert!(catalog.unavailable[0].errors[0].contains("Multiple instrument auxiliary models"));
+    }
+
+    #[test]
+    fn installed_local_performance_does_not_require_auxiliary() {
+        for auxiliary in [vec![], vec!["first.dnni".into(), "second.dnni".into()]] {
+            let main = entry();
+            let mut catalog = Catalog::default();
+            finish_revision(&mut catalog, main.selection.clone(), vec![main], auxiliary, vec![], Some(true)).unwrap();
+            assert_eq!(catalog.entries.len(), 1);
+            assert!(catalog.unavailable.is_empty());
+            assert!(catalog.warnings.is_empty());
+        }
+    }
+
+    #[test]
+    fn enabled_local_performance_reports_missing_controller() {
+        let main = entry();
+        let mut catalog = Catalog::default();
+        // No file access is needed: a missing controller is reported before any
+        // auxiliary association, tested below with no auxiliary models present.
+        finish_revision(&mut catalog, main.selection.clone(), vec![main], vec![], vec![], Some(false)).unwrap();
+        assert_eq!(catalog.unavailable.len(), 1);
+        assert!(catalog.unavailable[0].errors[0].contains("controller is not installed"));
+        assert!(catalog.warnings[0].contains("disable local performance"));
+    }
+
+    #[test]
+    fn unrelated_empty_folder_does_not_become_an_unavailable_instrument() {
+        let mut catalog = Catalog::default();
+        finish_revision(&mut catalog, entry().selection, vec![], vec![], vec![], None).unwrap();
+        assert!(catalog.entries.is_empty());
+        assert!(catalog.unavailable.is_empty());
+        assert!(catalog.warnings.is_empty());
+    }
+}
