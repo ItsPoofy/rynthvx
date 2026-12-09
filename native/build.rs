@@ -5,7 +5,14 @@ pub fn build() {
     let output=PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let target=env::var("TARGET").unwrap();let windows=target.contains("msvc");
     let compiler=||find_msvc_tools::find(&target,"cl.exe").expect("R1 native renderer requires MSVC");
-    let cc=||Command::new(env::var_os("CC").unwrap_or_else(||"cc".into()));
+    let cc=|| {
+        let mut command=Command::new(env::var_os("CC").unwrap_or_else(||"cc".into()));
+        if target.contains("apple") {
+            command.env("MACOSX_DEPLOYMENT_TARGET",
+                env::var_os("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(||"11.0".into()));
+        }
+        command
+    };
     let mut names=vec!["r1_llsm2.c".to_owned()];
     if windows {names.push("r1_math.c".to_owned());}
     for name in ["container","frame","dsputils","llsmutils","layer0","layer1","coder","llsmrt"] {

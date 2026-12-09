@@ -17,6 +17,10 @@ pub fn build() {
                 .arg(format!("/Fo{}",object.display()));command
         }else{
             let mut command=Command::new(env::var_os("CC").unwrap_or_else(||"cc".into()));
+            if target.contains("apple") {
+                command.env("MACOSX_DEPLOYMENT_TARGET",
+                    env::var_os("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(||"11.0".into()));
+            }
             command.args(["-c","-O2","-std=c11","-fPIC","-D_GNU_SOURCE"]).arg("-o").arg(&object);command
         };
         if name.starts_with("lua/"){
