@@ -24,7 +24,20 @@ impl ArtworkRole {
             _ => None,
         }
     }
+
+    /// Classifies artwork whose resource ID is not listed above by its shape:
+    /// avatars are square, character portraits are taller than they are wide.
+    pub(super) fn from_png_header(header: &[u8]) -> Option<Self> {
+        let (width, height) = png_dimensions(header).ok()?;
+        if width.abs_diff(height) <= width / 20 {
+            Some(Self::Avatar)
+        } else {
+            (height > width).then_some(Self::Portrait)
+        }
+    }
 }
+
+pub(super) const PNG_HEADER_BYTES: usize = 33;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "source", rename_all = "camelCase")]
@@ -65,7 +78,7 @@ impl VoiceArtwork {
                 "The voice image exceeds the file size limit",
             ));
         }
-        let mut header = [0; 33];
+        let mut header = [0; PNG_HEADER_BYTES];
         file.read_exact(&mut header)?;
         validate_png(&header)?;
         let mut bytes = header.to_vec();
@@ -106,7 +119,11 @@ impl VoiceArtwork {
 }
 
 fn validate_png(bytes: &[u8]) -> super::Result<()> {
-    if bytes.len() < 33
+    png_dimensions(bytes).map(|_| ())
+}
+
+fn png_dimensions(bytes: &[u8]) -> super::Result<(u32, u32)> {
+    if bytes.len() < PNG_HEADER_BYTES
         || !bytes.starts_with(b"\x89PNG\r\n\x1a\n")
         || bytes[8..12] != 13_u32.to_be_bytes()
         || &bytes[12..16] != b"IHDR"
@@ -127,5 +144,5 @@ fn validate_png(bytes: &[u8]) -> super::Result<()> {
             "The voice image dimensions are invalid or exceed the limit",
         ));
     }
-    Ok(())
+    Ok((width, height))
 }

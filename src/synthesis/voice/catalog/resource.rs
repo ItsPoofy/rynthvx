@@ -9,6 +9,7 @@ use num_bigint::BigUint;
 use xxhash_rust::xxh3::{Xxh3, xxh3_128};
 use super::{VoiceArtwork, artwork::ArtworkRole};
 mod payload;
+mod sniff;
 
 use super::super::{
     Result, VoiceError, array, config::CONFIGURATION_ID, format::FormatContext, stream, u32_at,
@@ -214,6 +215,7 @@ fn read_metadata(
     let table = stream::decode(&table, &context.constants, &material, &nonce, 4)?;
     let mut identities = HashSet::with_capacity(count);
     let mut metadata = FileMetadata::default();
+    let mut unknown = Vec::new();
     for record in table.as_chunks::<56>().0 {
         let id: [u8; 16] = array(record, 16)?;
         let flag = u32_at(record, 32)?;
@@ -232,8 +234,13 @@ fn read_metadata(
                 ArtworkRole::Avatar => metadata.icon = Some(image),
                 ArtworkRole::Portrait => metadata.portrait = Some(image),
             }
+        } else if sniff::is_candidate(length) {
+            unknown.push(record);
         }
         models.record(id);
+    }
+    if metadata.icon.is_none() || metadata.portrait.is_none() {
+        sniff::fill(&mut file, &unknown, &material, context, &mut metadata);
     }
     Ok(metadata)
 }
