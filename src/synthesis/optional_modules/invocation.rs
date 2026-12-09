@@ -1,4 +1,4 @@
-use std::{cell::RefCell, collections::HashMap};
+use std::{cell::RefCell, collections::VecDeque, sync::Arc};
 use wasmi::{Engine, Linker, Memory, Module, Store, TypedFunc};
 
 const MAX_BYTES: usize = 16 * 1024 * 1024;
@@ -241,27 +241,47 @@ mod tests {
     }
 }
 
+struct CachedRuntime {
+    // Retain the actual module: an address alone can be reused after a reload.
+    module: Arc<Module>,
+    runtime: Runtime,
+}
+
+const MAX_RUNTIMES: usize = 8;
+
 thread_local! {
-    static RUNTIMES: RefCell<HashMap<usize, Runtime>> = RefCell::new(HashMap::new());
+    static RUNTIMES: RefCell<VecDeque<CachedRuntime>> = const { RefCell::new(VecDeque::new()) };
 }
 
 pub(super) fn run(
     engine: &Engine,
-    module: &Module,
+    module: &Arc<Module>,
     input: &[u8],
     model: Option<&[u8]>,
 ) -> Result<Vec<u8>, String> {
-    let key = module as *const Module as usize;
     RUNTIMES.with(|runtimes| {
         let mut runtimes = runtimes
             .try_borrow_mut()
             .map_err(|_| "Optional module runtime is already borrowed")?;
-        if !runtimes.contains_key(&key) {
-            runtimes.insert(key, Runtime::new(engine, module)?);
+        let mut cached = if let Some(index) = runtimes
+            .iter()
+            .position(|entry| Arc::ptr_eq(&entry.module, module))
+        {
+            runtimes.remove(index).ok_or("Optional module runtime was not retained")?
+        } else {
+            if runtimes.len() >= MAX_RUNTIMES {
+                runtimes.pop_back();
+            }
+            CachedRuntime {
+                module: Arc::clone(module),
+                runtime: Runtime::new(engine, module)?,
+            }
+        };
+        let result = cached.runtime.run(input, model);
+        // A trap may leave allocations or provider state unfinished. Do not reuse it.
+        if result.is_ok() {
+            runtimes.push_front(cached);
         }
-        runtimes
-            .get_mut(&key)
-            .ok_or("Optional module runtime was not retained")?
-            .run(input, model)
+        result
     })
 }
