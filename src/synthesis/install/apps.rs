@@ -54,7 +54,7 @@ pub struct FoundApp {
     pub bytes: u64,
 }
 
-/// Every official edition installed under Program Files or the user's Programs folder.
+/// Supported official editions in the platform's standard application folders.
 #[cfg(windows)]
 pub fn detect() -> Vec<FoundApp> {
     program_folders()
@@ -68,25 +68,50 @@ pub fn detect() -> Vec<FoundApp> {
         .collect()
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn detect() -> Vec<FoundApp> {
+    let mut roots = vec![PathBuf::from("/Applications")];
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from).filter(|path| path.is_absolute()) {
+        roots.push(home.join("Applications"));
+    }
+    roots.into_iter().flat_map(|root| {
+        OFFICIAL_INSTALLS.iter().filter_map(move |(name, _)| inspect(&root.join(format!("{name}.app"))))
+    }).collect()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn detect() -> Vec<FoundApp> {
     Vec::new()
 }
 
 /// The official app installed in `install`, a folder the user chose, recognised by its contents.
 pub fn inspect(install: &Path) -> Option<FoundApp> {
-    let family = if install.join(STUDIO_2_PHONEMES).is_dir() {
+    let resources = resources_folder(install);
+    let family = if resources.join(STUDIO_2_PHONEMES).is_dir() {
         Family::Studio2
-    } else if install.join(STUDIO_PHONEMES).is_dir() {
+    } else if resources.join(STUDIO_PHONEMES).is_dir() {
         Family::Studio1
-    } else if install.join(ROOM_PACK).is_file() {
+    } else if resources.join(ROOM_PACK).is_file() {
         Family::InstrumentX
     } else {
         return None;
     };
-    let name = install.file_name()?.to_string_lossy().into_owned();
+    let name = if cfg!(target_os = "macos") && install.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("app")) {
+        install.file_stem()?
+    } else {
+        install.file_name()?
+    }.to_string_lossy().into_owned();
     let library = library_folder(family, install);
     Some(found_app(name, family, install.to_path_buf(), library))
+}
+
+fn resources_folder(install: &Path) -> PathBuf {
+    let resources = install.join("Contents/Resources");
+    if cfg!(target_os = "macos") && resources.is_dir() {
+        resources
+    } else {
+        install.to_path_buf()
+    }
 }
 
 #[cfg(windows)]
@@ -123,7 +148,7 @@ fn library_folder(family: Family, install: &Path) -> Option<PathBuf> {
     let (publisher, documents) = user_folders();
     let candidates: Vec<PathBuf> = match family {
         Family::Studio2 => publisher.map(|folder| folder.join(STUDIO_2).join(LIBRARY_FOLDER)).into_iter().collect(),
-        Family::Studio1 => std::iter::once(install.join("data").join(PUBLISHER_FOLDER).join(STUDIO).join(LIBRARY_FOLDER))
+        Family::Studio1 => std::iter::once(resources_folder(install).join("data").join(PUBLISHER_FOLDER).join(STUDIO).join(LIBRARY_FOLDER))
             .chain(documents.map(|folder| folder.join(STUDIO).join(LIBRARY_FOLDER)))
             .collect(),
         Family::InstrumentX => publisher.map(|folder| folder.join(INSTRUMENT_X).join(LIBRARY_FOLDER)).into_iter().collect(),
@@ -131,7 +156,7 @@ fn library_folder(family: Family, install: &Path) -> Option<PathBuf> {
     candidates.into_iter().find(|folder| folder.is_dir())
 }
 
-/// The publisher folders in the user's roaming application data and Documents.
+/// The publisher folders in the user's application data and Documents.
 #[cfg(windows)]
 fn user_folders() -> (Option<PathBuf>, Option<PathBuf>) {
     (
@@ -140,20 +165,30 @@ fn user_folders() -> (Option<PathBuf>, Option<PathBuf>) {
     )
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn user_folders() -> (Option<PathBuf>, Option<PathBuf>) {
+    let home = std::env::var_os("HOME").map(PathBuf::from).filter(|path| path.is_absolute());
+    (
+        home.as_ref().map(|home| home.join("Library/Application Support").join(PUBLISHER_FOLDER)),
+        home.map(|home| home.join("Documents").join(PUBLISHER_FOLDER)),
+    )
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn user_folders() -> (Option<PathBuf>, Option<PathBuf>) {
     (None, None)
 }
 
 fn found_app(name: String, family: Family, install: PathBuf, library: Option<PathBuf>) -> FoundApp {
+    let resources = resources_folder(&install);
     let items = library.as_deref().map(|folder| library_items(family, folder)).unwrap_or_default();
     let phoneme_data = match family {
-        Family::Studio2 => Some(install.join(STUDIO_2_PHONEMES)),
-        Family::Studio1 => Some(install.join(STUDIO_PHONEMES)),
+        Family::Studio2 => Some(resources.join(STUDIO_2_PHONEMES)),
+        Family::Studio1 => Some(resources.join(STUDIO_PHONEMES)),
         Family::InstrumentX => None,
     };
     let room_pack = (family == Family::InstrumentX)
-        .then(|| install.join(ROOM_PACK))
+        .then(|| resources.join(ROOM_PACK))
         .filter(|path| path.is_file());
     let bytes = items
         .iter()
