@@ -622,6 +622,7 @@ impl App {
 }
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.view.sync_timeline_bounds(&self.editor);
         self.render_ui(ui);
     }
 

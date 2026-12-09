@@ -27,6 +27,7 @@ pub use performance::PreparedPerformanceControls;
 pub use pitch::PreparedPitchControls;
 pub use automation::PreparedAutomation;
 pub(in crate::synthesis) use lyrics::{dictionary_syllables,spanish_spelling};
+pub(crate) use lyrics::english::split as split_english_phones;
 pub(in crate::synthesis) use pronunciation::dictionary_transcription;
 pub use types::{ExplicitScore, F0PostRestSplit, PreparedPhrase, ScoreNote, ScorePhone,PhoneSource};
 pub use voice_binding::validate_voice;

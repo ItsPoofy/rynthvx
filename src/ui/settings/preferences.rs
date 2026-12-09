@@ -52,6 +52,8 @@ pub struct Preferences {
     pub smart_quantization_simplicity: f32,
     pub short_silence_threshold_index: usize,
     pub trace_pitch_sensitivity: f32,
+    /// Experimental GAME and TIFA transcription tools.
+    pub alignment: crate::audio_analysis::alignment::Settings,
     pub rocoflex: crate::synthesis::rocoflex::Settings,
     pub audio: crate::synthesis::audio::output::OutputSettings,
     /// Standalone MIDI input port name; empty when MIDI input is off.
@@ -114,6 +116,7 @@ impl Default for Preferences {
             smart_quantization_simplicity: 0.0,
             short_silence_threshold_index: crate::editor::DEFAULT_SILENCE_THRESHOLD_INDEX,
             trace_pitch_sensitivity: 0.5,
+            alignment: Default::default(),
             rocoflex: Default::default(),
             audio: Default::default(),
             midi_input: String::new(),

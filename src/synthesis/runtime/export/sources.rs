@@ -107,7 +107,7 @@ fn apply_gains(layer: &mut AudioLayer, request: &ExportRequest) -> Result<(), St
     } else {
         layer.pan_layout()
     };
-    layer.gains = mixer::export_gains(mixer, layout)?;
+    layer.gains = mixer::export_gains(mixer, layout, request.instrument_tracks.contains(&layer.track_id))?;
     if let Some(gains) = &layer.mic_gains {
         layer.mic_gains = Some(Arc::new(OutputGains::new(gains.get())));
     }

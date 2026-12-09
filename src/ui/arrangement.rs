@@ -109,7 +109,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     );
     app.view.arrangement.start = (app.view.arrangement.start
         - pan.x as f64 / app.view.arrangement.beat_width as f64)
-        .max(0.0);
+        .max(app.view.arrangement.min_start);
     let response = ui.interact(body, Id::new("arrangement-background"), Sense::click());
     let header_scroll = Rect::from_min_max(
         pos2(rect.left(), header.bottom() + time_height),

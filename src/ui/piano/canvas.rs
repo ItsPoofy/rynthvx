@@ -54,7 +54,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         app.gesture.is_none() && app.group_gesture.is_none() && !vertical_zoom,
     );
     app.view.piano.start =
-        (app.view.piano.start - pan.x as f64 / app.view.piano.beat_width as f64).max(0.0);
+        (app.view.piano.start - pan.x as f64 / app.view.piano.beat_width as f64).max(app.view.piano.min_start);
     let response = ui.interact(canvas, Id::new("piano-canvas"), Sense::click_and_drag());
     if response.clicked() || response.drag_started() {
         app.editor.track_focus=false;

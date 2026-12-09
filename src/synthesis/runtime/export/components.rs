@@ -108,7 +108,7 @@ impl Components {
         let end = last
             .checked_add(export_tail(&configuration))
             .ok_or("Effect export length overflow")?;
-        let gains = mixer::export_gains(mixer, ChannelLayout::Mono)?;
+        let gains = mixer::export_gains(mixer, ChannelLayout::Mono, false)?;
         let mut processor = VoiceProcessor::new(&configuration);
         let mut cursor = first;
         while cursor < end {

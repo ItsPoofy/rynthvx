@@ -81,12 +81,12 @@ fn update(
             .data(|data| data.get_temp::<f64>(anchor_id))
             .unwrap_or(f64::from(rect.width()) / 3.0)
             .clamp(0.0, f64::from(rect.width()));
-        view.start = (position - anchor / f64::from(view.beat_width)).max(0.0);
+        view.start = (position - anchor / f64::from(view.beat_width)).max(view.min_start);
     } else if !interacting {
         let visible = f64::from(rect.width() - 8.0) / f64::from(view.beat_width);
         let relative = position - view.start;
         if relative < 0.0 || relative >= visible {
-            view.start = (view.start + (relative / visible).floor() * visible).max(0.0);
+            view.start = (view.start + (relative / visible).floor() * visible).max(view.min_start);
         }
     }
 }

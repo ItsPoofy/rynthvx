@@ -61,13 +61,18 @@ pub(super) fn resolve(bank:&Discovered)->Result<StdResources> {
             language_directory:directory.canonicalize()?,renderer_library:renderer});
     }
     let directory=settings.require_phoneme_directory(crate::synthesis::settings::PhonemeVersion::R2Std).map_err(VoiceError::new)?;
-    let japanese=bank.language=="japanese";
-    let names=if japanese {"a i u e o N cl t d s sh j z ts k kw g gw h b p f ch ry ky py dy ty ny hy my gy by n m r w v y pau sil"}
-        else {r"a A o @ e 7 U u i i\ i` y AU @U ia iA iAU ie iE iU i@U y{ yE ua uA u@ ue uo :\i r\` :n N p ph t th k kh ts\ ts tsh ts` ts`h x f s s` ts\h s\ m n l z` w j pau sil"};
-    let expected:Vec<&str>=names.split(' ').collect();
-    phones(&directory.join(if japanese{"japanese-romaji-phones.txt"}else{"mandarin-xsampa-phones.txt"}),Some(&expected))?;
-    for name in if japanese {&["japanese-romaji-dict.txt","japanese-hira2romaji-dict.txt","japanese-kata2romaji-dict.txt","edict.txt"][..]}
-        else {&["mandarin-xsampa-dict.txt","cedict.txt"][..]} {file(&directory.join(name))?;}
+    if bank.language=="english" {
+        phones(&directory.join("english-arpabet-phones.txt"),None)?;
+        file(&directory.join("cmudict-07b.txt"))?;
+    } else {
+        let japanese=bank.language=="japanese";
+        let names=if japanese {"a i u e o N cl t d s sh j z ts k kw g gw h b p f ch ry ky py dy ty ny hy my gy by n m r w v y pau sil"}
+            else {r"a A o @ e 7 U u i i\ i` y AU @U ia iA iAU ie iE iU i@U y{ yE ua uA u@ ue uo :\i r\` :n N p ph t th k kh ts\ ts tsh ts` ts`h x f s s` ts\h s\ m n l z` w j pau sil"};
+        let expected:Vec<&str>=names.split(' ').collect();
+        phones(&directory.join(if japanese{"japanese-romaji-phones.txt"}else{"mandarin-xsampa-phones.txt"}),Some(&expected))?;
+        for name in if japanese {&["japanese-romaji-dict.txt","japanese-hira2romaji-dict.txt","japanese-kata2romaji-dict.txt","edict.txt"][..]}
+            else {&["mandarin-xsampa-dict.txt","cedict.txt"][..]} {file(&directory.join(name))?;}
+    }
     let f0=file(&root.join("r2/f0.dnni"))?;
     let mut input=File::open(&f0)?;require((8..=32*1024*1024).contains(&input.metadata()?.len()),"Invalid shared STD F0 model extent")?;
     let mut head=[0;8];input.read_exact(&mut head)?;

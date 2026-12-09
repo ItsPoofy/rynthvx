@@ -40,10 +40,10 @@ pub fn beat_at(rect: Rect, view: &Viewport, x: f32) -> f64 {
 
 pub fn reveal(view:&mut Viewport,width:f32,position:i64) {
     let visible=f64::from(width.max(1.0))/f64::from(view.beat_width);
-    let beat=beats(position).max(0.0);
+    let beat=beats(position).max(view.min_start);
 
     if beat<view.start {view.start=beat;}
-    else if beat>view.start+visible {view.start=(beat-visible).max(0.0);}
+    else if beat>view.start+visible {view.start=(beat-visible).max(view.min_start);}
 }
 
 pub fn scroll(ui: &Ui, response: &Response, rect: Rect, view: &mut Viewport, zoom: std::ops::RangeInclusive<f32>, settings: &super::settings::EditorPreferences) -> f32 {
@@ -55,14 +55,14 @@ pub fn scroll(ui: &Ui, response: &Response, rect: Rect, view: &mut Viewport, zoo
         let anchor = beat_at(rect, view, x);
         let direction = if settings.horizontal_zoom_reversed { -1.0 } else { 1.0 };
         view.beat_width = (view.beat_width * (delta.y * direction * 0.002).exp()).clamp(*zoom.start(), *zoom.end());
-        view.start = (anchor - f64::from(x - rect.left()) / f64::from(view.beat_width)).max(0.0);
+        view.start = (anchor - f64::from(x - rect.left()) / f64::from(view.beat_width)).max(view.min_start);
     } else if settings.two_dimensional_scroll && modifiers.is_none() {
         let horizontal = if settings.horizontal_navigation_reversed { -delta.x } else { delta.x };
-        view.start = (view.start - f64::from(horizontal * settings.horizontal_scroll_speed) / f64::from(view.beat_width)).max(0.0);
+        view.start = (view.start - f64::from(horizontal * settings.horizontal_scroll_speed) / f64::from(view.beat_width)).max(view.min_start);
         return if settings.vertical_navigation_reversed { -delta.y } else { delta.y };
     } else if settings.horizontal_navigation.matches(modifiers) || (delta.x != 0.0 && modifiers.is_none()) {
         let direction = if settings.horizontal_navigation_reversed { -1.0 } else { 1.0 };
-        view.start = (view.start - f64::from((delta.x + delta.y) * direction * settings.horizontal_scroll_speed) / f64::from(view.beat_width)).max(0.0);
+        view.start = (view.start - f64::from((delta.x + delta.y) * direction * settings.horizontal_scroll_speed) / f64::from(view.beat_width)).max(view.min_start);
     } else if settings.vertical_navigation.matches(modifiers) {
         return if settings.vertical_navigation_reversed { -delta.y } else { delta.y };
     }

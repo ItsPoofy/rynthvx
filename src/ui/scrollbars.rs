@@ -14,13 +14,13 @@ pub fn horizontal(
         return;
     }
     let visible = rect.width() as f64 / view.beat_width as f64;
-    let total = project_end.max(128.0).max(view.start + visible);
+    let total = project_end.max(128.0).max(view.start + visible) - view.min_start;
     let width = handle_length(rect.width() * (visible / total) as f32, 16.0, rect.width());
     let span = (rect.width() - width).max(1.0);
     let max_start = (total - visible).max(0.0);
     let x = rect.left()
         + if max_start > 0.0 {
-            (view.start / max_start) as f32 * span
+            ((view.start - view.min_start) / max_start) as f32 * span
         } else {
             0.0
         };
@@ -40,12 +40,12 @@ pub fn horizontal(
     );
     if response.dragged_by(PointerButton::Primary) {
         view.start = (view.start + response.drag_delta().x as f64 / span as f64 * max_start)
-            .clamp(0.0, max_start);
+            .clamp(view.min_start, view.min_start + max_start);
     } else if response.clicked()
         && let Some(p) = response.interact_pointer_pos()
     {
-        view.start = ((p.x - rect.left() - width / 2.0) as f64 / span as f64 * max_start)
-            .clamp(0.0, max_start);
+        view.start = (view.min_start + (p.x - rect.left() - width / 2.0) as f64 / span as f64 * max_start)
+            .clamp(view.min_start, view.min_start + max_start);
     }
 }
 

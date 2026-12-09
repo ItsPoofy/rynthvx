@@ -80,6 +80,10 @@ impl Lane {
 pub struct Viewport {
     pub start: f64,
     pub beat_width: f32,
+    /// Earliest scrollable beat: below zero when content starts before the
+    /// project origin.
+    #[serde(skip)]
+    pub min_start: f64,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,6 +129,31 @@ pub struct ViewState {
     pub instrument_dock: [f32; 2],
     #[serde(default)]
     pub key_labels: super::piano::KeyLabels,
+    #[serde(skip)]
+    timeline_revision: Option<(crate::model::EntityId, u64)>,
+}
+impl ViewState {
+    /// Lets both timelines scroll back to the earliest group or audio clip.
+    pub fn sync_timeline_bounds(&mut self, editor: &crate::editor::Editor) {
+        let revision = (editor.instance, editor.revision);
+        if self.timeline_revision == Some(revision) {
+            return;
+        }
+        let mut first = 0;
+        for track in &editor.project.tracks {
+            for reference in track.visible_references() {
+                first = first.min(reference.blick_absolute_begin);
+            }
+            if let Some((start, _)) = track.audio_window() {
+                first = first.min(editor.project.time.position_at(start));
+            }
+        }
+        for view in [&mut self.piano, &mut self.arrangement] {
+            view.min_start = crate::model::beats(first);
+            view.start = view.start.max(view.min_start);
+        }
+        self.timeline_revision = Some(revision);
+    }
 }
 impl Default for ViewState {
     fn default() -> Self {
@@ -142,10 +171,12 @@ impl Default for ViewState {
             piano: Viewport {
                 start: 0.0,
                 beat_width: 160.0,
+                min_start: 0.0,
             },
             arrangement: Viewport {
                 start: 0.0,
                 beat_width: 20.0,
+                min_start: 0.0,
             },
             top_pitch: 74.0,
             row_height: super::piano::zoom::DEFAULT_ROW_HEIGHT,
@@ -161,6 +192,7 @@ impl Default for ViewState {
             instrument_lanes: Default::default(),
             instrument_dock: dock_position(),
             key_labels: Default::default(),
+            timeline_revision: None,
         }
     }
 }

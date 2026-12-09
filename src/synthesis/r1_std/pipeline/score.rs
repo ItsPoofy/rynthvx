@@ -113,7 +113,10 @@ impl Score {
                     text: "!sil".into(), owner: None, silence: true });
             }
             inputs.push(Input { duration: n.end_seconds - n.start_seconds, pitch: n.midi as i32,
-                text: if n.lyric.is_empty() { ".a".into() } else { n.lyric.clone() },
+                // ARPAbet has no "a", so English banks sing an empty note on "aa".
+                text: if !n.lyric.is_empty() { n.lyric.clone() }
+                    else if bank.bank_language == crate::model::Language::English { ".aa".into() }
+                    else { ".a".into() },
                 owner: Some(i), silence: n.lyric == "!sil" });
             previous = n.end_seconds;
         }

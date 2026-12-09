@@ -81,7 +81,7 @@ pub(super) fn inspect(path:&Path)->Result<Option<Discovered>> {
         for (key,expected) in [("language",language.as_str()),("phoneset",phoneset.as_str())] {
             require(fields.get(key).is_none_or(|s|s==expected),"R1 settings disagree with bank language/phone set")?;
         }
-        require(flags.iter().all(|v|*v<=1)&&u32::from_le_bytes(header[36..40].try_into().unwrap())==0,"Linked-classifier R1 banks are not supported")?;
+        require(flags.iter().all(|v|*v<=1),"Invalid R1 bank flags")?;
         require(!library.is_empty()&&!library.contains(['/','\\']),"Invalid R1 sub-library name")?;
         let mut data=File::open(&data).map_err(|_|VoiceError::new(format!("R1 bank needs {library}.s5d beside master.s5l")))?;
         require(data.metadata()?.len()<=1024*1024*1024,"R1 data exceeds 1 GiB")?;

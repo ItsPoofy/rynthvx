@@ -54,6 +54,42 @@ pub(super) fn file_field(ui: &mut Ui, path: &mut Option<PathBuf>) -> bool {
     *path != before || picked
 }
 
+/// A file or folder chosen through `pick`, shown by name with a clear button.
+pub(super) fn path_field(
+    ui: &mut Ui,
+    label: &str,
+    path: &mut PathBuf,
+    pick: impl FnOnce(rfd::FileDialog) -> Option<PathBuf>,
+) -> bool {
+    let mut changed = false;
+    row(ui, label, |ui| {
+        if ui.button(t("ROCOFLEX_BROWSE")).clicked() {
+            let mut dialog = rfd::FileDialog::new();
+            if let Some(parent) = path.parent() {
+                dialog = dialog.set_directory(parent);
+            }
+            if let Some(selected) = pick(dialog) {
+                *path = selected;
+                changed = true;
+            }
+        }
+        if !path.as_os_str().is_empty() && clear_button(ui).clicked() {
+            path.clear();
+            changed = true;
+        }
+        if path.as_os_str().is_empty() {
+            ui.label(t("Not Specified"));
+        } else {
+            ui.add(
+                egui::Label::new(path.file_name().unwrap_or(path.as_os_str()).to_string_lossy())
+                    .truncate(),
+            )
+            .on_hover_text(path.display().to_string());
+        }
+    });
+    changed
+}
+
 pub(super) fn donor_field<T>(
     ui: &mut Ui,
     selection: &mut Option<T>,

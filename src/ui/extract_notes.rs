@@ -12,6 +12,7 @@ pub fn show(app: &mut App, ctx: &Context) {
     let mut cancel = false;
     let mut submit = false;
     let mut start_extraction = false;
+    let mut needs_language = false;
     let is_running = matches!(state.phase, ExtractNotesPhase::Running(_));
     let can_submit = !is_running && !app.editor.is_editing();
     let width = (ctx.content_rect().width() - 96.0).clamp(280.0, 460.0);
@@ -48,48 +49,78 @@ pub fn show(app: &mut App, ctx: &Context) {
                     ui.add_space(4.0);
                 }
                 ExtractNotesPhase::Ready => {
-                    ui.horizontal(|ui| {
-                        ui.label(crate::i18n::t("Note Detection Sensitivity"));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.add(
-                                Slider::new(&mut state.options.onset_sensitivity, 0..=100)
-                                    .suffix("%")
-                                    .integer(),
-                            );
+                    if state.external {
+                        let label = ui.label(crate::i18n::t("Lyrics (Optional)"));
+                        ui.add(
+                            TextEdit::multiline(&mut state.lyrics)
+                                .desired_width(f32::INFINITY)
+                                .desired_rows(2),
+                        )
+                        .labelled_by(label.id);
+                        ui.checkbox(
+                            &mut state.snap,
+                            crate::i18n::t("Snap Nearby Note Boundaries to 1/32 Beat"),
+                        );
+                    } else {
+                        ui.horizontal(|ui| {
+                            ui.label(crate::i18n::t("Note Detection Sensitivity"));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.add(
+                                    Slider::new(&mut state.options.onset_sensitivity, 0..=100)
+                                        .suffix("%")
+                                        .integer(),
+                                );
+                            });
                         });
-                    });
 
-                    ui.checkbox(
-                        &mut state.options.transfer_pitch,
-                        crate::i18n::t("Transfer pitch onto converted notes"),
-                    );
-                    ui.checkbox(
-                        &mut state.options.pitch_correction,
-                        crate::i18n::t("Round pitch to the nearest semitone"),
-                    );
-                    ui.checkbox(
-                        &mut state.options.enable_lyrics,
-                        crate::i18n::t("Phonetic lyrics transcription"),
-                    );
+                        ui.checkbox(
+                            &mut state.options.transfer_pitch,
+                            crate::i18n::t("Transfer pitch onto converted notes"),
+                        );
+                        ui.checkbox(
+                            &mut state.options.pitch_correction,
+                            crate::i18n::t("Round pitch to the nearest semitone"),
+                        );
+                        ui.checkbox(
+                            &mut state.options.enable_lyrics,
+                            crate::i18n::t("Phonetic lyrics transcription"),
+                        );
+                    }
 
-                    ui.horizontal(|ui| {
-                        ui.label(crate::i18n::t("Language"));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            crate::ui::theme::dropdown("extract-notes-language")
-                                .width(150.0)
-                                .selected_text(crate::i18n::t(state.options.language.label()))
-                                .show_ui(ui, |ui| {
-                                    for lang in ExtractLanguage::CHOICES {
-                                        ui.selectable_value(
-                                            &mut state.options.language,
-                                            lang,
-                                            crate::i18n::t(lang.label()),
-                                        );
-                                    }
-                                });
+                    // The external aligner needs a named language for lyrics, and
+                    // has nothing to detect without them.
+                    if !state.external || !state.lyrics.trim().is_empty() {
+                        needs_language =
+                            state.external && state.options.language == ExtractLanguage::Auto;
+                        ui.horizontal(|ui| {
+                            ui.label(crate::i18n::t("Language"));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                crate::ui::theme::dropdown("extract-notes-language")
+                                    .width(150.0)
+                                    .selected_text(if needs_language {
+                                        crate::i18n::t("Not Specified")
+                                    } else {
+                                        crate::i18n::t(state.options.language.label())
+                                    })
+                                    .show_ui(ui, |ui| {
+                                        for lang in ExtractLanguage::CHOICES {
+                                            if !state.external || lang != ExtractLanguage::Auto {
+                                                ui.selectable_value(
+                                                    &mut state.options.language,
+                                                    lang,
+                                                    crate::i18n::t(lang.label()),
+                                                );
+                                            }
+                                        }
+                                    });
+                            });
                         });
-                    });
+                    }
                 }
+            }
+
+            if needs_language && state.error.is_none() {
+                ui.weak(crate::i18n::t("Choose a language for the lyrics."));
             }
 
             if let Some(error) = &state.error {

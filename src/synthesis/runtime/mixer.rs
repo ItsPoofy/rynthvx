@@ -22,7 +22,7 @@ pub(super) fn append_instruments(mix:&mut RecordingMix,project:&crate::model::Pr
         if output.error.is_some() { continue; }
         let controls=Controls::read_instrument(&track.mixer)?;
         if controls.mute||(!solo.is_empty()&&!solo.contains(&track.id)){continue}
-        let (left,right)=controls.gains(ChannelLayout::Stereo);
+        let (left,right)=controls.instrument_gains(ChannelLayout::Stereo);
         for (stem, mic_gains) in output.stems.iter().zip(&output.mic_gains) {
             for audio in stem {
                 let frames = audio.frames();
@@ -252,9 +252,9 @@ pub(super) fn morph_gains(mixer: &Extra, solo: &BTreeSet<u64>) -> Option<[f32; 2
     Some([left as f32, right as f32])
 }
 
-pub(super) fn export_gains(mixer: &Extra, layout: ChannelLayout) -> Result<[f32; 2], String> {
+pub(super) fn export_gains(mixer: &Extra, layout: ChannelLayout, instrument: bool) -> Result<[f32; 2], String> {
     let controls = Controls::values(mixer)?;
-    let (left, right) = controls.gains(layout);
+    let (left, right) = if instrument { controls.instrument_gains(layout) } else { controls.gains(layout) };
     let gains = [left as f32, right as f32];
     if gains.iter().any(|gain| !gain.is_finite()) {
         return Err("Track gain exceeds the export range".into());
@@ -270,6 +270,18 @@ pub(super) fn morph_layer(track_id: u64, gains: [f32; 2], audio: Arc<RenderedAud
 }
 
 impl Controls {
+    /// Stereo instruments pan as a linear balance, as Instrument X does; mono
+    /// sources use the shared equal-power law.
+    fn instrument_gains(&self, layout: ChannelLayout) -> (f64, f64) {
+        match layout {
+            ChannelLayout::Stereo => (
+                self.gain * (1.0 - self.pan.max(0.0)),
+                self.gain * (1.0 + self.pan.min(0.0)),
+            ),
+            ChannelLayout::Mono => self.gains(layout),
+        }
+    }
+
     fn gains(&self, layout: ChannelLayout) -> (f64, f64) {
         let (left, right) = match layout {
             ChannelLayout::Mono => {

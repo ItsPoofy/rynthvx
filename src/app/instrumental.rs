@@ -2,7 +2,10 @@ use super::App;
 use crate::model::{AudioClip, EntityId};
 use eframe::egui::Context;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{
+    Arc, mpsc,
+    atomic::{AtomicBool, Ordering},
+};
 
 pub(super) const EXTENSIONS: &[&str] = &["wav", "mp3", "flac", "ogg", "aif", "aiff"];
 
@@ -297,6 +300,11 @@ impl App {
             options: rynthvx::audio_analysis::ExtractNotesOptions::default(),
             phase: ExtractNotesPhase::Ready,
             error: None,
+            external: self.preferences.alignment.enabled
+                && self.synthesis.library.settings.experiments.enabled,
+            lyrics: String::new(),
+            snap: true,
+            cancel: Arc::default(),
         });
     }
 
@@ -332,11 +340,37 @@ impl App {
         ) {
             audio = shifted;
         }
+        let settings = self.preferences.alignment.clone();
+        if state.external
+            && !(settings.enabled && self.synthesis.library.settings.experiments.enabled)
+        {
+            state.error = Some("Enable TIFA + GAME in experimental settings.".into());
+            self.extract_notes = Some(state);
+            return;
+        }
         let options = state.options.clone();
+        let external = state.external.then(|| (state.lyrics.clone(), state.snap));
+        let time = self.editor.project.time.clone();
+        let origin = clip.onset_seconds;
+        // A fresh flag per run, so a cancelled run cannot stop the next one.
+        state.cancel = Arc::default();
+        let cancel = Arc::clone(&state.cancel);
         let wake = ctx.clone();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let result = rynthvx::audio_analysis::extract_notes_from_audio(&audio, &options);
+            let result = match external {
+                Some((lyrics, snap)) => rynthvx::audio_analysis::alignment::extract(
+                    &settings,
+                    &audio,
+                    origin,
+                    options.language,
+                    &lyrics,
+                    &time,
+                    snap,
+                    &cancel,
+                ),
+                None => rynthvx::audio_analysis::extract_notes_from_audio(&audio, &options),
+            };
             let _ = tx.send(result);
             wake.request_repaint();
         });
@@ -393,6 +427,18 @@ pub struct ExtractNotesState {
     pub options: rynthvx::audio_analysis::ExtractNotesOptions,
     pub phase: ExtractNotesPhase,
     pub error: Option<String>,
+    /// Transcribe with the experimental GAME and TIFA tools.
+    pub external: bool,
+    pub lyrics: String,
+    pub snap: bool,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Drop for ExtractNotesState {
+    // Closing the dialog stops any external transcription tool still running.
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
 }
 
 pub enum ExtractNotesPhase {

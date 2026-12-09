@@ -66,7 +66,7 @@ pub(super) fn edge_scroll_view(
     let old_start = view.piano.start;
     let old_top = view.top_pitch;
     if dx != 0.0 {
-        view.piano.start = (view.piano.start + dx as f64 / view.piano.beat_width as f64).max(0.0);
+        view.piano.start = (view.piano.start + dx as f64 / view.piano.beat_width as f64).max(view.piano.min_start);
     }
     if dy != 0.0 {
         view.top_pitch = (view.top_pitch - dy / view.row_height).clamp(12.0, 127.0);

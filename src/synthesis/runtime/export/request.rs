@@ -14,6 +14,7 @@ pub struct ExportRequest {
     pub(super) audio: Option<AudioExport>,
     pub(super) mixers: BTreeMap<u64, Extra>,
     pub(super) vocal_tracks: BTreeSet<u64>,
+    pub(super) instrument_tracks: BTreeSet<u64>,
     pub(super) bypass_effects: bool,
 }
 
@@ -177,12 +178,19 @@ impl ExportRequest {
             .filter(|track| !track.is_instrument() && !track.is_instrumental())
             .map(|track| track.id)
             .collect();
+        let instrument_tracks = project
+            .tracks
+            .iter()
+            .filter(|track| track.is_instrument())
+            .map(|track| track.id)
+            .collect();
         Ok(Self {
             outputs,
             labels,
             audio,
             mixers,
             vocal_tracks,
+            instrument_tracks,
             bypass_effects,
         })
     }

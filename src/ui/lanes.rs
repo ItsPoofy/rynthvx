@@ -88,7 +88,7 @@ pub fn show(app: &mut App, ui: &mut Ui, id: u64) {
     scroll(ui, &response, canvas, &mut app.view.piano,10.0..=500.0, &app.preferences.editor);
     let pan=app.view_pan.drag(ui,super::view_pan::Target::Parameter(id),canvas,
         app.gesture.is_none() && app.group_gesture.is_none());
-    app.view.piano.start=(app.view.piano.start-f64::from(pan.x)/f64::from(app.view.piano.beat_width)).max(0.0);
+    app.view.piano.start=(app.view.piano.start-f64::from(pan.x)/f64::from(app.view.piano.beat_width)).max(app.view.piano.min_start);
     grid(
         ui,
         canvas,

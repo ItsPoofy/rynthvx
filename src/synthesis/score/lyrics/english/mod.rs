@@ -1,6 +1,6 @@
 pub(super) mod g2p;
 
-pub(in crate::synthesis::score) fn split(
+pub(crate) fn split(
     phones: Vec<String>,
     classes: &[Option<&str>],
 ) -> Vec<Vec<String>> {

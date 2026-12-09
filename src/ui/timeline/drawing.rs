@@ -5,6 +5,20 @@ use crate::{
 };
 use eframe::egui::*;
 
+/// Bars up to the visible end, preceded by bars of the first meter when the
+/// view starts before the project origin.
+fn visible_bars(rect: Rect, view: &Viewport, time: &TimeAxis) -> Vec<(f64, i32, u32, u32)> {
+    let first = &time.meter[0];
+    let length = f64::from(first.numerator) * 4.0 / f64::from(first.denominator);
+    let before = if view.start < 0.0 { (-view.start / length).ceil() as i32 } else { 0 };
+    let mut bars: Vec<_> = (1..=before)
+        .rev()
+        .map(|k| (-f64::from(k) * length, -k, first.numerator, first.denominator))
+        .collect();
+    bars.extend(time.bars(visible_end(rect, view) + 1.0));
+    bars
+}
+
 fn visible_end(rect: Rect, view: &Viewport) -> f64 {
     view.start + rect.width() as f64 / view.beat_width as f64
 }
@@ -40,10 +54,10 @@ pub fn grid(ui: &Ui, rect: Rect, view: &Viewport, time: &TimeAxis, step: f64) {
             );
         }
     }
-    let bars = time.bars(visible_end(rect, view) + 1.0);
+    let bars = visible_bars(rect, view, time);
     let stride = bar_stride(&bars, view, 12.0);
     for (beat, index, _, _) in bars {
-        if index % stride == 0 {
+        if index.rem_euclid(stride) == 0 {
             painter.vline(
                 snap_vline_x(&painter, x_at(rect, view, beat)),
                 rect.y_range(),
@@ -66,7 +80,7 @@ pub fn draw_ruler(ui: &Ui, rect: Rect, view: &Viewport, time: &TimeAxis, step: f
             );
         }
     }
-    let bars = time.bars(visible_end(rect, view) + 1.0);
+    let bars = visible_bars(rect, view, time);
     let last_number = bars.last().map_or(1, |(_, index, _, _)| index + 1);
     let label_width = painter
         .layout_no_wrap(last_number.to_string(), FontId::proportional(12.0), TEXT())
@@ -75,11 +89,11 @@ pub fn draw_ruler(ui: &Ui, rect: Rect, view: &Viewport, time: &TimeAxis, step: f
     let line_stride = bar_stride(&bars, view, 12.0);
     for (beat, index, _, _) in bars {
         let x = x_at(rect, view, beat);
-        if index % line_stride == 0 {
-            let top = if index % label_stride == 0 { rect.top() + 8.0 } else { baseline - 16.0 };
+        if index.rem_euclid(line_stride) == 0 {
+            let top = if index.rem_euclid(label_stride) == 0 { rect.top() + 8.0 } else { baseline - 16.0 };
             painter.vline(snap_vline_x(&painter, x), top..=baseline, Stroke::new(1.0, BAR_LINE()));
         }
-        if index % label_stride != 0 {
+        if index.rem_euclid(label_stride) != 0 {
             continue;
         }
         let text =

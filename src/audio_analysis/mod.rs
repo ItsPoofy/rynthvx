@@ -1,4 +1,5 @@
 pub mod a2s_model;
+pub mod alignment;
 pub mod note_extract;
 pub mod tempo;
 
