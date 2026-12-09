@@ -43,6 +43,12 @@ pub fn scan_directory(root: PathBuf, accept_any_v4_signature: bool) -> Result<Ca
     native::scan(&settings,std::sync::Arc::default())
 }
 
+/// Inspect whether a signed instrument archive supplies the performance embedding
+/// and timing programs. Does not execute programs or change model/session state.
+pub fn performance_programs(path: &std::path::Path) -> Result<[bool; 2], String> {
+    native::performance_programs(path)
+}
+
 pub struct InstrumentPreview {
     pub pcm: Vec<f32>,
     pub pitch_hz: Vec<f32>,

@@ -45,6 +45,10 @@ pub(super) use wave_replacement::open_waveform;
 pub(super) use ensemble::{EnsembleStream, PreparedGroup, prepare_group, start_window};
 pub(super) use render::{PartialPlan, block_hashes, partial_eval_window};
 pub(super) use microphone::Microphones;
+pub(super) fn performance_programs(path: &std::path::Path) -> Result<[bool; 2]> {
+    let archive = archive::Archive::open(path, false)?;
+    Ok([archive.contains(&id(render::PROGRAMS[0])), archive.contains(&id(render::PROGRAMS[1]))])
+}
 type Result<T> = std::result::Result<T, String>;
 fn fail<T>(message: &str) -> Result<T> {
     Err(message.into())
