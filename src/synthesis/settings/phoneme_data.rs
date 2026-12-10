@@ -14,7 +14,8 @@ impl PhonemeVersion {
         Self::R3Ai2Earlier=>"R3 AI 2 (<204b1)",Self::R3Ai2=>"R3 AI 2 (≥205)",
         Self::R3Ai2Beta2041=>"R3 AI 2 (204b1)",Self::R3Ai2Beta2051=>"R3 AI 2 (205b1)",Self::R3Ai2Beta2052=>"R3 AI 2 (205b2)"}}
     pub fn entry(entry:&VoiceCatalogEntry)->Option<Self> {
-        if matches!(entry.availability, crate::synthesis::voice::VoiceAvailability::IndependentTiming) {
+        if entry.family == Some(VoiceFamily::Sv2)
+            && matches!(entry.availability, crate::synthesis::voice::VoiceAvailability::IndependentTiming) {
             return Some(Self::R3Ai2);
         }
         Self::family(entry.family?,entry.database_id.starts_with("flat:"),entry.revision)

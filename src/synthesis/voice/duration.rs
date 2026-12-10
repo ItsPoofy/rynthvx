@@ -5,7 +5,7 @@ use crate::synthesis::stages::duration::{
 
 impl PreparedVoice {
     pub fn uses_independent_timing(&self) -> bool {
-        self.family == VoiceFamily::Sv2
+        matches!(self.family, VoiceFamily::Sv2 | VoiceFamily::Sv2Compatible)
             && !self
                 .files
                 .iter()

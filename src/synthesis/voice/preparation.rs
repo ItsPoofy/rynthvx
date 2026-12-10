@@ -169,7 +169,11 @@ impl PreparedVoice {
                     self.model("timbre")?, self.dds_half_precision_language)?;
             }
             VoiceFamily::Sv2Compatible => {
-                CompatibleDurationStage::validate(self.model("duration")?)?;
+                if self.uses_independent_timing() {
+                    self.phoneme_model()?;
+                } else {
+                    CompatibleDurationStage::validate(self.model("duration")?)?;
+                }
                 Sv1F0Stage::prepare(self.model("f0")?)?;
                 Sv1TimbreNetwork::prepare(self.model("timbre")?)?;
             }

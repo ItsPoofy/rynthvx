@@ -138,16 +138,19 @@ impl VoiceInventory {
         Self::load_source(directory)?.prepare().map(|_| ())
     }
 
-    pub(super) fn validate_shared_duration(directory: &Path) -> Result<()> {
+    pub(super) fn compatible_duration_availability(directory: &Path) -> Result<super::VoiceAvailability> {
         // Use the loader's descriptor and topology checks instead of accepting
         // an arbitrary shared DNNI merely because the duration folder exists.
         let inventory = Self::load_source(directory)?;
         let voice = inventory.prepare()?;
-        voice.model("duration").map(|_| ()).map_err(|_| {
-            VoiceError::new(
-                "No compatible shared duration model is installed for this voice",
-            )
-        })
+        if !voice.uses_independent_timing() {
+            return Ok(super::VoiceAvailability::Loadable);
+        }
+        if crate::synthesis::duration_models::module_path().is_ok_and(|path| path.is_file()) {
+            voice.phoneme_model()?;
+            return Ok(super::VoiceAvailability::IndependentTiming);
+        }
+        Err(VoiceError::new("This voice needs a compatible shared duration model or the independent duration provider"))
     }
 
     pub fn identity(&self) -> &str {

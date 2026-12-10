@@ -29,7 +29,7 @@ pub(super) fn run(args:&[OsString])->Result<(),Box<dyn std::error::Error>> {
     let mut first_pcm_at=None;let mut last_pcm_end=None;
     let prepared_ms;
     let result=if complete {
-        let phrase=score::prepare_owner(&input,&lexicon,voice.model("duration")?,voice.family)?;
+        let phrase=score::prepare_owner_for_voice(&input,&lexicon,&voice)?;
         let result=engine::synthesize(&voice,Some(identity),&phrase,|_|Ok(()))?;
         prepared_ms=start.elapsed().as_secs_f64()*1000.;
         result

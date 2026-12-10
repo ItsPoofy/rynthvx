@@ -72,12 +72,12 @@ pub(super) fn prepare_acoustics_with_host(
             }
             native.result
         }
-        VoiceFamily::Sv2Compatible => CompatibleDurationStage::prepare(
+        VoiceFamily::Sv2Compatible if !voice.uses_independent_timing() => CompatibleDurationStage::prepare(
             voice.model("duration")?,
             models::required_identity(duration_identity)?,
         )?
         .predict_explicit(&phrase.records)?,
-        VoiceFamily::Sv2 => voice.predict_sv2_duration(
+        VoiceFamily::Sv2 | VoiceFamily::Sv2Compatible => voice.predict_sv2_duration(
             phrase, &duration_seeds, duration_identity,
             prepared_phrase.voice_parameters.consonant_duration,
         )?,

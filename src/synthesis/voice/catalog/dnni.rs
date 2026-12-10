@@ -90,8 +90,8 @@ pub(super) fn revision(
                 entry.availability = if configuration.model_version == 2 {
                     VoiceAvailability::IndependentTiming
                 } else {
-                    match super::super::VoiceInventory::validate_shared_duration(&entry.directory) {
-                        Ok(()) => VoiceAvailability::Loadable,
+                    match super::super::VoiceInventory::compatible_duration_availability(&entry.directory) {
+                        Ok(availability) => availability,
                         Err(error) => VoiceAvailability::Unsupported(error.to_string()),
                     }
                 };
