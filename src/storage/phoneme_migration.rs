@@ -150,21 +150,19 @@ pub(super) fn for_export(project: &mut Project) -> Result<(), String> {
                 .and_then(serde_json::Value::as_str)
                 .filter(|value| !value.is_empty())
                 .and_then(Language::parse);
-            let entries = contexts.get(&group.uuid).ok_or_else(|| {
-                format!(
-                    "Assign the voice for {} before exporting its legacy phonemes as SVP",
-                    group.name
-                )
-            })?;
+            // Without one installed voice context the target alphabet is unknown, so
+            // the note keeps its original legacy phonemes and provenance unchanged.
+            let Some(entries) = contexts.get(&group.uuid) else {
+                continue;
+            };
             let mut versions = entries
                 .iter()
                 .map(|(language, modern)| (override_language.unwrap_or(*language), *modern));
-            let first = versions.next().ok_or("Missing phoneme language")?;
+            let Some(first) = versions.next() else {
+                continue;
+            };
             if versions.any(|value| value != first) {
-                return Err(format!(
-                    "{} uses linked legacy phonemes in different languages; save as RVP to preserve them",
-                    group.name
-                ));
+                continue;
             }
             if first.1 {
                 if conversion.is_none() {
