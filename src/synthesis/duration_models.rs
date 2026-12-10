@@ -10,8 +10,22 @@ pub fn directory() -> Result<PathBuf, String> {
     crate::platform::config_directory().map(|root| root.join("models").join("duration"))
 }
 
+pub const MISSING: &str = "No duration models found";
+
+/// The optional duration predictor module. It is not part of a standard
+/// install, so its absence reports that no duration model is available.
 pub(crate) fn module_path() -> Result<PathBuf, String> {
-    directory().map(|root| root.join("duration_predictor.wasm"))
+    let path = directory()?.join("duration_predictor.wasm");
+    if path.is_file() { Ok(path) } else { Err(MISSING.to_owned()) }
+}
+
+/// Whether any shared DNNI or the optional predictor module can supply durations
+/// for a voice that ships without its own duration model.
+pub fn available() -> bool {
+    directory().is_ok_and(|root| {
+        root.join("duration_predictor.wasm").is_file()
+            || model_files(&root).is_ok_and(|models| !models.is_empty())
+    })
 }
 
 /// Every `.dnni` file under `root`, searched recursively. A missing `root` has none.

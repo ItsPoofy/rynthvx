@@ -88,7 +88,13 @@ pub(super) fn revision(
                     VoiceAvailability::Unsupported("Voice configuration revision does not match its directory revision".to_owned());
             } else if missing == ["Duration"] {
                 entry.availability = if configuration.model_version == 2 {
-                    VoiceAvailability::IndependentTiming
+                    if crate::synthesis::duration_models::available() {
+                        VoiceAvailability::IndependentTiming
+                    } else {
+                        VoiceAvailability::Unsupported(
+                            crate::synthesis::duration_models::MISSING.to_owned(),
+                        )
+                    }
                 } else {
                     match super::super::VoiceInventory::validate_shared_duration(&entry.directory) {
                         Ok(()) => VoiceAvailability::Loadable,
