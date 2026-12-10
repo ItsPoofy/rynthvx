@@ -63,6 +63,7 @@ impl OwnerSynthesis {
             .saturating_add(phrase.vocoder_phone_labels.values().map(|s|std::mem::size_of::<crate::synthesis::score::PhoneSource>()+std::mem::size_of::<String>()+s.capacity()).sum::<usize>())
             .saturating_add(phrase.phone_sources.iter().map(vector_bytes).sum::<usize>())
             .saturating_add(vector_bytes(&phrase.retake_seeds))
+            .saturating_add(phrase.choir_timbre_seeds.as_ref().map_or(0, vector_bytes))
             .saturating_add(vector_bytes(&prepared.phones));
         bytes = bytes.saturating_add(prepared.note_pitch.as_ref().map_or(0, |pitch| pitch.memory_bytes()));
         if let Some(controls) = &phrase.performance_controls {

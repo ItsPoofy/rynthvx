@@ -21,6 +21,7 @@ const LOOKAHEAD: i64 = 1_024;
 const RATE: f64 = PREVIEW_SAMPLE_RATE as f64;
 
 pub struct PcmStore {
+    layout: ChannelLayout,
     clock: Clock,
     first_block: i64,
     ready: Vec<bool>,
@@ -29,36 +30,45 @@ pub struct PcmStore {
     reused_blocks: usize,
 }
 
+
 impl PcmStore {
     pub(super) fn complete(components: &PcmComponents) -> Result<Self> {
-        if components.primary.len() != components.secondary.len() {
+        if components.primary.len() != components.secondary.len()
+            || !components.primary.len().is_multiple_of(components.layout.channels()) {
             return Err(VoiceError::new(
                 "Complete PCM components have different lengths",
             ));
         }
-        let clock = Clock::new(components.start_seconds, components.primary.len())?;
+        let clock = Clock::new(components.start_seconds, components.frames())?;
         Self::with_samples(
             clock,
             [components.primary.to_vec(), components.secondary.to_vec()],
             true,
+            components.layout,
         )
     }
 
     pub fn new(start_seconds: f64, total_samples: usize) -> Result<Self> {
+        Self::new_layout(start_seconds, total_samples, ChannelLayout::Mono)
+    }
+
+    pub(super) fn new_layout(start_seconds: f64, total_samples: usize, layout: ChannelLayout) -> Result<Self> {
         let clock = Clock::new(start_seconds, total_samples)?;
         Self::with_samples(
             clock,
-            std::array::from_fn(|_| vec![0.0; total_samples]),
+            std::array::from_fn(|_| vec![0.0; total_samples * layout.channels()]),
             false,
+            layout,
         )
     }
 
-    fn with_samples(clock: Clock, samples: [Vec<f32>; 2], ready: bool) -> Result<Self> {
+    fn with_samples(clock: Clock, samples: [Vec<f32>; 2], ready: bool, layout: ChannelLayout) -> Result<Self> {
         let first_block = clock.origin.div_euclid(BLOCK);
         let last_block = (clock.end - 1).div_euclid(BLOCK);
         let count = usize::try_from(last_block - first_block + 1)
             .map_err(|_| VoiceError::new("Progressive PCM block count overflow"))?;
         Ok(Self {
+            layout,
             clock,
             first_block,
             ready: vec![ready; count],
@@ -173,6 +183,7 @@ impl PcmStore {
         }
         let [primary, secondary] = self.samples;
         Ok(PcmComponents {
+            layout: self.layout,
             start_seconds: self.clock.origin as f64 / RATE,
             primary: Arc::from(primary),
             secondary: Arc::from(secondary),
@@ -205,6 +216,7 @@ impl PcmStore {
 
     fn write(&mut self, range: Range<i64>, source: [&[f32]; 2]) -> Result<Option<RenderedAudio>> {
         let destination = self.clock.range(range.clone())?;
+        let destination = destination.start * self.layout.channels()..destination.end * self.layout.channels();
         if source
             .iter()
             .any(|channel| channel.len() != destination.len())
@@ -230,6 +242,7 @@ impl PcmStore {
             return Ok(None);
         }
         let source = self.clock.range(begin..range.end)?;
+        let source = source.start * self.layout.channels()..source.end * self.layout.channels();
         let samples = self.samples[0][source.clone()]
             .iter()
             .zip(&self.samples[1][source.clone()])
@@ -238,7 +251,7 @@ impl PcmStore {
         RenderedAudio::new(
             PREVIEW_SAMPLE_RATE,
             begin as f64 / RATE,
-            ChannelLayout::Mono,
+            self.layout,
             samples,
         )
         .and_then(|audio|audio.with_components(self.samples[0][source.clone()].into(),self.samples[1][source].into(),0))

@@ -112,8 +112,8 @@ impl RenderedAudio {
     }
 
     pub(crate) fn with_components(mut self, primary:Arc<[f32]>, aspiration:Arc<[f32]>, offset:usize) -> Result<Self,AudioError> {
-        if self.layout!=ChannelLayout::Mono || primary.len()!=aspiration.len()
-            || offset.checked_add(self.frames()).is_none_or(|end|end>primary.len()) {
+        if primary.len()!=aspiration.len() || !primary.len().is_multiple_of(self.layout.channels())
+            || offset.checked_add(self.frames()).and_then(|end| end.checked_mul(self.layout.channels())).is_none_or(|end|end>primary.len()) {
             return Err(AudioError::InvalidPcm("Invalid primary/aspiration slice".into()));
         }
         self.components=Some(ComponentSamples {primary,aspiration,offset});Ok(self)
@@ -125,9 +125,16 @@ impl RenderedAudio {
             .map(|c| (c.primary.as_ref(), c.aspiration.as_ref(), c.offset))
     }
 
-    pub(crate) fn voice_sample(&self, frame:usize)->[f32;2] {
-        if let Some(c)=&self.components {[c.primary[c.offset+frame],c.aspiration[c.offset+frame]]}
-        else {[self.samples[frame*self.layout.channels()],0.0]}
+    pub(crate) fn voice_sample(&self, frame:usize)->[[f32;2];2] {
+        let channels = self.layout.channels();
+        if let Some(c)=&self.components {
+            let first = (c.offset + frame) * channels;
+            [[c.primary[first], c.primary[first + channels - 1]],
+             [c.aspiration[first], c.aspiration[first + channels - 1]]]
+        } else {
+            let first = frame * channels;
+            [[self.samples[first], self.samples[first + channels - 1]], [0.0; 2]]
+        }
     }
 }
 

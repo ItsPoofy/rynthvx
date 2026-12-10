@@ -22,6 +22,9 @@ impl LiveMixer {
             .get(&track)
             .ok_or("Missing track mixing index")?;
         let end = dirty.end.min(source.total_frames());
+        let stereo = owners.iter().any(|id| self.owners[id].ready.has_stereo());
+        let dirty = if source.set_stereo(stereo) { 0..source.total_frames() } else { dirty };
+        let end = end.max(dirty.end).min(source.total_frames());
         for index in dirty.start / LIVE_BLOCK_FRAMES..end.div_ceil(LIVE_BLOCK_FRAMES) {
             let start = index * LIVE_BLOCK_FRAMES;
             let frames = source
@@ -52,7 +55,7 @@ impl LiveMixer {
             }
             let mut samples = vec![0.0; frames * LIVE_CHANNELS];
             for owner in relevant {
-                owner.ready.mix_into(&range, &mut samples);
+                owner.ready.mix_into(&range, &mut samples, stereo);
             }
             source
                 .publish(index, samples.into())

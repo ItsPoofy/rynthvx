@@ -39,6 +39,7 @@ struct Shared {
 #[derive(Clone)]
 pub(crate) struct VoiceEffects {
     pub track_id: u64,
+    pub pan_layout: super::ChannelLayout,
     shared: Arc<Shared>,
     pub gains: [f32; 2],
     pub live_gains: Option<Arc<TrackGains>>,
@@ -53,6 +54,7 @@ impl VoiceEffects {
     ) -> Self {
         Self {
             track_id,
+            pan_layout: super::ChannelLayout::Mono,
             gains,
             live_gains: None,
             shared: Arc::new(Shared {

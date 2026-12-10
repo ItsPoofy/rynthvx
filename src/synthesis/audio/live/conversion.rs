@@ -18,6 +18,7 @@ impl LiveAudio {
         let source_step = f64::from(audio.sample_rate()) / rate;
         let output = Self::new(end as usize);
         let channels = audio.layout().channels();
+        output.set_stereo(channels == 2);
         for index in 0..output.block_count() {
             let begin = index * LIVE_BLOCK_FRAMES;
             let frames = output.block_frames(index).expect("known live block");

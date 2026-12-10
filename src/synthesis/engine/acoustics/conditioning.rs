@@ -41,10 +41,10 @@ impl PreparedRenderAcoustics {
             .notes
             .iter()
             .zip(note_frames)
-            .zip(&self.prepared.phrase.retake_seeds)
-            .map(|((note, frames), seeds)| AcousticNote {
+            .enumerate()
+            .map(|(index, (note, frames))| AcousticNote {
                 frames,
-                timbre_seed: seeds.map(|seeds| seeds.timbre),
+                timbre_seed: self.prepared.phrase.timbre_seed(index),
                 kind: note.kind,
 
                 factor: None,

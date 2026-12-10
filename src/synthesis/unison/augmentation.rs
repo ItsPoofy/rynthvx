@@ -1,5 +1,5 @@
 use super::{SeatingPlan,UnisonSettings};
-use crate::synthesis::{inference::{ModelRuntime,Sequence},score::{PreparedPhrase,FRAME_SECONDS},
+use crate::synthesis::{inference::{ModelRuntime,Sequence},score::PreparedPhrase,
     stages::f0::frontend::FrontendNote,voice::{PreparedVoice,Result,VoiceError}};
 
 const TYPE:[u8;16]=[0x77,0xde,0xc2,0xf8,0x44,0xfd,0x03,0x39,0x5d,0x28,0xaa,0x83,0x3a,0xc8,0xf2,0xa1];
@@ -77,46 +77,13 @@ pub(crate) fn prepare_members(voice:&PreparedVoice,phrase:&PreparedPhrase,seatin
     }
     let normalization=(1.-1./total as f64).sqrt().recip();
     for mean in &mut means {mean[0]/=total as f64;mean[1]/=total as f64;}
-    let mut base=vec![0.];
-    for note in notes {base.push(base.last().unwrap()+note.duration_seconds);}
     let mut output=Vec::with_capacity(seating.count);
     for (local, variation) in variations.iter_mut().enumerate() {
         let member = seating.first + local;
         for (v,mean) in variation.iter_mut().zip(&means) {v[0]=(v[0]-mean[0])*normalization;v[1]=(v[1]-mean[1])*normalization;}
-        let mut central=base.clone();
-        for i in 1..n {
-            let shift=variation[i][0];
-            let bounded=if shift<0. {shift.max(-((central[i]-central[i-1])*0.5))}
-                else{shift.min((central[i+1]-central[i])*0.5)};
-            central[i]+=bounded;
-        }
-        for i in 0..n {
-            central[i]=(central[i]/FRAME_SECONDS).round()*FRAME_SECONDS;
-            if i>0 {central[i]=central[i].max(central[i-1]);}
-        }
-
-        let mut summed=vec![0.];
-        for i in 0..n {summed.push(summed.last().unwrap()+((central[i+1]-central[i])/FRAME_SECONDS).round()*FRAME_SECONDS);}
-        let mut boundaries=base.clone();
-        for i in 1..n {
-            if phrase.source_note_ids[i].is_some() || i==n-1 {
-                boundaries[i]+=summed[i]-base[i];
-            }
-            boundaries[i]=boundaries[i].max(boundaries[i-1]);
-        }
+        let boundaries = super::timeline::dispersed_boundaries(notes, variation)?;
         let mut selected=member_phrase(settings, phrase, local, member, true)?;
-        for i in 0..n {
-            let duration=boundaries[i+1]-boundaries[i];
-            let pitch=if phrase.source_note_ids[i].is_some() && notes[i].kind!=1 {
-                let central_pitch=(f64::from(notes[i].pitch)+variation[i][1]) as f32;
-                let delta=central_pitch-notes[i].pitch;
-                (f64::from(selected.notes[i].pitch)+f64::from(delta)) as f32
-            }else{selected.notes[i].pitch};
-            selected.records[i].note.duration_seconds=duration;
-            selected.records[i].note.pitch=pitch;
-            selected.notes[i].duration_seconds=duration;
-            selected.notes[i].pitch=pitch;
-        }
+        super::timeline::apply(&mut selected, &boundaries, variation)?;
 
         for record in &mut selected.records {record.linked_durations_seconds.clear();}
         let mut previous:Option<usize>=None;
@@ -135,9 +102,14 @@ fn member_phrase(settings: &UnisonSettings, phrase: &PreparedPhrase, local: usiz
 {
     let mut selected = settings.member_phrase_at(phrase, local, seat)?;
     if choir {
-        for (seeds, &original) in selected.retake_seeds.iter_mut().zip(&phrase.retake_seeds) {
-            *seeds = super::seeds::choir_member(original, seat);
-        }
+        selected.retake_seeds.clone_from(&phrase.retake_seeds);
+        selected.choir_timbre_seeds = Some(
+            phrase.retake_seeds.iter()
+                .map(|original| {
+                    super::seeds::choir_timbre_seed(original.map(|seeds| seeds.timbre), seat)
+                })
+                .collect(),
+        );
     }
     Ok(selected)
 }

@@ -12,7 +12,7 @@ use crate::synthesis::{
 pub struct Member {
     pub(super) render: SingleRender,
     pub(super) speaker: Option<usize>,
-    pub(super) gain: f32,
+    pub(super) gain: [f32; 2],
 }
 pub struct EnsembleRender {
     pub(super) members: Vec<Member>,

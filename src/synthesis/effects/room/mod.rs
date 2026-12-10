@@ -10,10 +10,41 @@ pub struct Parameters {
 }
 
 pub struct Room {
+    mid: MonoRoom,
+    side: MonoRoom,
+}
+
+impl Room {
+    pub fn new(parameters: Parameters, reflections: bool) -> Self {
+        Self { mid: MonoRoom::new(parameters, reflections), side: MonoRoom::new(parameters, reflections) }
+    }
+
+    pub(crate) fn set_parameters(&mut self, parameters: Parameters) {
+        self.mid.set_parameters(parameters);
+        self.side.set_parameters(parameters);
+    }
+
+    pub(crate) fn reset(&mut self) {
+        self.mid.reset();
+        self.side.reset();
+    }
+
+    pub fn process(&mut self, samples: &mut [[f32; 4]]) {
+        let _environment = super::floating_point::Guard::enter();
+        for sample in samples {
+            let mut mid = self.mid.process_sample(sample[0]);
+            let side = self.side.process_sample(sample[1]);
+            mid[1] += side[0];
+            *sample = mid;
+        }
+    }
+}
+
+struct MonoRoom {
     crossover: crossover::Crossover,
     paths: Vec<path::Path>,
 }
-impl Room {
+impl MonoRoom {
     pub fn new(p: Parameters, reflections: bool) -> Self {
         let paths = geometry(p)
             .into_iter()
@@ -39,16 +70,13 @@ impl Room {
         }
     }
 
-    pub fn process(&mut self, samples: &mut [[f32; 4]]) {
-        let _environment = super::floating_point::Guard::enter();
-        for sample in samples {
-            let bands = self.crossover.process(sample[0]);
-            let mut result = [0.0; 4];
-            for path in &mut self.paths {
-                path.add(bands, &mut result);
-            }
-            *sample = result;
+    fn process_sample(&mut self, sample: f32) -> [f32; 4] {
+        let bands = self.crossover.process(sample);
+        let mut result = [0.0; 4];
+        for path in &mut self.paths {
+            path.add(bands, &mut result);
         }
+        result
     }
 }
 

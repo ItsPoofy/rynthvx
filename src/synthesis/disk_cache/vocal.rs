@@ -30,7 +30,7 @@ use std::{
 
 const MAGIC: &[u8; 4] = b"RVV1";
 // Bump when cached render behavior or the stored representation changes.
-const VOCAL_CACHE_VERSION: u32 = 7;
+const VOCAL_CACHE_VERSION: u32 = 10;
 
 #[derive(Debug)]
 pub(crate) enum VocalCacheHit {

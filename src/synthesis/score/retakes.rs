@@ -7,6 +7,15 @@ use crate::{
 };
 use serde_json::Value;
 
+impl super::PreparedPhrase {
+    pub(crate) fn timbre_seed(&self, index: usize) -> Option<u32> {
+        match &self.choir_timbre_seeds {
+            Some(seeds) => Some(seeds[index]),
+            None => self.retake_seeds[index].map(|seeds| seeds.timbre),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct LegacyTake {
     pub id: u32,

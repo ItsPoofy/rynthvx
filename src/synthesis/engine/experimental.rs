@@ -162,24 +162,36 @@ fn mix_rendered(primary:&mut RenderResult,phrase:&PreparedPhrase,input:&OwnerInp
     let streams=std::iter::once((&primary.state.components,None))
         .chain(targets.iter().map(|(t,r)|(&r.state.components,Some(*t)))).collect::<Vec<_>>();
     let first=streams.iter().map(|(p,_)|(p.start_seconds*rate).round() as i64).min().unwrap();
-    let end=streams.iter().map(|(p,_)|(p.start_seconds*rate).round() as i64+p.primary.len() as i64).max().unwrap();
+    let end=streams.iter().map(|(p,_)|(p.start_seconds*rate).round() as i64+p.frames() as i64).max().unwrap();
     let count=usize::try_from(end-first).map_err(|_|VoiceError::new("Blend timeline overflow"))?;
     if count>90_000*SAMPLE_RATE as usize/200 {return Err(VoiceError::new("The blend segment is too long."));}
-    let mut result=[vec![0.0;count],vec![0.0;count]];
+    let layout = if streams.iter().any(|(pcm, _)| pcm.layout == crate::synthesis::audio::ChannelLayout::Stereo) {
+        crate::synthesis::audio::ChannelLayout::Stereo
+    } else {
+        crate::synthesis::audio::ChannelLayout::Mono
+    };
+    let channels = layout.channels();
+    let mut result=[vec![0.0;count * channels],vec![0.0;count * channels]];
     let [primary_mix, secondary_mix] = &mut result;
     for (i, (primary_sample, secondary_sample)) in primary_mix.iter_mut().zip(secondary_mix.iter_mut()).enumerate() {
         if i%4096==0 {crate::synthesis::execution::checkpoint()?;}
-        let time=(first+i as i64) as f64/rate;
+        let frame = i / channels;
+        let channel = i % channels;
+        let time=(first+frame as i64) as f64/rate;
         let total:f32=(0..targets.len()).map(|index|weight(index,time)).sum();
         for (index,(pcm,_)) in streams.iter().enumerate() {
             let weight=if index==0 {(1.0-total).max(0.0)}else{weight(index-1,time)/total.max(1.0)};
-            let sample=first+i as i64-(pcm.start_seconds*rate).round() as i64;
-            if let Ok(sample)=usize::try_from(sample)&& sample<pcm.primary.len() {
-                *primary_sample += pcm.primary[sample]*weight; *secondary_sample += pcm.secondary[sample]*weight;
+            let sample=first+frame as i64-(pcm.start_seconds*rate).round() as i64;
+            if let Ok(sample)=usize::try_from(sample)&& sample<pcm.frames() {
+                let input_channels = pcm.layout.channels();
+                let sample = sample * input_channels + channel.min(input_channels - 1);
+                let gain = if channels == 2 && input_channels == 1 { std::f32::consts::FRAC_1_SQRT_2 } else { 1.0 };
+                *primary_sample += pcm.primary[sample]*weight*gain; *secondary_sample += pcm.secondary[sample]*weight*gain;
             }
         }
     }
     primary.state.components=PcmComponents {start_seconds:first as f64/rate,
+        layout,
         primary:std::mem::take(&mut result[0]).into(),secondary:std::mem::take(&mut result[1]).into()};
     republish(primary,phrase)
 }
@@ -190,7 +202,7 @@ fn apply_effects(output:&mut RenderResult,phrase:&PreparedPhrase,c:&ExperimentCo
     let origin=output.state.components.start_seconds;
     output.state.components.primary=output.state.components.primary.iter().enumerate().map(|(i,v)| {
         let value=v*harmonic;
-        if c.ring_depth==0.0 {value}else{let t=origin+i as f64/f64::from(SAMPLE_RATE);
+        if c.ring_depth==0.0 {value}else{let t=origin+(i / output.state.components.layout.channels()) as f64/f64::from(SAMPLE_RATE);
             value*(1.0-c.ring_depth+c.ring_depth*(std::f64::consts::TAU*f64::from(c.ring_frequency)*t).cos() as f32)}
     }).collect::<Vec<_>>().into();
     output.state.components.secondary=output.state.components.secondary.iter().map(|v|v*aspiration).collect::<Vec<_>>().into();

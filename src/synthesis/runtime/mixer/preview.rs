@@ -43,7 +43,7 @@ impl Runtime {
                     .as_ref()
                     .and_then(|sources| sources.get(&track.id))
                 {
-                    source.output_gains.set(mono);
+                    source.output_gains.set(mono, stereo);
                 }
             }
             if track.is_instrument()

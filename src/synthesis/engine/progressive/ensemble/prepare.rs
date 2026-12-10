@@ -1,5 +1,6 @@
 use super::{EnsembleRender, Member};
 use crate::synthesis::{
+    audio::ChannelLayout,
     engine::{
         self, RenderStage,
         ensemble_pitch::EnsemblePitch,
@@ -47,6 +48,7 @@ pub(in crate::synthesis::engine) fn prepare(
         .then_some((base.input.as_ref(), state, ensemble))
     });
     let normalization = (1.0 / seating.count as f32).sqrt();
+    let member_gains = crate::synthesis::unison::spatial::member_gains(&phrase.unison, &seating);
     let members = engine::parallel::map(&mut phrases, checkpoint, |(index, phrase), progress| {
         let speaker = speakers[*index];
         let selected = speaker.map(|speaker| voice.member(speaker)).transpose()?;
@@ -79,8 +81,8 @@ pub(in crate::synthesis::engine) fn prepare(
         Ok(Member {
             render,
             speaker: speaker.map(|speaker| speaker.id),
-            gain: normalization
-                * 10.0_f32.powf(speaker.map_or(0.0, |speaker| speaker.gain_db) / 20.0),
+            gain: member_gains[*index].map(|value| value * normalization
+                * 10.0_f32.powf(speaker.map_or(0.0, |speaker| speaker.gain_db) / 20.0)),
         })
     })?;
     let first = members
@@ -95,7 +97,8 @@ pub(in crate::synthesis::engine) fn prepare(
         .unwrap();
     let samples =
         usize::try_from(end - first).map_err(|_| VoiceError::new("Ensemble PCM clock overflow"))?;
-    let mut pcm = PcmStore::new(first as f64 / f64::from(SAMPLE_RATE), samples)?;
+    let layout = if seating.speakers.len() > 1 { ChannelLayout::Stereo } else { ChannelLayout::Mono };
+    let mut pcm = PcmStore::new_layout(first as f64 / f64::from(SAMPLE_RATE), samples, layout)?;
     if previous.is_some() {
         pcm.mix_ready(
             &members

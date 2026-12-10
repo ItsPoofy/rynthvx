@@ -23,7 +23,7 @@ pub fn for_phrase(phrase:&PreparedPhrase,first_frame:usize)->Result<Vec<u64>> {
     for (source,length,count) in records {
         let end=cursor+length;
         let tokens=words.get(cursor..end).ok_or_else(||VoiceError::new("Cached vocoder phone extent changed"))?;
-        let increment=phrase.retake_seeds[source].map_or(1,|s|u64::from(s.timbre)*2+1);
+        let increment=phrase.timbre_seed(source).map_or(1,|seed|u64::from(seed)*2+1);
         append(&mut output,tokens,count,increment)?;
         cursor=end;
     }

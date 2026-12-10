@@ -177,7 +177,7 @@ impl<'a> MixSampler<'a> {
         }
         for (idx, vocal) in source.vocals.iter().enumerate() {
             let ptr = Arc::as_ptr(vocal) as usize;
-            let initial = vocal.output_gains.get();
+            let initial = vocal.gains();
             if idx < state.vocals.len() {
                 if state.vocals[idx].source_ptr != ptr {
                     state.vocals[idx].source_ptr = ptr;
@@ -238,6 +238,7 @@ impl<'a> MixSampler<'a> {
                 previous.retire(drop_tx);
             } else {
                 state.effects[index].source.gains = effect.gains;
+                state.effects[index].source.pan_layout = effect.pan_layout;
                 state.effects[index].source.live_gains = effect.live_gains.clone();
             }
             state.effects[index].begin_buffer(drop_tx);
@@ -349,7 +350,7 @@ impl<'a> MixSampler<'a> {
                 };
                 sampler.sample(position)?
             };
-            let target = vocal_source.output_gains.get();
+            let target = vocal_source.gains();
             let smoothed = vocal_state.gains.get_or_insert(target);
             smoothed[0] += (target[0] - smoothed[0]) * coeff;
             smoothed[1] += (target[1] - smoothed[1]) * coeff;

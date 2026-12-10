@@ -1,7 +1,7 @@
 mod conversion;
 
 use super::AudioError;
-use std::sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}};
+use std::sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU64, Ordering}};
 
 pub const LIVE_SAMPLE_RATE: u32 = 48_000;
 pub const LIVE_BLOCK_FRAMES: usize = 24_000;
@@ -25,7 +25,8 @@ pub struct LiveAudio {
     pub track_id: u64,
     total_frames: usize,
     blocks: Vec<BlockSlot>,
-    pub(crate) output_gains: super::OutputGains,
+    pub(crate) output_gains: super::TrackGains,
+    stereo: AtomicBool,
 }
 
 impl LiveAudio {
@@ -34,7 +35,8 @@ impl LiveAudio {
         Self {
             track_id: 0,
             total_frames,
-            output_gains: super::OutputGains::new([1.0; 2]),
+            output_gains: super::TrackGains::new(),
+            stereo: AtomicBool::new(false),
             blocks: (0..count)
                 .map(|_| BlockSlot {
                     seq: AtomicU64::new(0),
@@ -51,6 +53,15 @@ impl LiveAudio {
 
     pub fn total_frames(&self) -> usize {
         self.total_frames
+    }
+
+    pub(crate) fn set_stereo(&self, stereo: bool) -> bool {
+        self.stereo.swap(stereo, Ordering::Relaxed) != stereo
+    }
+
+    pub(crate) fn gains(&self) -> [f32; 2] {
+        let layout = if self.stereo.load(Ordering::Relaxed) { super::ChannelLayout::Stereo } else { super::ChannelLayout::Mono };
+        self.output_gains.get(layout)
     }
 
     pub fn block_count(&self) -> usize {

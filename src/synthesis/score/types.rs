@@ -154,6 +154,7 @@ pub struct PreparedPhrase {
     pub phoneme_controls:std::collections::BTreeMap<PhoneSource,super::phonemes::PhoneControl>,
 
     pub retake_seeds: Vec<Option<RetakeSeeds>>,
+    pub(crate) choir_timbre_seeds: Option<Vec<u32>>,
     pub start_seconds: f64,
     pub visible_begin_seconds: f64,
     pub visible_end_seconds: Option<f64>,
@@ -366,6 +367,7 @@ impl ExplicitScore {
             dictionary_timing_changes:Default::default(),dictionary_pitch_changes:Default::default(),
             phoneme_controls:Default::default(),
             retake_seeds: source.iter().map(|note| note.retake_seeds).collect(),
+            choir_timbre_seeds: None,
             start_seconds,
             visible_begin_seconds: self.visible_begin_seconds,
             visible_end_seconds: self.visible_end_seconds,

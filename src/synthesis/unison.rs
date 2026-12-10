@@ -1,6 +1,8 @@
 mod seating;
 mod augmentation;
 mod seeds;
+mod timeline;
+pub(crate) mod spatial;
 pub(crate) use augmentation::prepare_members;
 
 #[cfg(feature = "acoustic-diagnostic")]
@@ -168,6 +170,7 @@ mod tests {
             dictionary_pitch_changes: Default::default(),
             phoneme_controls: Default::default(),
             retake_seeds: vec![Some(RetakeSeeds { duration: 10, pitch: 20, timbre: 30 })],
+            choir_timbre_seeds: None,
             start_seconds: 0.0,
             visible_begin_seconds: 0.0,
             visible_end_seconds: None,

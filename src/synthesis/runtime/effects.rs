@@ -5,11 +5,11 @@ mod failure;
 pub(super) use processing::tail as export_tail;
 use super::{Runtime,mixer};
 use crate::synthesis::{audio::{AudioLayer,RenderedAudio},effects::{Configuration,voice::VoiceProcessor},
-    plan::{OwnerId,RunEpoch},runtime::mixer::live::spans::ReadySpans};
+    plan::{OwnerId,RunEpoch},runtime::mixer::live::spans::ReadySpans, audio::ChannelLayout};
 use std::{collections::BTreeMap,ops::Range,sync::{Arc,atomic::{AtomicBool,Ordering},mpsc}};
 
 #[derive(Clone,PartialEq,Eq)]
-struct Source {epoch:RunEpoch,range:Range<usize>}
+struct Source {epoch:RunEpoch,range:Range<usize>,layout:ChannelLayout}
 struct Input {spec:Source,ready:ReadySpans,completed:Option<Arc<RenderedAudio>>,failed:bool}
 struct Track {
     configuration:Configuration,sources:BTreeMap<OwnerId,Source>,range:Range<usize>,cursor:usize,
@@ -79,14 +79,27 @@ impl Runtime {
             let configuration=Configuration::read(&out.mixer["fxParams"]).expect("validated mixer");
             let Ok(range)=mixer::morph_range(request.coverage)else{continue};
             if range.is_empty(){continue;}
-            let source=Source {epoch:request.epoch,range};
+            let stereo = crate::synthesis::unison::UnisonSettings::from_input(&request.input.voice)
+                .is_ok_and(|settings| settings.requires_members());
+            let layout = if stereo { ChannelLayout::Stereo } else { ChannelLayout::Mono };
+            let source=Source {epoch:request.epoch,range,layout};
             let input=self.effects.inputs.entry(id).or_insert_with(||Input {spec:source.clone(),ready:ReadySpans::default(),completed:None,failed:false});
             if input.spec!=source {*input=Input {spec:source.clone(),ready:ReadySpans::default(),completed:None,failed:false};}
             specifications.entry(out.track_id).or_insert_with(||(configuration,BTreeMap::new(),gains)).1.insert(id,source);
         }
         self.effects.inputs.retain(|id,_|specifications.values().any(|(_,sources,_)|sources.contains_key(id)));
         self.effects.tracks.retain(|id,_|specifications.contains_key(id));
-        for (id,(configuration,sources,gains)) in specifications {
+        for (id,(configuration,sources,mut gains)) in specifications {
+            let layout = if sources.values().any(|source| source.layout == ChannelLayout::Stereo) {
+                ChannelLayout::Stereo
+            } else {
+                ChannelLayout::Mono
+            };
+            if layout == ChannelLayout::Stereo {
+                let owner = sources.keys().next().expect("effect track has sources");
+                gains = mixer::export_gains(&plan.output_controls[owner].mixer, layout, false)
+                    .expect("validated mixer");
+            }
             let same=self.effects.tracks.get(&id).is_some_and(|t|t.configuration==configuration&&t.sources==sources);
             if same {
                 let track=self.effects.tracks.get_mut(&id).unwrap();track.gains=gains;track.live.gains=gains;
@@ -98,7 +111,7 @@ impl Runtime {
             let last=sources.values().map(|s|s.range.end).max().unwrap();
             let tail=processing::tail(&configuration);
             let range=first..last.saturating_add(tail);
-            let live = if let Some(track) = self.effects.tracks.get(&id).filter(|track| track.sources == sources) {
+            let mut live = if let Some(track) = self.effects.tracks.get(&id).filter(|track| track.sources == sources) {
                 track.live.configure(&configuration);
                 let mut live = track.live.clone();
                 live.gains = gains;
@@ -108,6 +121,7 @@ impl Runtime {
                     id, configuration.clone(), self.effects.live_input(&sources, range.end), gains,
                 )
             };
+            live.pan_layout = layout;
             // Effect edits replace processed audio, but do not erase the measured graph history.
             let analysis = self.effects.tracks.get_mut(&id)
                 .filter(|track| track.sources == sources)

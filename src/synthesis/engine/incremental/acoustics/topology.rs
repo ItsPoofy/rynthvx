@@ -27,6 +27,8 @@ pub(super) fn validate(
         || base.source_note_ids.len() != base.notes.len()
         || current.retake_seeds.len() != current.notes.len()
         || base.retake_seeds.len() != base.notes.len()
+        || current.choir_timbre_seeds.as_ref().is_some_and(|seeds| seeds.len() != current.notes.len())
+        || base.choir_timbre_seeds.as_ref().is_some_and(|seeds| seeds.len() != base.notes.len())
         || current.start_seconds != base.start_seconds
         || current.visible_begin_seconds != base.visible_begin_seconds
         || current.visible_end_seconds != base.visible_end_seconds
@@ -60,6 +62,7 @@ pub(super) fn validate(
             || record_frames[index + 1] != old_frames[old_index + 1]
             || current.source_note_ids[index] != base.source_note_ids[old_index]
             || current.retake_seeds[index] != base.retake_seeds[old_index]
+            || current.timbre_seed(index) != base.timbre_seed(old_index)
             || !same_note(&current.notes[index], &base.notes[old_index])
             || !same_record(&current.records[index], &base.records[old_index])
         {

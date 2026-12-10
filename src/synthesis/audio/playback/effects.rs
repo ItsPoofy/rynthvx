@@ -152,7 +152,7 @@ impl EffectState {
             .live_gains
             .as_ref()
             .map_or(self.source.gains, |gains| {
-                gains.get(crate::synthesis::audio::ChannelLayout::Mono)
+                gains.get(self.source.pan_layout)
             });
         let gains = self.gains.get_or_insert(target);
         for channel in 0..2 {

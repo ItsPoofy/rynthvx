@@ -131,7 +131,11 @@ impl ReadySpans {
             .any(|(_, span)| span.audio.is_some())
     }
 
-    pub(super) fn mix_into(&self, range: &Range<usize>, output: &mut [f32]) {
+    pub(in crate::synthesis::runtime) fn has_stereo(&self) -> bool {
+        self.spans.values().any(|span| span.audio.as_ref().is_some_and(|audio| audio.layout() == crate::synthesis::audio::ChannelLayout::Stereo))
+    }
+
+    pub(super) fn mix_into(&self, range: &Range<usize>, output: &mut [f32], stereo: bool) {
         for (start, span) in self.intersecting(range.clone()) {
             let Some(audio) = &span.audio else {
                 continue;
@@ -141,6 +145,7 @@ impl ReadySpans {
             let output_start = overlap.start - range.start;
             let frames = overlap.end - overlap.start;
             let channels = audio.layout().channels();
+            let gain = if stereo && channels == 1 { std::f32::consts::FRAC_1_SQRT_2 } else { 1.0 };
             let input =
                 &audio.samples()[source_start * channels..(source_start + frames) * channels];
             let destination =
@@ -149,22 +154,27 @@ impl ReadySpans {
                 .chunks_exact(channels)
                 .zip(destination.as_chunks_mut::<2>().0)
             {
-                output[0] += input[0];
-                output[1] += input[channels - 1];
+                output[0] += input[0] * gain;
+                output[1] += input[channels - 1] * gain;
             }
         }
     }
 
-    pub(in crate::synthesis::runtime) fn mix_stems(&self, range: &Range<usize>, primary:&mut [[f32;4]], aspiration:&mut [[f32;4]]) {
+    pub(in crate::synthesis::runtime) fn mix_stems(&self, range: &Range<usize>, primary:&mut [[f32;4]], aspiration:&mut [[f32;4]], layout: crate::synthesis::audio::ChannelLayout) {
         for (start,span) in self.intersecting(range.clone()) {
             let Some(audio)=&span.audio else{continue};
             let overlap=intersection(&(start..span.end),range);
             let source=span.source_start+overlap.start-start;
             let target=overlap.start-range.start;
+            let gain = if layout == crate::synthesis::audio::ChannelLayout::Stereo && audio.layout() == crate::synthesis::audio::ChannelLayout::Mono {
+                std::f32::consts::FRAC_1_SQRT_2
+            } else {
+                1.0
+            };
             for i in 0..overlap.end-overlap.start {
                 let [p,a]=audio.voice_sample(source+i);
-                let p=crate::synthesis::effects::voice::encode_center(p);
-                let a=crate::synthesis::effects::voice::encode_center(a);
+                let p=crate::synthesis::effects::voice::encode_stereo(p.map(|value| value * gain));
+                let a=crate::synthesis::effects::voice::encode_stereo(a.map(|value| value * gain));
                 for c in 0..4 {primary[target+i][c]+=p[c];aspiration[target+i][c]+=a[c];}
             }
         }

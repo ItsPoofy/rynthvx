@@ -32,6 +32,7 @@ impl std::fmt::Debug for OutputGains {
     }
 }
 
+#[derive(Debug)]
 pub(crate) struct TrackGains {
     mono: OutputGains,
     stereo: OutputGains,

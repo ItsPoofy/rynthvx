@@ -77,16 +77,17 @@ impl LiveMixer {
             // Retain the previous owner order so the float summation is unchanged.
             owners_by_track.entry(output.track_id).or_default().push(*id);
             let (left, right) = controls.gains(crate::synthesis::audio::ChannelLayout::Mono);
-            track_gains.insert(output.track_id, [left as f32, right as f32]);
+            let (stereo_left, stereo_right) = controls.gains(crate::synthesis::audio::ChannelLayout::Stereo);
+            track_gains.insert(output.track_id, ([left as f32, right as f32], [stereo_left as f32, stereo_right as f32]));
         }
         // Keep tracks separate even when they use the same bank. Faders are
         // applied by the audio callback, rather than baked into these blocks.
         let sources = (total_frames > 0).then(|| {
             track_gains
                 .into_iter()
-                .map(|(track_id, gains)| {
+                .map(|(track_id, (mono, stereo))| {
                     let source = Arc::new(LiveAudio::new(total_frames).with_track_id(track_id));
-                    source.output_gains.set(gains);
+                    source.output_gains.set(mono, stereo);
                     (track_id, source)
                 })
                 .collect()

@@ -157,6 +157,7 @@ mod host_pitch_tests {
             dictionary_pitch_changes: Default::default(),
             phoneme_controls: Default::default(),
             retake_seeds: Vec::new(),
+            choir_timbre_seeds: None,
             start_seconds: 0.0,
             visible_begin_seconds: 0.0,
             visible_end_seconds: None,

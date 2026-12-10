@@ -72,8 +72,8 @@ fn target_timbre(voice:&PreparedVoice,primary:&super::AcousticRender,inherit_mod
     }else{
         for (frames,note) in note_frames.iter_mut().zip(&phrase.notes) {*frames=crate::synthesis::stages::f0::frontend::frame_count(note)?;}
     }
-    let modulation=phrase.notes.iter().zip(&phrase.retake_seeds).zip(note_frames).map(|((note,seeds),frames)|AcousticNote {
-        frames,timbre_seed:seeds.map(|s|s.timbre),kind:note.kind,factor:None,
+    let modulation=phrase.notes.iter().zip(note_frames).enumerate().map(|(index,(note,frames))|AcousticNote {
+        frames,timbre_seed:phrase.timbre_seed(index),kind:note.kind,factor:None,
     }).collect::<Vec<_>>();
     let impulses=primary.duration.durations.iter().enumerate().map(|(index,phone)| {
         let control=phrase.phone_sources[phone.record_index][phone.phone_index].and_then(|s|phrase.phoneme_controls.get(&s));

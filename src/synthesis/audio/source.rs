@@ -69,9 +69,9 @@ impl AudioLayer {
         let fraction = local.fract() as f32;
         let [pa, aa] = self.audio.voice_sample(a);
         let [pb, ab] = self.audio.voice_sample(b);
-        let p = pa + (pb - pa) * fraction;
-        let asp = aa + (ab - aa) * fraction;
-        ([p * gains[0], p * gains[1]], [asp * gains[0], asp * gains[1]])
+        let primary = std::array::from_fn(|c| (pa[c] + (pb[c] - pa[c]) * fraction) * gains[c]);
+        let aspiration = std::array::from_fn(|c| (aa[c] + (ab[c] - aa[c]) * fraction) * gains[c]);
+        (primary, aspiration)
     }
 }
 

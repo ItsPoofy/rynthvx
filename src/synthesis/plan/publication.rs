@@ -51,7 +51,7 @@ mod group_edge_tests {
         let mut primary=vec![0.0;36_000];
         primary[7_200..12_000].fill(0.25);
         primary[12_000..31_200].fill(0.5);
-        let pcm=PcmComponents {start_seconds:1.75,secondary:Arc::from(vec![0.0;primary.len()]),primary:primary.into()};
+        let pcm=PcmComponents {start_seconds:1.75,layout:crate::synthesis::audio::ChannelLayout::Mono,secondary:Arc::from(vec![0.0;primary.len()]),primary:primary.into()};
         let audio=pcm.publish(input.tempo.seconds_at(begin),end.map(|e|input.tempo.seconds_at(e))).unwrap();
         assert!(audio.start_seconds()<1.9);
         assert!(audio.samples().contains(&0.25) && audio.samples().contains(&0.5));

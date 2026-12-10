@@ -94,7 +94,7 @@ fn render(voice:&PreparedVoice,primary:&super::super::AcousticRender,phones:&[cr
     let mut counts=vec![0;phrase.notes.len()];
     if modern {for (count,note) in counts.iter_mut().zip(&phrase.notes) {*count=crate::synthesis::stages::f0::frontend::frame_count(note)?;}}
     else {for phone in phones {counts[phone.note_index]+=phone.frames;}}
-    let modulation:Vec<_>=phrase.notes.iter().zip(&phrase.retake_seeds).zip(counts).map(|((note,seeds),frames)|AcousticNote {frames,timbre_seed:seeds.map(|s|s.timbre),kind:note.kind,factor:None}).collect();
+    let modulation:Vec<_>=phrase.notes.iter().zip(counts).enumerate().map(|(index,(note,frames))|AcousticNote {frames,timbre_seed:phrase.timbre_seed(index),kind:note.kind,factor:None}).collect();
     let mut pitch=if voice.family!=crate::synthesis::voice::VoiceFamily::Sv1 {super::super::pitch::assemble_note_curves(phrase,&primary.pitch)?}
         else {primary.pitch.pitch.clone()};
     if !modern {for (frame,v) in pitch.iter_mut().enumerate() {

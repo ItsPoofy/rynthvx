@@ -41,6 +41,7 @@ impl Effects {
         let track=self.tracks.get_mut(&id).unwrap();
         let mut processor=track.processor.take().expect("idle effect state");
         let sources=track.sources.keys().map(|id|self.inputs[id].ready.clone()).collect::<Vec<_>>();
+        let layout = track.live.pan_layout;
         let (tx,events)=mpsc::channel();let cancel=Arc::new(AtomicBool::new(false));let stop=cancel.clone();let wake=ctx.clone();
         std::thread::spawn(move||{
             let result=(||->Result<(),String>{
@@ -49,7 +50,7 @@ impl Effects {
                     if stop.load(Ordering::Acquire){return Err("Track effects cancelled".into());}
                     let count=(end-cursor).min(4096);let range=cursor..cursor+count;
                     let mut primary=vec![[0.0;4];count];let mut aspiration=vec![[0.0;4];count];
-                    for source in &sources {source.mix_stems(&range,&mut primary,&mut aspiration);}
+                    for source in &sources {source.mix_stems(&range,&mut primary,&mut aspiration,layout);}
                     let analysis=processor.process_encoded(&mut primary,&mut aspiration);
                     let mut stereo=Vec::with_capacity(count*2);
                     for (p,a) in primary.into_iter().zip(aspiration) {

@@ -4,6 +4,7 @@ use crate::{
     model::Project,
     synthesis::{
         audio::effects::{VoiceEffects, VoiceInput},
+        audio::ChannelLayout,
         effects::Configuration,
         plan::OwnerId,
     },
@@ -13,6 +14,7 @@ use std::{collections::BTreeMap, ops::Range, sync::Arc};
 struct DryInput {
     sources: Vec<(Range<usize>, ReadySpans)>,
     end: usize,
+    layout: ChannelLayout,
 }
 
 impl VoiceInput for DryInput {
@@ -34,7 +36,7 @@ impl VoiceInput for DryInput {
         let range = start..end;
         for (coverage, source) in &self.sources {
             if coverage.start < end && start < coverage.end {
-                source.mix_stems(&range, &mut primary[..ready], &mut aspiration[..ready]);
+                source.mix_stems(&range, &mut primary[..ready], &mut aspiration[..ready], self.layout);
             }
         }
         ready
@@ -53,6 +55,11 @@ impl Effects {
                 .map(|(id, source)| (source.range.clone(), self.inputs[id].ready.clone()))
                 .collect(),
             end,
+            layout: if sources.values().any(|source| source.layout == ChannelLayout::Stereo) {
+                ChannelLayout::Stereo
+            } else {
+                ChannelLayout::Mono
+            },
         })
     }
 
@@ -65,6 +72,7 @@ impl Effects {
                     .map(|(id, source)| (source.range.clone(), self.inputs[id].ready.clone()))
                     .collect(),
                 end: track.range.end,
+                layout: track.live.pan_layout,
             };
             track.live.publish(Arc::new(input));
             track.input_dirty = false;

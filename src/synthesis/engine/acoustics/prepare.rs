@@ -32,6 +32,7 @@ pub(super) fn prepare_acoustics_with_host(
     if phrase.records.is_empty()
         || phrase.records.len() != phrase.notes.len()
         || phrase.retake_seeds.len() != phrase.notes.len()
+        || phrase.choir_timbre_seeds.as_ref().is_some_and(|seeds| seeds.len() != phrase.notes.len())
     {
         return Err(VoiceError::new(
             "Synthesis requires matching nonempty note records",

@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use super::{PcmComponents, RenderResult, RenderStage, StageTimings};
 use crate::synthesis::{
+    audio::ChannelLayout,
     rendered::Waveform,
     score::{PreparedPhrase, SAMPLE_RATE},
     voice::{PreparedVoice, Result, VoiceError},
@@ -22,7 +23,9 @@ pub(super) fn synthesize_with(
     render:impl Fn(&PreparedVoice,Option<u64>,&PreparedPhrase,&mut dyn FnMut(RenderStage)->Result<()>)->Result<RenderResult> + Sync,
 )->Result<RenderResult> {
     let seating=phrase.unison.seating(&voice.speakers)?;
-    let mut mixed = Mix::default();
+    let layout = if seating.speakers.len() > 1 { ChannelLayout::Stereo } else { ChannelLayout::Mono };
+    let mut mixed = Mix { layout, ..Default::default() };
+    let member_gains = crate::synthesis::unison::spatial::member_gains(&phrase.unison, &seating);
     let mut lead = None;
     let mut timings = StageTimings::default();
     let mut pitch=super::ensemble_pitch::EnsemblePitch::default();
@@ -42,12 +45,12 @@ pub(super) fn synthesize_with(
     })?;
     let mut speakers = Vec::with_capacity(results.len());
     let mut remaining = Vec::with_capacity(results.len().saturating_sub(1));
-    for (speaker, gain_db, result) in results {
+    for (index, (speaker, gain_db, result)) in results.into_iter().enumerate() {
         speakers.push(speaker);
         if seating.count>1 {pitch.add(&result.visuals.pitch)?;}
         mixed.add(
             &result.state.components,
-            normalization * 10.0_f32.powf(gain_db / 20.0),
+            member_gains[index].map(|value| value * normalization * 10.0_f32.powf(gain_db / 20.0)),
         )?;
         timings.duration_ms += result.timings.duration_ms;
         timings.pitch_ms += result.timings.pitch_ms;
@@ -76,30 +79,38 @@ pub(super) fn synthesize_with(
     Ok(result)
 }
 
-#[derive(Default)]
 struct Mix {
+    layout: ChannelLayout,
     start: Option<i64>,
     primary: Vec<f32>,
     secondary: Vec<f32>,
 }
 
+impl Default for Mix {
+    fn default() -> Self {
+        Self { layout: ChannelLayout::Mono, start: None, primary: Vec::new(), secondary: Vec::new() }
+    }
+}
+
 impl Mix {
-    fn add(&mut self, pcm: &PcmComponents, gain: f32) -> Result<()> {
-        if !gain.is_finite() || pcm.primary.len() != pcm.secondary.len() {
+    fn add(&mut self, pcm: &PcmComponents, gain: [f32; 2]) -> Result<()> {
+        if gain.iter().any(|value| !value.is_finite()) || pcm.primary.len() != pcm.secondary.len() {
             return Err(VoiceError::new("Invalid choir member PCM or gain"));
         }
         let start = (pcm.start_seconds * f64::from(SAMPLE_RATE)).round() as i64;
         let old_start = self.start.unwrap_or(start);
         let first = old_start.min(start);
         let end = start
-            .checked_add(i64::try_from(pcm.primary.len()).map_err(|_| overflow())?)
+            .checked_add(i64::try_from(pcm.frames()).map_err(|_| overflow())?)
             .ok_or_else(overflow)?;
         let old_end = old_start
-            .checked_add(i64::try_from(self.primary.len()).map_err(|_| overflow())?)
+            .checked_add(i64::try_from(self.primary.len() / self.layout.channels()).map_err(|_| overflow())?)
             .ok_or_else(overflow)?;
         let count = usize::try_from(end.max(old_end).checked_sub(first).ok_or_else(overflow)?)
             .map_err(|_| overflow())?;
-        let prefix = usize::try_from(old_start - first).map_err(|_| overflow())?;
+        let channels = self.layout.channels();
+        let count = count.checked_mul(channels).ok_or_else(overflow)?;
+        let prefix = usize::try_from(old_start - first).map_err(|_| overflow())? * channels;
         for destination in [&mut self.primary, &mut self.secondary] {
             let old_len = destination.len();
             destination
@@ -118,14 +129,15 @@ impl Mix {
         ] {
             for (chunk_index, chunk) in source.chunks(8192).enumerate() {
                 crate::synthesis::execution::checkpoint()?;
-                let begin = offset + chunk_index * 8192;
-                for (output, input) in destination[begin..begin + chunk.len()]
-                    .iter_mut()
-                    .zip(chunk)
-                {
-                    *output += gain * input;
-                    if !output.is_finite() {
-                        return Err(VoiceError::new("Choir mix produced a nonfinite sample"));
+                let source_channels = pcm.layout.channels();
+                let begin = offset + chunk_index * 8192 / source_channels;
+                for (frame, input) in chunk.chunks_exact(source_channels).enumerate() {
+                    for channel in 0..channels {
+                        let output = &mut destination[(begin + frame) * channels + channel];
+                        *output += gain[channel] * input[channel.min(source_channels - 1)];
+                        if !output.is_finite() {
+                            return Err(VoiceError::new("Choir mix produced a nonfinite sample"));
+                        }
                     }
                 }
             }
@@ -141,6 +153,7 @@ impl Mix {
                 .ok_or_else(|| VoiceError::new("Empty choir mix"))?
                 as f64
                 / f64::from(SAMPLE_RATE),
+            layout: self.layout,
             primary: Arc::from(self.primary),
             secondary: Arc::from(self.secondary),
         })

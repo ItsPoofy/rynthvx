@@ -55,14 +55,17 @@ impl Components {
                     .enumerate()
                 {
                     let samples = (0..owner.audio.frames())
-                        .map(|frame| owner.audio.voice_sample(frame)[index])
+                        .flat_map(|frame| {
+                            let component = owner.audio.voice_sample(frame)[index];
+                            component.into_iter().take(owner.audio.layout().channels())
+                        })
                         .collect();
                     let mut split = owner.clone();
                     split.audio = Arc::new(
                         RenderedAudio::new(
                             owner.audio.sample_rate(),
                             owner.audio.start_seconds(),
-                            ChannelLayout::Mono,
+                            owner.audio.layout(),
                             samples,
                         )
                         .map_err(|error| error.to_string())?,
@@ -108,7 +111,12 @@ impl Components {
         let end = last
             .checked_add(export_tail(&configuration))
             .ok_or("Effect export length overflow")?;
-        let gains = mixer::export_gains(mixer, ChannelLayout::Mono, false)?;
+        let layout = if owners.iter().any(|owner| owner.audio.layout() == ChannelLayout::Stereo) {
+            ChannelLayout::Stereo
+        } else {
+            ChannelLayout::Mono
+        };
+        let gains = mixer::export_gains(mixer, layout, false)?;
         let mut processor = VoiceProcessor::new(&configuration);
         let mut cursor = first;
         while cursor < end {
@@ -117,7 +125,7 @@ impl Components {
             let mut primary = vec![[0.0; 4]; count];
             let mut aspiration = vec![[0.0; 4]; count];
             for input in &inputs {
-                input.mix_stems(&range, &mut primary, &mut aspiration);
+                input.mix_stems(&range, &mut primary, &mut aspiration, layout);
             }
             // Prepare both branches together: their compressor thresholds share
             // input-level information even when only one output is requested.

@@ -13,6 +13,13 @@ pub(crate) fn encode_center(value: f32) -> [f32; 4] {
     [value, 0.0, value * factor, 0.0]
 }
 
+pub(crate) fn encode_stereo(value: [f32; 2]) -> [f32; 4] {
+    let center = (value[0] + value[1]) * 0.5;
+    let mut encoded = encode_center(center);
+    encoded[1] = (value[1] - value[0]) * 0.5;
+    encoded
+}
+
 pub struct VoiceProcessor {
     room: Option<(Room, Room)>,
     primary: Processor,

@@ -75,8 +75,12 @@ impl ExportSources {
             }
             Vec::new()
         };
+        let stereo_vocals: BTreeSet<_> = owners.iter()
+            .filter(|owner| !owner.controls.rocoflex && owner.audio.layout() == ChannelLayout::Stereo)
+            .map(|owner| owner.controls.track_id)
+            .collect();
         for layer in &mut recordings {
-            apply_gains(layer, request)?;
+            apply_gains(layer, request, stereo_vocals.contains(&layer.track_id))?;
         }
         Ok(Self {
             owners,
@@ -89,7 +93,7 @@ impl ExportSources {
         for track in self.dry_instruments.drain(..) {
             let mut layers = track.render()?;
             for layer in &mut layers {
-                apply_gains(layer, request)?;
+                apply_gains(layer, request, false)?;
             }
             self.recordings.extend(layers);
         }
@@ -97,12 +101,12 @@ impl ExportSources {
     }
 }
 
-fn apply_gains(layer: &mut AudioLayer, request: &ExportRequest) -> Result<(), String> {
+fn apply_gains(layer: &mut AudioLayer, request: &ExportRequest, stereo_vocal: bool) -> Result<(), String> {
     let mixer = request
         .mixers
         .get(&layer.track_id)
         .ok_or("Audio export track is missing its mixer settings")?;
-    let layout = if request.vocal_tracks.contains(&layer.track_id) {
+    let layout = if request.vocal_tracks.contains(&layer.track_id) && !stereo_vocal {
         ChannelLayout::Mono
     } else {
         layer.pan_layout()
