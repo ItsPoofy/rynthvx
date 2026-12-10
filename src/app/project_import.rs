@@ -13,6 +13,13 @@ use std::{
 
 enum Phase {
     Loading(Receiver<Result<(Imported, Option<PathBuf>), String>>),
+    MusicXml {
+        imported: Imported,
+        saved_path: Option<PathBuf>,
+        include_expression: bool,
+        selected: Vec<bool>,
+        kinds: Vec<rynthvx::midi::MidiTrackKind>,
+    },
     Sv1Migration {
         imported: Imported,
         saved_path: Option<PathBuf>,
@@ -74,6 +81,7 @@ impl App {
             .needs_sv1_migration()
             .then_some(loaded.source_version);
         let imported = Imported {
+            musicxml: false,
             project: loaded.project,
             assets: Vec::new(),
             source: path.clone(),
@@ -199,15 +207,33 @@ impl App {
             return;
         }
 
-        self.advance_project_import(
-            import.source,
-            import.mode,
-            import.mark_imported_on_open,
-            false,
-            converted,
-            path,
-            Step::Sv1,
-        );
+        if converted.musicxml {
+            let selected = converted.project.tracks.iter().map(|track| !track.main_group.notes.is_empty()).collect();
+            let kinds = converted.project.tracks.iter().map(|track| {
+                if track.is_instrument() { rynthvx::midi::MidiTrackKind::Instrument }
+                else { rynthvx::midi::MidiTrackKind::Voice }
+            }).collect();
+            self.project_import = Some(Import {
+                phase: Phase::MusicXml {
+                    imported: converted,
+                    saved_path: path,
+                    include_expression: self.preferences.editor.musicxml_import_expression,
+                    selected,
+                    kinds,
+                },
+                ..import
+            });
+        } else {
+            self.advance_project_import(
+                import.source,
+                import.mode,
+                import.mark_imported_on_open,
+                false,
+                converted,
+                path,
+                Step::Sv1,
+            );
+        }
     }
 
     pub(super) fn project_import_dialogs(&mut self, ctx: &Context) {
@@ -215,6 +241,43 @@ impl App {
             return;
         };
         match import.phase {
+            Phase::MusicXml {
+                mut imported,
+                saved_path,
+                mut include_expression,
+                mut selected,
+                mut kinds,
+            } => {
+                match ui::musicxml_import::dialog(ctx, &import.source, &imported.project,
+                    &mut selected, &mut kinds, &mut include_expression) {
+                    Some(true) => {
+                        if let Err(error) = rynthvx::project_import::musicxml::apply_options(
+                            &mut imported.project, &selected, &kinds, include_expression,
+                            &self.preferences.editor.default_lyrics,
+                        ) {
+                            self.error = Some(error);
+                            return;
+                        }
+                        self.preferences.editor.musicxml_import_expression = include_expression;
+                        self.advance_project_import(
+                            import.source,
+                            import.mode,
+                            import.mark_imported_on_open,
+                            false,
+                            imported,
+                            saved_path,
+                            Step::Sv1,
+                        );
+                    }
+                    Some(false) => self.status = crate::i18n::t("Import canceled").into(),
+                    None => {
+                        self.project_import = Some(Import {
+                            phase: Phase::MusicXml { imported, saved_path, include_expression, selected, kinds },
+                            ..import
+                        });
+                    }
+                }
+            }
             Phase::Sv1Migration {
                 mut imported,
                 saved_path,

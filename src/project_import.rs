@@ -2,8 +2,9 @@ use std::{path::{Path,PathBuf},process::Command};
 use serde::Deserialize;
 use crate::model::{Project,Track,InstrumentalTrack,AudioClip};
 mod data;
+pub mod musicxml;
 
-pub const EXTENSIONS:&[&str]=&["svp","ixp","tlp","tlpx","vsqx","vpr","vsq","mid","midi","ust","ustx","ccs","xml","musicxml","s5p","dv","ppsf","tssln","ufdata","zip"];
+pub const EXTENSIONS:&[&str]=&["svp","ixp","tlp","tlpx","vsqx","vpr","vsq","mid","midi","ust","ustx","ccs","xml","musicxml","mxl","s5p","dv","ppsf","tssln","ufdata","zip"];
 
 pub fn supports(path: &Path) -> bool {
     path.extension().is_some_and(|extension| {
@@ -30,6 +31,7 @@ pub struct Imported {
     pub assets: Vec<Asset>,
     pub source: PathBuf,
     pub svp_source_version: Option<i32>,
+    pub musicxml: bool,
 }
 
 impl Imported {
@@ -44,6 +46,18 @@ fn helper(action:&str,path:&Path,destination:Option<&Path>)->Result<serde_json::
     const BUNDLE:&[u8]=include_bytes!("../assets/project-import.mjs");
     let directory=crate::platform::config_directory()?.join("project-import");
     std::fs::create_dir_all(&directory).map_err(|e|e.to_string())?;
+    let musicxml = directory.join("musicxml");
+    std::fs::create_dir_all(&musicxml).map_err(|e| e.to_string())?;
+    for (name, contents) in [
+        ("xml.mjs", include_bytes!("../assets/musicxml/xml.mjs").as_slice()),
+        ("expression.mjs", include_bytes!("../assets/musicxml/expression.mjs").as_slice()),
+        ("score.mjs", include_bytes!("../assets/musicxml/score.mjs").as_slice()),
+    ] {
+        let path = musicxml.join(name);
+        if std::fs::read(&path).ok().as_deref() != Some(contents) {
+            crate::storage::atomic_write(&path, contents)?;
+        }
+    }
     let script=directory.join("convert.mjs");
     if std::fs::read(&script).ok().as_deref()!=Some(BUNDLE) {crate::storage::atomic_write(&script,BUNDLE)?;}
     let mut command=Command::new("node");
@@ -64,6 +78,7 @@ pub fn convert(path:&Path)->Result<Imported,String> {
     if crate::storage::ProjectFormat::from_path(path).is_some() {
         let loaded = crate::storage::load_with_meta(path)?;
         return Ok(Imported {
+            musicxml: false,
             svp_source_version: loaded.needs_sv1_migration().then_some(loaded.source_version),
             project: loaded.project,
             assets: Vec::new(),
@@ -80,7 +95,7 @@ pub fn convert(path:&Path)->Result<Imported,String> {
         (loaded.project, svp_version)
     };
     let assets=serde_json::from_value(result["assets"].clone()).map_err(|e|format!("Invalid archived audio information: {e}"))?;
-    Ok(Imported{project,assets,source:path.into(),svp_source_version})
+    Ok(Imported{project,assets,source:path.into(),svp_source_version,musicxml:result["musicxml"] == true})
 }
 impl Imported {
     pub fn extract(&mut self,destination:&Path)->Result<PathBuf,String> {

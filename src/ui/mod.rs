@@ -19,6 +19,8 @@ mod knob;
 pub(crate) mod slider;
 pub mod lanes;
 pub mod midi_import;
+mod import_tracks;
+pub mod musicxml_import;
 pub mod recording;
 pub mod modify_dialogs;
 pub mod unison_split;

@@ -9772,6 +9772,8 @@ var require_lib3 = __commonJS({
 });
 
 // tools/project-import/convert.mjs
+import { parseMusicXml as parseExpressiveMusicXml } from "./musicxml/score.mjs";
+import { document as parseMusicXmlDocument, elements as xmlElements, attribute as xmlAttribute } from "./musicxml/xml.mjs";
 import fs2 from "node:fs/promises";
 import path from "node:path";
 import { File as File2 } from "node:buffer";
@@ -57053,7 +57055,7 @@ if (false) {
 var import_jszip2 = __toESM(require_lib3(), 1);
 globalThis.File = File2;
 console.log = (...v) => console.error(...v);
-var extensions = /* @__PURE__ */ new Set(["vsqx", "vpr", "vsq", "mid", "midi", "ust", "ustx", "ccs", "xml", "musicxml", "svp", "s5p", "dv", "ppsf", "tssln", "ufdata"]);
+var extensions = /* @__PURE__ */ new Set(["vsqx", "vpr", "vsq", "mid", "midi", "ust", "ustx", "ccs", "xml", "musicxml", "mxl", "svp", "s5p", "dv", "ppsf", "tssln", "ufdata"]);
 var ext = (n) => path.extname(n).slice(1).toLowerCase();
 var safe = (n) => !path.posix.isAbsolute(n.replaceAll("\\", "/")) && !n.replaceAll("\\", "/").split("/").includes("..") && !n.includes(":");
 async function load(filename) {
@@ -57070,6 +57072,17 @@ async function load(filename) {
       projectName = "project.vpr";
     } else if (zip.file("ppsf.json")) {
       projectName = "project.ppsf";
+    } else if (zip.file("META-INF/container.xml")) {
+      const container = parseMusicXmlDocument(await zip.file("META-INF/container.xml").async("uint8array"), a9);
+      const roots = xmlElements(xmlElements(container, "rootfiles")[0], "rootfile");
+      const root = roots.find(root => xmlAttribute(root, "media-type") === "application/vnd.recordare.musicxml+xml") || roots[0];
+      const name = xmlAttribute(root, "full-path");
+      const entry = safe(name) ? zip.file(name) : null;
+      if (!entry || (entry._data?.uncompressedSize || 0) > 64 * 1024 * 1024) {
+        throw Error("Invalid compressed MusicXML rootfile");
+      }
+      projectName = "score.musicxml";
+      projectBytes = await entry.async("uint8array");
     } else {
       const projects = entries.filter((e) => extensions.has(ext(e.name)));
       if (projects.length !== 1) throw Error("\u5F52\u6863\u4E2D\u5FC5\u987B\u6070\u597D\u5305\u542B\u4E00\u4E2A\u6B4C\u58F0\u5DE5\u7A0B");
@@ -57105,6 +57118,8 @@ async function convert(filename) {
   let data;
   if (nativeSvp) {
     data = null;
+  } else if (["xml", "musicxml"].includes(ext(projectName))) {
+    data = parseExpressiveMusicXml(bytes, path.basename(filename, path.extname(filename)), a9);
   } else if (["mid", "midi"].includes(ext(projectName))) {
     const text = new TextDecoder("latin1").decode(bytes);
     data = text.includes("DM:0000:") ? await parseVsq(file, { pitch: true }) : text.includes("VOCALOID MIDI") ? await parseVocaloidMid(file, { pitch: true }) : await parseAny(new File2([bytes], "project.mid"), { pitch: true });
@@ -57122,7 +57137,7 @@ async function convert(filename) {
       assets.push({ entry: entry.name, name: path.basename(a2.filename), track_name: track.name, onset_blick: ref.blickOffset || 0, duration_seconds: a2.duration, existing_group: ref.groupID });
     }
   }
-  return { svp, data, assets };
+  return { svp, data, assets, musicxml: ["xml", "musicxml"].includes(ext(projectName)) };
 }
 async function extract(filename, destination) {
   const { zip } = await load(filename);

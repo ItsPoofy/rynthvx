@@ -52,6 +52,7 @@ pub enum ImportCleanupHandling {
 pub struct EditorPreferences {
     pub sv1_project_handling: rynthvx::storage::sv1_migration::Sv1ProjectHandling,
     pub import_overlap_handling: ImportCleanupHandling,
+    pub musicxml_import_expression: bool,
     pub snap_playhead: bool,
     pub horizontal_navigation: WheelModifier,
     pub horizontal_scroll_speed: f32,
@@ -84,6 +85,7 @@ impl Default for EditorPreferences {
         Self {
             sv1_project_handling: Default::default(),
             import_overlap_handling: Default::default(),
+            musicxml_import_expression: true,
             snap_playhead: true,
             horizontal_navigation: WheelModifier::Shift,
             horizontal_scroll_speed: 1.0,

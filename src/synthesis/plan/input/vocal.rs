@@ -19,5 +19,6 @@ pub(super) fn extensions(source: &Extra) -> Extra {
     let mut extensions = super::synthesis_extensions(source);
     extensions.remove("connectsTo");
     extensions.remove("phonemeSource");
+    extensions.remove("dynamics");
     extensions
 }

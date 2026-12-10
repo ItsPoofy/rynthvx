@@ -82,57 +82,13 @@ pub fn show(app: &mut App, ctx: &Context) {
                     ui.label(RichText::new(crate::i18n::message(error)).color(Color32::from_rgb(232, 147, 127)));
                 }
                 MidiImportPhase::Ready { file, selected, kinds } => {
-                    ui.horizontal(|ui| {
-                        ui.label("Import all as:");
-                        if ui.small_button("Instrument tracks").clicked() {
-                            kinds.fill(MidiTrackKind::Instrument);
-                        }
-                        if ui.small_button("Voice tracks").clicked() {
-                            kinds.fill(MidiTrackKind::Voice);
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(crate::i18n::t("Tracks to Import")).color(MUTED()));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.small_button(crate::i18n::t("Unselect All")).clicked() {
-                                selected.fill(false);
-                                import.validation_error = None;
-                            }
-                            if ui.small_button(crate::i18n::t("Select All")).clicked() {
-                                import.validation_error = None;
-                                for (selected, track) in selected.iter_mut().zip(&file.tracks) {
-                                    *selected = !track.notes.is_empty();
-                                }
-                            }
-                        });
-                    });
-                    ScrollArea::vertical()
-                        .id_salt("midi-import-tracks")
-                        .max_height(height)
-                        .auto_shrink([false, true])
-                        .show(ui, |ui| {
-                            for (index, ((track, selected), kind)) in file
-                                .tracks.iter().zip(selected.iter_mut()).zip(kinds.iter_mut()).enumerate()
-                            {
-                                ui.horizontal(|ui| {
-                                    crate::ui::theme::dropdown(("midi-track-kind", index))
-                                        .width(112.)
-                                        .selected_text(match kind {
-                                            MidiTrackKind::Voice => "Voice track",
-                                            MidiTrackKind::Instrument => "Instrument track",
-                                        })
-                                        .show_ui(ui, |ui| {
-                                            ui.selectable_value(kind, MidiTrackKind::Instrument, "Instrument track");
-                                            ui.selectable_value(kind, MidiTrackKind::Voice, "Voice track");
-                                        });
-                                    if ui.add_enabled(
-                                        !track.notes.is_empty(), Checkbox::new(selected, track_label(track)),
-                                    ).changed() {
-                                        import.validation_error = None;
-                                    }
-                                });
-                            }
-                        });
+                    let rows = file.tracks.iter().map(|track| super::import_tracks::TrackRow {
+                        label: track_label(track),
+                        has_notes: !track.notes.is_empty(),
+                    }).collect::<Vec<_>>();
+                    if super::import_tracks::show(ui, "midi-import-tracks", &rows, selected, kinds, height) {
+                        import.validation_error = None;
+                    }
                     can_import = file
                         .tracks
                         .iter()
