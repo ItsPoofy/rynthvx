@@ -14,7 +14,7 @@ pub fn show(app: &mut App, ui: &mut Ui, track: &Track) {
         };
         if ui.button(crate::i18n::t(label)).clicked() {
             app.commit_lyric();
-            if let Err(error) = app.editor.switch_track_type(track.id) {
+            if let Err(error) = app.editor.switch_track_type(track.id, &app.preferences.editor.default_lyrics) {
                 app.error = Some(error);
             }
             ui.close();
