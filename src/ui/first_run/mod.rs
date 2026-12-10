@@ -111,20 +111,8 @@ fn dialog(app: &mut App, ctx: &Context) -> Option<Action> {
             let body = Rect::from_min_max(content.min, pos2(content.max.x, footer.min.y - 16.0));
             let mut body_ui = ui.new_child(UiBuilder::new().max_rect(body).layout(Layout::top_down(Align::Min)));
             body_ui.set_clip_rect(body);
-            let ui = &mut body_ui;
-            ui.spacing_mut().item_spacing.y = 4.0;
-            ui.label(RichText::new(title(step)).size(17.0).strong());
-            ui.add_space(6.0);
-            let page = match step {
-                Step::Language => pages::language(app, ui),
-                Step::Theme => pages::theme(app, ui),
-                Step::Apps => apps::show(app, ui),
-                Step::Files => files::show(app, ui),
-                Step::Audio => pages::audio(app, ui),
-                Step::Start => pages::start(app, ui),
-            };
-            if page.is_some() {
-                action = page;
+            if let Some(chosen) = page(app, &mut body_ui, step) {
+                action = Some(chosen);
             }
 
             let mut footer_ui =
@@ -144,6 +132,20 @@ fn dialog(app: &mut App, ctx: &Context) -> Option<Action> {
         action = Some(next(step));
     }
     action
+}
+
+fn page(app: &mut App, ui: &mut Ui, step: Step) -> Option<Action> {
+    ui.spacing_mut().item_spacing.y = 4.0;
+    ui.label(RichText::new(title(step)).size(17.0).strong());
+    ui.add_space(6.0);
+    match step {
+        Step::Language => pages::language(app, ui),
+        Step::Theme => pages::theme(app, ui),
+        Step::Apps => apps::show(app, ui),
+        Step::Files => files::show(app, ui),
+        Step::Audio => pages::audio(app, ui),
+        Step::Start => pages::start(app, ui),
+    }
 }
 
 fn title(step: Step) -> &'static str {
