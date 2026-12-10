@@ -56,17 +56,9 @@ impl Runtime {
                 let owner_complete = voice
                     .is_some_and(|voice| voice.owners.iter().any(|published| published.owner == *owner));
 
-                if let Some(visuals) = self.visuals.get(owner) {
-                    if !owner_complete || !visuals.is_complete() {
-                        let start_blick = request.input.tempo.position_at(start).0;
-                        let end_blick = request.input.tempo.position_at(end).0;
-                        for missing in visuals.pending_ranges(start_blick..end_blick) {
-                            let s = request.input.tempo.seconds_at(GlobalBlick(missing.start));
-                            let e = request.input.tempo.seconds_at(GlobalBlick(missing.end));
-                            include(s.max(owner_start), e.min(owner_end));
-                        }
-                    }
-                } else if let Some(live) = voice.and_then(|voice| voice.live.as_ref()).and_then(|tracks| tracks.get(&track)) {
+                let live = voice.and_then(|voice| voice.live.as_ref()).and_then(|tracks| tracks.get(&track));
+                // Ready audio takes precedence over delayed visual updates.
+                if !owner_complete && let Some(live) = live {
                     let first = (start.max(0.0) * f64::from(LIVE_SAMPLE_RATE)) as usize / LIVE_BLOCK_FRAMES;
                     let last = ((end.max(0.0) * f64::from(LIVE_SAMPLE_RATE)).ceil() as usize)
                         .div_ceil(LIVE_BLOCK_FRAMES).min(live.block_count());
@@ -77,6 +69,14 @@ impl Runtime {
                                 owner_end.min(((block + 1) * LIVE_BLOCK_FRAMES) as f64 / f64::from(LIVE_SAMPLE_RATE)),
                             );
                         }
+                    }
+                } else if !owner_complete && let Some(visuals) = self.visuals.get(owner) {
+                    let start_blick = request.input.tempo.position_at(start).0;
+                    let end_blick = request.input.tempo.position_at(end).0;
+                    for missing in visuals.pending_ranges(start_blick..end_blick) {
+                        let s = request.input.tempo.seconds_at(GlobalBlick(missing.start));
+                        let e = request.input.tempo.seconds_at(GlobalBlick(missing.end));
+                        include(s.max(owner_start), e.min(owner_end));
                     }
                 } else if !owner_complete {
                     include(owner_start, owner_end);
