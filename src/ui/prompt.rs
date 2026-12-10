@@ -12,6 +12,41 @@ pub(crate) fn form_frame() -> Frame {
     Frame::new().fill(crate::ui::theme::SURFACE()).corner_radius(4).inner_margin(24)
 }
 
+/// Orange used for the label of a button that deletes or discards.
+pub(crate) const DESTRUCTIVE: Color32 = Color32::from_rgb(255, 91, 38);
+
+/// The outer frame shared by every prompt that has an icon rail.
+pub(crate) fn prompt_frame() -> Frame {
+    Frame::NONE.fill(crate::ui::theme::SURFACE()).corner_radius(4).stroke(Stroke::new(0.5, MUTED()))
+}
+
+/// Space a prompt's content keeps from its edges: the icon rail plus padding on
+/// the left, with the title centred 35 points from the top.
+pub(crate) const PROMPT_MARGIN: Margin = Margin { left: 64, right: 24, top: 25, bottom: 24 };
+
+pub(crate) fn prompt_title_font() -> FontId {
+    FontId::new(16.0, FontFamily::Name("SectionTitle".into()))
+}
+
+pub(crate) fn prompt_button_font() -> FontId {
+    FontId::new(14.0, FontFamily::Name("SectionTitle".into()))
+}
+
+/// The question rail down the left edge of a confirmation prompt at `rect`.
+pub(crate) fn question_rail(ui: &Ui, rect: Rect) {
+    rail(ui, rect, Color32::from_rgb(48, 70, 72), "?", Color32::from_rgb(44, 157, 166));
+}
+
+fn rail(ui: &Ui, rect: Rect, fill: Color32, glyph: &str, glyph_color: Color32) {
+    let p = ui.painter();
+    p.rect_filled(
+        Rect::from_min_size(rect.min, vec2(40.0, rect.height())),
+        CornerRadius { nw: 4, ne: 0, sw: 4, se: 0 },
+        fill,
+    );
+    p.text(pos2(rect.left() + 20.0, rect.center().y), Align2::CENTER_CENTER, glyph, FontId::proportional(29.0), glyph_color);
+}
+
 pub(super) fn action_button(
     ui: &mut Ui,
     button: Button<'_>,
@@ -118,14 +153,9 @@ fn choices_inner(
     let mut choice = None;
     let last_index = labels.len().saturating_sub(1);
     let response = Modal::new(Id::new(id))
-        .frame(
-            Frame::NONE
-                .fill(crate::ui::theme::SURFACE())
-                .corner_radius(4)
-                .stroke(Stroke::new(0.5, MUTED())),
-        )
+        .frame(prompt_frame())
         .show(ctx, |ui| {
-            let font = FontId::new(14.0, FontFamily::Name("SectionTitle".into()));
+            let font = prompt_button_font();
             let widths: Vec<f32> = labels
                 .iter()
                 .map(|s| {
@@ -146,31 +176,8 @@ fn choices_inner(
             let available_height = (ctx.content_rect().height() - 48.0).max(172.0);
             let height = (message_height + 116.0).max(172.0).min(available_height);
             let (r, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-            let p = ui.painter();
-            p.rect_filled(
-                Rect::from_min_size(r.min, vec2(40.0, height)),
-                CornerRadius {
-                    nw: 4,
-                    ne: 0,
-                    sw: 4,
-                    se: 0,
-                },
-                Color32::from_rgb(48, 70, 72),
-            );
-            p.text(
-                pos2(r.left() + 20.0, r.center().y),
-                Align2::CENTER_CENTER,
-                "?",
-                FontId::proportional(29.0),
-                Color32::from_rgb(44, 157, 166),
-            );
-            p.text(
-                r.min + vec2(64.0, 35.0),
-                Align2::LEFT_CENTER,
-                title,
-                FontId::new(16.0, FontFamily::Name("SectionTitle".into())),
-                TEXT(),
-            );
+            question_rail(ui, r);
+            ui.painter().text(r.min + vec2(64.0, 35.0), Align2::LEFT_CENTER, title, prompt_title_font(), TEXT());
             let body = Rect::from_min_max(r.min + vec2(64.0, 52.0), r.max - vec2(24.0, 64.0));
             let mut text = super::child(ui, body, (id, "message"));
             ScrollArea::vertical()
@@ -190,7 +197,7 @@ fn choices_inner(
                 let color = if is_confirm {
                     Color32::from_rgb(30, 30, 30)
                 } else if is_destructive {
-                    Color32::from_rgb(255, 91, 38)
+                    DESTRUCTIVE
                 } else {
                     TEXT()
                 };
@@ -218,43 +225,16 @@ pub fn notice(ctx: &Context, title: &str, message: &str) -> bool {
     let message = crate::i18n::message(message);
     let mut accepted = false;
     let response = Modal::new(Id::new("error"))
-        .frame(
-            Frame::NONE
-                .fill(crate::ui::theme::SURFACE())
-                .corner_radius(4)
-                .stroke(Stroke::new(0.5, MUTED())),
-        )
+        .frame(prompt_frame())
         .show(ctx, |ui| {
             let text =
                 ui.painter()
                     .layout(message, FontId::proportional(12.0), MUTED(), 336.0);
             let height = (text.size().y + 130.0).max(172.0);
             let (r, _) = ui.allocate_exact_size(vec2(420.0, height), Sense::hover());
+            rail(ui, r, Color32::from_rgb(115, 66, 49), "!", DESTRUCTIVE);
             let p = ui.painter();
-            p.rect_filled(
-                Rect::from_min_size(r.min, vec2(40.0, height)),
-                CornerRadius {
-                    nw: 4,
-                    ne: 0,
-                    sw: 4,
-                    se: 0,
-                },
-                Color32::from_rgb(115, 66, 49),
-            );
-            p.text(
-                pos2(r.left() + 20.0, r.center().y),
-                Align2::CENTER_CENTER,
-                "!",
-                FontId::proportional(29.0),
-                Color32::from_rgb(255, 91, 38),
-            );
-            p.text(
-                r.min + vec2(64.0, 35.0),
-                Align2::LEFT_CENTER,
-                title,
-                FontId::new(16.0, FontFamily::Name("SectionTitle".into())),
-                TEXT(),
-            );
+            p.text(r.min + vec2(64.0, 35.0), Align2::LEFT_CENTER, title, prompt_title_font(), TEXT());
             p.galley(r.min + vec2(64.0, 62.0), text, MUTED());
             let rect =
                 Rect::from_min_size(pos2(r.left() + 296.0, r.bottom() - 56.0), vec2(100.0, 32.0));
@@ -262,7 +242,7 @@ pub fn notice(ctx: &Context, title: &str, message: &str) -> bool {
             let fill = accent(&button);
             let action = Button::new(
                 RichText::new(crate::i18n::t("OK"))
-                    .font(FontId::new(14.0, FontFamily::Name("SectionTitle".into())))
+                    .font(prompt_button_font())
                     .color(CANVAS()),
             ).corner_radius(4);
             accepted = action_button(&mut button, action, rect.size(), true, fill).clicked();

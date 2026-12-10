@@ -83,11 +83,36 @@ pub(super) fn menu(
             }
         }
         ui.separator();
-        if ui.add_enabled(!app.synthesis.library.is_scanning() && !super::super::super::removal::busy(ui.ctx()),
-            Button::new(crate::i18n::t("Delete Voicebank..."))).clicked()
+        let removal = crate::ui::product_removal::Kind::Voice;
+        if ui.add_enabled(!app.synthesis.library.is_scanning() && !crate::ui::product_removal::busy(ui.ctx()),
+            Button::new(removal.menu_label())).clicked()
         {
-            super::super::super::removal::request(app, ui.ctx(), entry);
+            request_removal(app, ui.ctx(), entry);
             ui.close();
         }
     });
+}
+
+fn request_removal(app: &App, ctx: &Context, entry: &VoiceCatalogEntry) {
+    let Some(catalog) = app.synthesis.library.catalog() else {
+        return;
+    };
+    let versions = catalog.product_revisions(&entry.selection());
+    let product = entry.product_key();
+    let others = catalog
+        .entries
+        .iter()
+        .filter(|other| other.product_key() != product)
+        .map(|other| other.directory.clone())
+        .collect();
+    let labels = versions.iter().map(|version| crate::lformat!("Version {}", version.revision)).collect();
+    let current = versions.iter().position(|version| version.revision == entry.revision).unwrap_or(0);
+    let product = crate::synthesis::install::Product {
+        id: entry.database_id.clone(),
+        revisions: versions.iter().map(|version| version.directory.clone()).collect(),
+        others,
+        roots: crate::ui::product_removal::roots(app),
+    };
+    let name = entry.localized_display_name();
+    crate::ui::product_removal::request(ctx, crate::ui::product_removal::Kind::Voice, name, labels, current, product);
 }

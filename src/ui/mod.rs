@@ -35,6 +35,7 @@ pub mod prompt;
 pub(crate) mod pipeline_diagnostics;
 pub(crate) mod popup;
 pub mod presets;
+pub mod product_removal;
 pub mod resource_manager;
 mod resource_picker;
 pub mod rename;

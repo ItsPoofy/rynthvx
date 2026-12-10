@@ -5,7 +5,7 @@
 
 mod folders;
 mod removal;
-pub use removal::voice_removal_path;
+pub use removal::{Product, library_roots};
 mod models;
 mod package;
 pub mod apps;

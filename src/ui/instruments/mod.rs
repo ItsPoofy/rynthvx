@@ -10,6 +10,7 @@ pub mod articulation;
 pub use articulation::toolbar as articulation_toolbar;
 mod manager;
 mod manager_card;
+mod removal;
 mod mixer;
 mod note;
 pub mod rewrite;

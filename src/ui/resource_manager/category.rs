@@ -43,6 +43,7 @@ pub fn dialogs(app: &mut App, ctx: &Context) {
         }
     }
     crate::ui::voice_library::dialogs(app, ctx);
+    crate::ui::product_removal::dialog(app, ctx);
 }
 
 pub fn search_products(

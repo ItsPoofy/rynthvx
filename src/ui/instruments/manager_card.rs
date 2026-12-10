@@ -150,6 +150,14 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, entry: &Entry, state: &mut State)
             let mut menu = child(ui, menu_rect, ui.id().with("instrument-actions"));
             resource_manager::more(&mut menu, crate::i18n::t("Manage Instruments"), |ui| {
                 resource_manager::details_action(ui, &mut state.expanded, &entry.selection.database_id);
+                ui.separator();
+                let removal = crate::ui::product_removal::Kind::Instrument;
+                if ui.add_enabled(!app.synthesis.instruments.is_scanning() && !crate::ui::product_removal::busy(ui.ctx()),
+                    Button::new(removal.menu_label())).clicked()
+                {
+                    super::removal::request(app, ui.ctx(), entry);
+                    ui.close();
+                }
             });
             let action_rect = Rect::from_min_max(rect.max - vec2(146., 36.), rect.max);
             let mut action = child(ui, action_rect, ui.id().with("load-instrument"));

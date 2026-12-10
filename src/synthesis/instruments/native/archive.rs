@@ -7,7 +7,7 @@ use std::{
     collections::HashMap,
     fs::File,
     io::Read,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
@@ -50,7 +50,9 @@ struct Resource {
 }
 pub struct Archive {
     pub(super) model_cache: super::model_cache::ModelCache,
-    file: Mutex<File>,
+    /// Opened for each resource read and closed after it, so a loaded model never
+    /// keeps its file open and the instrument can be deleted or replaced.
+    path: PathBuf,
     resources: ResourceIndex,
     programs: Mutex<HashMap<[u8; 16], Arc<Definition>>>,
     keys: [[u8; 32]; 5],
@@ -276,7 +278,7 @@ impl Archive {
         let (keys, resources) =
             Self::read_index(&header, &mut index[offset..], &layout, signed_profile)?;
         Ok(Self {
-            file: Mutex::new(file),
+            path: path.to_owned(),
             model_cache: Default::default(),
             resources,
             programs: Mutex::new(HashMap::new()),
@@ -401,10 +403,8 @@ impl Archive {
     pub fn read(&self, id: &[u8; 16]) -> Result<Vec<u8>> {
         let r = self.resource(id).ok_or("Resource absent from instrument model")?;
         let mut bytes = vec![0; r.size];
-        {
-            let mut file = self.file.lock().map_err(|_| "Instrument archive reader stopped")?;
-            archive_file::read_at(&mut file, r.offset, &mut bytes)?;
-        }
+        let mut file = File::open(&self.path).map_err(|e| e.to_string())?;
+        archive_file::read_at(&mut file, r.offset, &mut bytes)?;
         if r.region == 1 {
             decode_at(
                 &mut bytes,

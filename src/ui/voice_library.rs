@@ -16,7 +16,6 @@ pub(crate) use selector::{donor_picker, vocoder_picker};
 mod family_filter;
 mod vocal_modes;
 mod style_presets;
-mod removal;
 pub use style_presets::PresetLibrary;
 mod mode_controls;
 mod mode_knob;
@@ -37,7 +36,6 @@ pub use selector::popup;
 
 pub fn dialogs(app: &mut App, ctx: &Context) {
     style_presets::dialog(app, ctx);
-    removal::dialog(app, ctx);
 }
 
 fn selected_entry(app: &App) -> Option<&VoiceCatalogEntry> {
