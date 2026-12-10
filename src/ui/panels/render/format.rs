@@ -69,7 +69,11 @@ pub(super) fn show(ui: &mut Ui, config: &mut Extra) {
             },
         );
         ui.weak(crate::i18n::t("Aspiration Output"));
-        let mut aspiration = string(config, "aspirationFormat");
+        let mut aspiration = config
+            .get("aspirationFormat")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("noAspiration")
+            .to_owned();
         combo(
             ui,
             "aspiration-format",
