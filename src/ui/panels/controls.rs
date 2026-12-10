@@ -27,12 +27,22 @@ pub(crate) fn section(ui: &mut Ui, title: &str, content: impl FnOnce(&mut Ui)) {
 }
 
 pub(crate) fn field(ui: &mut Ui, text: &mut String) -> Response {
+    filled_field(ui, text, BORDER())
+}
+
+/// A field inside a popup or dialog. `BORDER` nearly matches the `DIALOG` fill, so an
+/// unfocused field would vanish; use the darker input fill the app's dialogs share.
+pub(crate) fn popup_field(ui: &mut Ui, text: &mut String) -> Response {
+    filled_field(ui, text, BACKGROUND())
+}
+
+fn filled_field(ui: &mut Ui, text: &mut String, fill: Color32) -> Response {
     ui.add_sized(
         vec2(ui.available_width(), 28.0),
         TextEdit::singleline(text)
             .vertical_align(Align::Center)
             .margin(vec2(7.0, 5.0))
-            .background_color(BORDER()),
+            .background_color(fill),
     )
 }
 

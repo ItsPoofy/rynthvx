@@ -68,7 +68,7 @@ pub(super) fn show(
                 )
                 .wrap(),
             );
-            let name = super::super::controls::field(ui, &mut draft.name);
+            let name = super::super::controls::popup_field(ui, &mut draft.name);
             if draft.focus_name {
                 name.request_focus();
                 draft.focus_name = false;
