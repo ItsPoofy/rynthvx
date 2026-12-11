@@ -40,7 +40,7 @@ fn prepare_owner_with_features(
     sv1_features: Option<&crate::synthesis::voice::Sv1VoiceFeatures>,
 ) -> Result<PreparedPhrase> {
     let mut clean=input.clone();
-    super::voice_options::for_render(&mut clean.voice, family);
+    super::render_input::for_voice(&mut clean, family);
     if family == VoiceFamily::Sv1 {
         super::sv1::inherit_voice_properties(&mut clean.voice);
         super::sv1::inherit_note_defaults(&mut clean);
@@ -119,7 +119,7 @@ impl ExplicitScore {
     ) -> Result<Self> {
         let local_errors=crate::synthesis::plan::note_issues::for_input(input);
         let mut clean=crate::synthesis::plan::note_issues::muted(input,&local_errors);
-        super::voice_options::for_render(&mut clean.voice, family);
+        super::render_input::for_voice(&mut clean, family);
         // Edits this voice cannot use fail their own note, not the whole group.
         let mut note_failures = std::collections::BTreeMap::new();
         for note in &mut clean.notes {

@@ -19,6 +19,7 @@ pub(crate) mod vietnamese;
 mod types;
 mod voice_binding;
 mod voice_options;
+mod render_input;
 
 pub use lyrics::LyricFrontend;
 pub use pronunciation::special::spelling as dictionary_spelling;
