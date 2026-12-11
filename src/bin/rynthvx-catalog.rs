@@ -17,7 +17,8 @@ fn instruments(args: impl Iterator<Item=std::ffi::OsString>) -> Result<(),String
         }
     }
     let root = args.next().map(PathBuf::from).ok_or("Expected an instrument discovery directory")?;
-    let catalog = instruments::scan_directory(root, settings.accept_any_v4_signature)?;
+    settings.sources.push(root);
+    let catalog = instruments::scan_with_settings(&settings)?;
     let Some(id) = args.next() else {
         println!("{}",serde_json::to_string(&catalog).map_err(|e| e.to_string())?);
         return Ok(());

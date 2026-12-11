@@ -40,7 +40,12 @@ pub fn validate_waveform(path: &std::path::Path, accept_any_v4_signature: bool,
 
 pub fn scan_directory(root: PathBuf, accept_any_v4_signature: bool) -> Result<Catalog, String> {
     let settings = InstrumentSettings {sources:vec![root],accept_any_v4_signature,..Default::default()};
-    native::scan(&settings,std::sync::Arc::default())
+    scan_with_settings(&settings)
+}
+
+/// Discover banks and report availability for the configured performance mode.
+pub fn scan_with_settings(settings: &InstrumentSettings) -> Result<Catalog, String> {
+    native::scan(settings, std::sync::Arc::default())
 }
 
 pub struct InstrumentPreview {
