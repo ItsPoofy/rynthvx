@@ -53,19 +53,19 @@ pub(super) fn materialize(
         }
 
         // Divide a note evenly between its nuclei when evenSyllableDuration
-        // is on. Codas (-i, -u, -N) are nuclei too: "na-i" over 433 frames is
-        // allocated 217/216, not left to the duration model.
+        // is on. Mandarin and Cantonese codas stay with their vowel so the
+        // duration model can allocate the rhyme, including linked sustains.
+        // Other languages retain their existing coda timing units.
         let mut nuclei = Vec::new();
         for (i, phone) in phones.iter().enumerate() {
-            let resolved = tree.resolve_phone_alphabet(&phone.language, &phone.token,phone.xsampa)?;
-            let silent = changed && (matches!(phone.token.as_str(), "sil" | "pau")
-                || matches!(resolved.source_class, Some("silence" | "breath")));
-            // Raw lexicon codas carry no class until phone conversion.
-            let coda = matches!(
-                crate::synthesis::voice::model_phone_symbol(&phone.token).unwrap_or(&phone.token),
-                "-i" | "-u" | "-N"
-            );
-            if silent || coda || matches!(resolved.source_class, Some("vowel" | "diphthong" | "coda")) {
+            let resolved =
+                tree.resolve_phone_alphabet(&phone.language, &phone.token, phone.xsampa)?;
+            let silent = changed
+                && (matches!(phone.token.as_str(), "sil" | "pau")
+                    || matches!(resolved.source_class, Some("silence" | "breath")));
+            let symbol =
+                crate::synthesis::voice::model_phone_symbol(&phone.token).unwrap_or(&phone.token);
+            if silent || timing_nucleus(language, resolved.source_class, symbol) {
                 nuclei.push(i);
             }
         }
@@ -80,4 +80,90 @@ pub(super) fn materialize(
         output.push(rest);
     }
     Ok(output)
+}
+
+fn timing_nucleus(language: Language, class: Option<&str>, symbol: &str) -> bool {
+    matches!(class, Some("vowel" | "diphthong"))
+        // Raw lexicon codas can carry no class until phone conversion.
+        || (!matches!(language, Language::Mandarin | Language::Cantonese)
+            && (class == Some("coda") || matches!(symbol, "-i" | "-u" | "-N")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn nuclei(language: Language, phones: &[(&str, &str)]) -> Vec<usize> {
+        phones
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &(symbol, class))| {
+                timing_nucleus(language, Some(class), symbol).then_some(i)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn cantonese_rhymes_do_not_reserve_half_the_note_for_a_coda() {
+        for coda in [":k_}", ":p_}", ":t_}", ":N", ":n", ":m", ":i", ":u"] {
+            assert_eq!(
+                nuclei(
+                    Language::Cantonese,
+                    &[("j", "semivowel"), ("9", "vowel"), (coda, "coda"),]
+                ),
+                vec![1],
+                "coda {coda}"
+            );
+        }
+        assert_eq!(nuclei(Language::Cantonese, &[("N=", "vowel")]), vec![0]);
+    }
+
+    #[test]
+    fn mandarin_nasal_finals_stay_with_the_vowel() {
+        for coda in ["N", ":n"] {
+            assert_eq!(
+                nuclei(
+                    Language::Mandarin,
+                    &[("sh", "fricative"), ("a", "vowel"), (coda, "coda"),]
+                ),
+                vec![1]
+            );
+        }
+    }
+
+    #[test]
+    fn japanese_moraic_codas_keep_their_timing_units() {
+        assert_eq!(
+            nuclei(
+                Language::Japanese,
+                &[("n", "nasal"), ("a", "vowel"), ("-i", "coda"),]
+            ),
+            vec![1, 2]
+        );
+        assert!(timing_nucleus(Language::Japanese, None, "-N"));
+    }
+
+    #[test]
+    fn multiple_vowel_nuclei_still_partition_the_note() {
+        for language in [Language::Mandarin, Language::Cantonese] {
+            assert_eq!(
+                nuclei(
+                    language,
+                    &[("a", "vowel"), ("n", "coda"), ("ai", "diphthong"),]
+                ),
+                vec![0, 2]
+            );
+        }
+    }
+
+    #[test]
+    fn english_coda_partitioning_is_unchanged() {
+        assert_eq!(
+            nuclei(
+                Language::English,
+                &[("f", "fricative"), ("uh", "vowel"), ("ll", "coda"),]
+            ),
+            vec![1, 2]
+        );
+    }
 }
