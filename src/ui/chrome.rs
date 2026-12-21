@@ -390,6 +390,9 @@ pub fn shortcuts(app: &mut App, ctx: &Context) {
     if ctx.egui_wants_keyboard_input() || app.lyric.is_some() {
         return;
     }
+    if super::scripts::handle_shortcut(app, ctx) {
+        return;
+    }
     let bindings = app.preferences.shortcuts.clone();
     let command = |key, modifiers| bindings.consume(ctx, key, modifiers);
     // COMMAND is ⌘ on macOS and Ctrl elsewhere; matching the platform's

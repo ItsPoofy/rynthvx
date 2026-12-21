@@ -115,15 +115,20 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         pos2(rect.left(), header.bottom() + time_height),
         pos2(body.left(), body.bottom()),
     );
+    let scroll_id = Id::new("track-scroll");
     let vertical = if app.view_pan.is_active() {
         pan.y
     } else if ui.rect_contains_pointer(header_scroll) {
-
-        wheel_delta(ui, header_scroll.height()).y
+        let delta = wheel_delta(ui, header_scroll.height()).y;
+        let offset = ui.ctx().data(|d| d.get_temp::<f32>(scroll_id).unwrap_or_default());
+        if super::track_header::scroll_volume(app, ui, header_scroll, offset, delta) {
+            0.0
+        } else {
+            delta
+        }
     } else {
         scroll(ui, &response, body, &mut app.view.arrangement,2.0..=100.0, &app.preferences.editor)
     };
-    let scroll_id = Id::new("track-scroll");
     let viewport_height = (body.height() - time_height).max(0.0);
     let tracks_height = app.editor.project.tracks.len() as f32 * 56.0;
     let trailing_space = 56.0_f32.min(viewport_height * 0.5);
