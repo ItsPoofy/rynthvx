@@ -86,7 +86,9 @@ pub(super) fn prepare_acoustics_with_host(
         crate::synthesis::engine::articulation::restore(&mut prepared_phrase, &mut duration)?;
         crate::synthesis::score::gaps::publish(&prepared_phrase, &mut duration, voice.phoneme_model()?)?;
         crate::synthesis::score::vietnamese::apply_timing(&prepared_phrase, &mut duration, voice.phoneme_model()?)?;
-        crate::synthesis::score::phonemes::apply(&prepared_phrase,&mut duration)?;
+    }
+    if matches!(voice.family, VoiceFamily::Sv1 | VoiceFamily::Sv2) {
+        crate::synthesis::score::phonemes::apply(&prepared_phrase, &mut duration)?;
     }
     crate::synthesis::advanced_dictionary::prosody::duration(&mut prepared_phrase,&mut duration);
     let phrase = &prepared_phrase;

@@ -102,6 +102,7 @@ fn prepare_owner_with_features(
         phrase.sv1_features = features.clone();
     }
     phrase.pitch_controls = super::PreparedPitchControls::new(&clean, family == VoiceFamily::Sv1)?;
+    phrase.phoneme_controls = super::phonemes::from_owner(&clean)?;
     if family == VoiceFamily::Sv1 {
         phrase.sv1_controls = Some(super::sv1::Sv1Controls::new(input, &phrase)?);
     }
@@ -117,7 +118,7 @@ fn prepare_owner_with_features(
     phrase.voice_parameters=crate::synthesis::parameters::VoiceParameters::from_input(&clean.voice)?;
     phrase.experimental_dds_expression=family==VoiceFamily::Sv1
         || (family!=VoiceFamily::Sv2 && input.experiments.settings.active(input.experiments.settings.dds_controls));
-    phrase.phoneme_controls=super::phonemes::from_owner(&clean)?;
+
     super::vietnamese::quiet_breaths(&mut phrase);
     phrase.unison=crate::synthesis::unison::UnisonSettings::from_input(&clean.voice)?;
     Ok(phrase)
