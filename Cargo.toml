@@ -50,6 +50,11 @@ blowfish = { version = "=0.10.0", features = ["zeroize"] }
 zeroize = { version = "=1.9.1", features = ["alloc"] }
 midly = { version = "=0.5.3", default-features = false, features = ["std", "strict"] }
 trash = "=5.4.0"
+zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
+roxmltree = "0.20"
+encoding_rs = "0.8"
+anyhow = "1"
+serde-saphyr = { version = "3.1.0", default-features = false, features = ["serialize", "deserialize"] }
 
 [target.'cfg(windows)'.dependencies]
 wgpu = { version = "=30.0.1", default-features = false, features = ["dx12", "vulkan"] }
