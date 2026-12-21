@@ -65,7 +65,12 @@ pub(super) fn materialize(
                     || matches!(resolved.source_class, Some("silence" | "breath")));
             let symbol =
                 crate::synthesis::voice::model_phone_symbol(&phone.token).unwrap_or(&phone.token);
-            if silent || timing_nucleus(language, resolved.source_class, symbol) {
+            let nucleus = if phone.xsampa {
+                resolved.is_timing_nucleus(true)
+            } else {
+                timing_nucleus(language, resolved.source_class, symbol)
+            };
+            if silent || nucleus {
                 nuclei.push(i);
             }
         }
