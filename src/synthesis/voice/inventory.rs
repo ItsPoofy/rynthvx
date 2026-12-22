@@ -214,11 +214,6 @@ impl VoiceInventory {
         }
         let nofs_files = super::nofs::paths(directory)?;
         if !nofs_files.is_empty() {
-            if nofs_files.len() != 1 {
-                return Err(VoiceError::new(
-                    "The SV1 directory contains multiple voices; select an exact revision from the voice list",
-                ));
-            }
             let has_dnni = fs::read_dir(directory)?.try_fold(false, |found, entry| {
                 let path = entry?.path();
                 Ok::<_, std::io::Error>(
@@ -234,7 +229,10 @@ impl VoiceInventory {
                     "The directory contains both SV1 and SV2 models; select an exact voice file or revision directory",
                 ));
             }
-            return Self::load_source(&nofs_files[0]);
+            if nofs_files.len() == 1 {
+                return Self::load_source(&nofs_files[0]);
+            }
+            return Self::load_source(&super::catalog::preferred_nofs(&nofs_files)?);
         }
         let context = FormatContext::dnni_v3();
         let mut paths = fs::read_dir(directory)?
@@ -257,10 +255,10 @@ impl VoiceInventory {
             standard:None,
             database_id: directory
                 .parent()
-                .and_then(Path::file_name)
-                .and_then(|name| name.to_str())
-                .unwrap_or_default()
-                .to_owned(),
+                .and_then(super::bank_id)
+                .map(|id| id.to_string())
+                .unwrap_or_else(|| directory.parent().and_then(Path::file_name)
+                    .unwrap_or_default().to_string_lossy().into_owned()),
             directory: directory.to_owned(),
             files: Vec::new(),
             configuration: None,
