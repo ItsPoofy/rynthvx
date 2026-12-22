@@ -117,6 +117,12 @@ pub(super) fn resolve_owner(notes: &[&NoteInput], inherited: Language,
     let input = migrated_input.as_ref();
     let mut normalized = notes.iter().map(|note| (*note).clone()).collect::<Vec<_>>();
     for note in &mut normalized {
+        if family == crate::synthesis::voice::VoiceFamily::Sv1
+            && note.lyrics.trim().is_empty()
+            && note.phonemes.trim().is_empty()
+        {
+            note.lyrics = ".sil".into();
+        }
         if !note.phonemes.is_empty() && note.extensions.get("rynthvLegacyPhonemes")
             .and_then(serde_json::Value::as_str) == Some(note.phonemes.as_str())
             && frontend.supports_xsampa()
