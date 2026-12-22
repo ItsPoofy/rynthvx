@@ -77,14 +77,7 @@ impl PitchTransform {
                 },
             );
         }
-        Ok(Self(
-            models,
-            if bank.profile.encoder_only {
-                22050.0
-            } else {
-                24000.0
-            },
-        ))
+        Ok(Self(models, bank.profile.nyquist))
     }
     pub fn apply(
         &self,
