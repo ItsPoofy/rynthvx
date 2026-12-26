@@ -253,6 +253,24 @@ impl PreparedVoice {
         Ok(self.find_model(role)?.tree.as_ref())
     }
 
+    /// Identify the model actually selected after bank-local and shared-pool
+    /// resolution. The fingerprint covers the authenticated resource index.
+    pub(crate) fn duration_diagnostics(&self) -> serde_json::Value {
+        if self.uses_independent_timing() {
+            return serde_json::json!({"kind": "independent"});
+        }
+        let Some((file, model)) = self.files.iter().find_map(|file| {
+            file.trees.iter().find(|model| model.role == "duration").map(|model| (file, model))
+        }) else {
+            return serde_json::Value::Null;
+        };
+        serde_json::json!({
+            "kind": "native",
+            "file": file.name,
+            "source_fingerprint": super::hex(&model.tree.source_fingerprint()),
+        })
+    }
+
     pub(crate) fn shared_model(&self, role: &str) -> Result<Arc<PreparedTree>> {
         if role == "vocoder" && let Some(model) = &self.vocoder_override { model.validate_current()?; return Ok(Arc::clone(&model.tree)); }
         Ok(Arc::clone(&self.find_model(role)?.tree))
