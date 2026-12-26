@@ -138,6 +138,10 @@ pub(crate) fn prepared(
             hash.update(model(voice.model(role)?)?);
         }
     }
+    if voice.family == super::VoiceFamily::Sv2 {
+        // Renders cached before the held vocoder tail end in a pop.
+        hash.update(b"r3-vocoder-tail-v1");
+    }
     resource(&mut hash, dictionaries)?;
     bytes(&mut hash, conversion.unwrap_or_default().as_bytes());
     Ok(super::hex(&hash.finalize()))
