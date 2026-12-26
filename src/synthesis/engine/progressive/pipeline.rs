@@ -182,8 +182,7 @@ impl Pipeline {
         self.input.take();
         self.output.take();
         if let Some(worker) = self.worker.take() {
-
-            let _ = worker.join();
+            join_worker(worker);
         }
     }
 }
@@ -192,6 +191,19 @@ impl Drop for Pipeline {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+fn join_worker(worker: JoinHandle<()>) {
+    if rayon::current_thread_index().is_some() {
+        // The worker may be waiting on inference scheduled on this same pool.
+        // Yield to that work rather than detach a worker or block a pool thread.
+        while !worker.is_finished() {
+            if matches!(rayon::yield_now(), Some(rayon::Yield::Idle)) {
+                thread::yield_now();
+            }
+        }
+    }
+    let _ = worker.join();
 }
 
 fn worker_stopped() -> VoiceError {
