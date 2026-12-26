@@ -93,6 +93,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             && !app.view_pan.is_active(),
         app.preferences.follow_playhead_continuous,
     );
+    super::navigation::reveal_lyric_focus(app, canvas);
     super::background::draw(app, ui, canvas);
     super::keyboard::show(app, ui, all, canvas);
     super::scale_guide::draw_tonic_lines(app, ui, canvas);
@@ -332,13 +333,8 @@ fn interaction(
         app.commit_lyric();
         if let Some((reference, note)) = hit {
             app.editor.select_reference(app.editor.track, reference.id);
-            if ui.input(|i| i.modifiers.ctrl || i.modifiers.shift) {
-                if !app.editor.selected.remove(&note.id) {
-                    app.editor.selected.insert(note.id);
-                }
-            } else {
-                app.editor.selected = BTreeSet::from([note.id]);
-            }
+            let modifiers = ui.input(|i| i.modifiers);
+            app.editor.click_note(note.id, modifiers.ctrl || modifiers.command, modifiers.shift);
         } else if !ui.input(|i| i.modifiers.ctrl || i.modifiers.shift)
             && let Some(gap) = super::silence_indicators::hit(
                 &super::silence_indicators::collect(app, canvas, groups),
