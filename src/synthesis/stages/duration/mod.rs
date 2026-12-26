@@ -3,6 +3,7 @@ pub(crate) mod context;
 pub(crate) mod encoding;
 pub mod frontend;
 mod heads;
+mod natural;
 pub(crate) mod provider;
 mod sampling;
 pub(crate) mod separators;
