@@ -1,5 +1,5 @@
 use super::SynthesisSettings;
-use crate::{model::PhonemeFormat, synthesis::voice::{VoiceCatalogEntry, VoiceConfiguration, VoiceFamily, VoiceRevision}};
+use crate::{model::{Language, PhonemeFormat}, synthesis::voice::{VoiceCatalogEntry, VoiceConfiguration, VoiceFamily, VoiceRevision}};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -26,7 +26,7 @@ impl PhonemeVersion {
             .ok_or_else(||format!("{}: {}",config.version,crate::i18n::t("PHONEME_DATA_REQUIRED")))
     }
     pub fn format(self)->PhonemeFormat {match self {
-        Self::R3Ai2Earlier|Self::R3Ai2Beta2041=>PhonemeFormat::Original,
+        Self::R2Ai|Self::R3Ai2Earlier|Self::R3Ai2Beta2041=>PhonemeFormat::Original,
         Self::R3Ai2|Self::R3Ai2Beta2051|Self::R3Ai2Beta2052=>PhonemeFormat::System,
         _=>PhonemeFormat::Auto,
     }}
@@ -62,7 +62,17 @@ impl PhonemeData {
     /// when the user selected the parent application directory.
     pub fn resolve(&self, version: PhonemeVersion) -> Option<PathBuf> {
         let configured = self.get(version)?;
-        Some(resolve_phoneme_directory(version, configured))
+        let resolved = resolve_phoneme_directory(version, configured);
+        // Keep explicitly configured old text catalogues, but never fall back to an AI2-only folder.
+        if version == PhonemeVersion::R2Ai
+            && !has_phoneme_files(version, &resolved)
+            && !Language::ALL.into_iter().any(|language| {
+                resolved.join(format!("{}.txt", language.phone_set())).is_file()
+            })
+        {
+            return None;
+        }
+        Some(resolved)
     }
 
     pub fn set(&mut self,version:PhonemeVersion,path:Option<PathBuf>) {let field=match version {
@@ -101,6 +111,11 @@ fn has_phoneme_files(version: PhonemeVersion, directory: &Path) -> bool {
     }
     if prefers_v2_data(version) {
         return directory.join("phoneme-table.tsv").is_file();
+    }
+    if version == PhonemeVersion::R2Ai {
+        return Language::ALL.into_iter().any(|language| {
+            directory.join(format!("{}-phones.txt", language.phone_set())).is_file()
+        });
     }
     if version == PhonemeVersion::R2AiFlat {
         return [
