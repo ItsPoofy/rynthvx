@@ -135,6 +135,10 @@ pub(crate) fn prepared(
         if role == "duration" && voice.uses_independent_timing() {
             independent_duration(&mut hash)?;
         } else {
+            if role == "duration" && voice.family == super::VoiceFamily::Sv2 {
+                // Renders cached before rule-based timing hold evenly split notes.
+                hash.update(b"r3-natural-timing-v1");
+            }
             hash.update(model(voice.model(role)?)?);
         }
     }

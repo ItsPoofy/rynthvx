@@ -194,6 +194,9 @@ pub fn postprocess(
     raw_scalar: &[f32],
 ) -> Result<Vec<PhoneDuration>> {
 
+    if super::natural::is_flat(raw_scalar) {
+        return allocate(records, &super::natural::logits(tree, records, 0.0)?);
+    }
     let allocation_scalar = sv2_allocation_scalars(raw_scalar);
     postprocess_biased(tree, records, &allocation_scalar, FRONTEND_TYPE, Some(OBSTRUENT_BIAS))
 }
@@ -228,10 +231,14 @@ pub fn postprocess_controlled(
     let indices = super::separators::indices(records);
     let scalars: Vec<_> = indices.iter().map(|&index| prediction.scalars[index]).collect();
     let filtered = super::separators::filtered(records);
-    let allocated = postprocess_biased(
-        tree, &filtered, &sv2_allocation_scalars(&scalars), FRONTEND_TYPE,
-        Some(OBSTRUENT_BIAS + adjustment),
-    )?;
+    let allocated = if super::natural::is_flat(&scalars) {
+        allocate(&filtered, &super::natural::logits(tree, &filtered, control)?)?
+    } else {
+        postprocess_biased(
+            tree, &filtered, &sv2_allocation_scalars(&scalars), FRONTEND_TYPE,
+            Some(OBSTRUENT_BIAS + adjustment),
+        )?
+    };
     super::separators::allocations(records, allocated)
 }
 
@@ -293,11 +300,19 @@ fn postprocess_biased(
             }
         }
     }
-    let mut output = Vec::with_capacity(count);
+    allocate(records, &transformed)
+}
+
+/// Divide each record between its phonemes, then apply manual onset offsets.
+fn allocate(records: &[DurationRecord], logits: &[f32]) -> Result<Vec<PhoneDuration>> {
+    if records.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut output = Vec::with_capacity(logits.len());
     let mut cursor = 0;
     for (record_index, record) in records.iter().enumerate() {
         let (step, seconds) = record.timing()?;
-        let scalars = &transformed[cursor..cursor + record.phones.len()];
+        let scalars = &logits[cursor..cursor + record.phones.len()];
         cursor += record.phones.len();
         if scalars.is_empty() {
             continue;
