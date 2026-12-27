@@ -29,6 +29,7 @@ pub(super) fn run(
     dictionaries: PathBuf,
     phone_conversion: Option<PathBuf>,
     duration_key_override: Option<u64>,
+    duration_model: Option<crate::synthesis::settings::DurationModel>,
     r2_vocoder_required: bool,
     r2_vocoder_source: Option<crate::synthesis::voice::VocoderSource>,
     commands: Receiver<Command>,
@@ -48,7 +49,7 @@ pub(super) fn run(
         }
     };
     let started = Instant::now();
-    let inventory=match VoiceInventory::load_with_vocoder(&path, r2_vocoder_required, r2_vocoder_source.as_ref()) {
+    let inventory=match VoiceInventory::load_with_vocoder(&path, r2_vocoder_required, r2_vocoder_source.as_ref(), duration_model) {
         Ok(inventory)=>inventory,
         Err(error)=>{
             let _=events.send(Event::Voice {state:VoiceState::Failed(error.to_string()),elapsed:started.elapsed()});
@@ -118,7 +119,10 @@ pub(super) fn run(
     let context = frontend.and_then(|lexicon| {
         loading_checkpoint()?;
         let identity = if voice.family.requires_identity() {
-            Some(duration_key_override.unwrap_or(0))
+            Some(match duration_key_override {
+                Some(identity) => identity,
+                None => voice::session_identity::saved_identity(&name, voice.family.model_version())?,
+            })
         } else {
             None
         };

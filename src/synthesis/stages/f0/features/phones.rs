@@ -60,9 +60,11 @@ impl FeatureNetwork<'_> {
                 for phone in phones {
                     let resolved = self.tree.resolve_phone_alphabet(&phone.language, &phone.token,phone.xsampa)?;
                     vowels.push(matches!(resolved.source_class,Some("vowel"|"diphthong")));
-                    let chinese_coda = resolved.source_class == Some("coda")
-                        && matches!(phone.language.as_str(), "mandarin" | "cantonese");
-                    split_nuclei.push(!chinese_coda && resolved.is_timing_nucleus(phone.xsampa));
+                    let split = match resolved.source_class {
+                        Some("coda") => !phone.xsampa && Language::parse(&phone.language) == Some(Language::Japanese),
+                        _ => resolved.is_timing_nucleus(phone.xsampa),
+                    };
+                    split_nuclei.push(split);
                     ids.push(resolved.unified_phone_index);
                     language_ids.push(resolved.language_index);
                 }
@@ -94,7 +96,7 @@ impl FeatureNetwork<'_> {
                     vowels.push(is_vowel);
                     let raw = crate::synthesis::voice::model_phone_symbol(token).unwrap_or(token);
                     let is_coda = !phone.xsampa
-                        && !matches!(language, Language::Mandarin | Language::Cantonese)
+                        && language == Language::Japanese
                         && matches!(raw, "-i" | "-u" | "-N" | "-ii" | "-uu" | "-NN");
                     split_nuclei.push(is_vowel || is_coda);
                     values.extend(row);

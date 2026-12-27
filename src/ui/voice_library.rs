@@ -10,6 +10,7 @@ mod tuning;
 mod sv1_defaults;
 mod paths;
 mod duration_key;
+mod duration_model;
 mod engine_tag;
 pub(crate) mod selector;
 pub(crate) use selector::{donor_picker, vocoder_picker};

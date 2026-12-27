@@ -90,6 +90,10 @@ pub(super) fn partition_coda(
             let slice_frames: usize = slice_phones.iter().map(|p| p.frames).sum();
             let mut sub = note.clone();
             sub.phones = slice_phones.iter().map(|p| p.token.clone()).collect();
+            if part_i != 0 {
+                sub.leading_gap_seconds = 0.0;
+                sub.gap_prefix.clear();
+            }
             sub.gap_suffix = slice.end - suffix_start.clamp(slice.start, slice.end);
             if use_parent_duration {
                 sub.parts = parts as u32;

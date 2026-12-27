@@ -52,10 +52,8 @@ pub(super) fn materialize(
             continue;
         }
 
-        // Divide a note evenly between its nuclei when evenSyllableDuration
-        // is on. Mandarin and Cantonese codas stay with their vowel so the
-        // duration model can allocate the rhyme, including linked sustains.
-        // Other languages retain their existing coda timing units.
+        // A sustain extends the final timing unit. Keep the final consonant
+        // with its vowel unless it occupies a separate Japanese mora.
         let mut nuclei = Vec::new();
         for (i, phone) in phones.iter().enumerate() {
             let resolved =
@@ -90,7 +88,7 @@ pub(super) fn materialize(
 fn timing_nucleus(language: Language, class: Option<&str>, symbol: &str) -> bool {
     matches!(class, Some("vowel" | "diphthong"))
         // Raw lexicon codas can carry no class until phone conversion.
-        || (!matches!(language, Language::Mandarin | Language::Cantonese)
+        || (language == Language::Japanese
             && (class == Some("coda") || matches!(symbol, "-i" | "-u" | "-N")))
 }
 
@@ -162,13 +160,13 @@ mod tests {
     }
 
     #[test]
-    fn english_coda_partitioning_is_unchanged() {
+    fn english_codas_stay_with_the_vowel() {
         assert_eq!(
             nuclei(
                 Language::English,
                 &[("f", "fricative"), ("uh", "vowel"), ("ll", "coda"),]
             ),
-            vec![1, 2]
+            vec![1]
         );
     }
 }
