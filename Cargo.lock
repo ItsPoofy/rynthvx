@@ -3534,6 +3534,7 @@ dependencies = [
  "midir",
  "midly",
  "num-bigint",
+ "open",
  "rayon",
  "rfd",
  "roxmltree",

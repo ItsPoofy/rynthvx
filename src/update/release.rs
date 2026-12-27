@@ -23,6 +23,7 @@ pub const FILE: &str = "RynthVX-macos-x86_64.pkg";
 #[derive(Deserialize)]
 struct Release {
     tag_name: String,
+    body: Option<String>,
     draft: bool,
     prerelease: bool,
     assets: Vec<Asset>,
@@ -35,6 +36,7 @@ struct Asset {
 }
 pub struct Update {
     pub version: Version,
+    pub notes: String,
     size: u64,
     digest: String,
 }
@@ -102,10 +104,11 @@ pub fn latest() -> Result<Option<Update>, String> {
             .ok_or("Invalid release tag")?,
     )
     .map_err(|e| e.to_string())?;
+    let current = Version::parse(env!("CARGO_PKG_VERSION")).unwrap();
     if release.draft
         || release.prerelease
         || !version.pre.is_empty()
-        || version <= Version::parse(env!("CARGO_PKG_VERSION")).unwrap()
+        || version < current
     {
         return Ok(None);
     }
@@ -124,6 +127,7 @@ pub fn latest() -> Result<Option<Update>, String> {
     }
     Ok(Some(Update {
         version,
+        notes: release.body.unwrap_or_default(),
         size: asset.size,
         digest,
     }))

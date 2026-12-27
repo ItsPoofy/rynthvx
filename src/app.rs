@@ -428,7 +428,7 @@ impl App {
             self.perform_file(action, ctx);
         }
     }
-    fn perform_file(&mut self, action: FileAction, ctx: &Context) {
+    pub(crate) fn perform_file(&mut self, action: FileAction, ctx: &Context) {
         self.scripts.stop();
         self.instrument_rewrite=None;
         self.project_import=None;
