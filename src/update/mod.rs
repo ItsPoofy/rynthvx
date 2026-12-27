@@ -1,4 +1,5 @@
 mod install;
+mod plugin;
 mod release;
 
 use crate::{
@@ -29,10 +30,11 @@ pub(crate) struct Updater {
     downloading: bool,
     manual: bool,
     ready: Option<tempfile::TempDir>,
+    waiting_for_host: bool,
 }
 enum Event {
     Checked(Option<release::Update>),
-    Downloaded(tempfile::TempDir),
+    Downloaded(tempfile::TempDir, bool),
 }
 
 fn now() -> u64 {
@@ -100,7 +102,10 @@ impl Updater {
             }
             Ok(Event::Checked(None)) => self.message = Some(t("RynthVX is up to date.").into()),
             Err(error) => self.message = Some(error),
-            Ok(Event::Downloaded(dir)) => return Some(dir),
+            Ok(Event::Downloaded(dir, in_use)) => {
+                self.waiting_for_host = in_use;
+                return Some(dir);
+            }
         }
         None
     }
@@ -145,7 +150,7 @@ pub(crate) fn dialog(app: &mut App, ctx: &Context) {
     if let Some(dir) = updater.poll(ctx) {
         updater.ready = Some(dir);
     }
-    if updater.ready.is_some() {
+    if updater.ready.is_some() && !updater.waiting_for_host {
         if app.editor.dirty() {
             use crate::ui::prompt::{Choice, unsaved};
             match unsaved(ctx, t("Update and restart")) {
@@ -180,13 +185,22 @@ pub(crate) fn dialog(app: &mut App, ctx: &Context) {
     }
     let mut dismiss = false;
     let mut download = false;
+    let mut retry = false;
     let modal = Modal::new(Id::new("updates"))
         .frame(crate::ui::prompt::form_frame())
         .show(ctx, |ui| {
             ui.set_width(410.);
             ui.heading(t("Check for Updates"));
             ui.add_space(10.);
-            if let Some(update) = &updater.offer {
+            if updater.waiting_for_host {
+                ui.label(t(
+                    "The RynthVX plug-in is in use. Close its host, then try again.",
+                ));
+                ui.horizontal(|ui| {
+                    retry = ui.button(t("Try again")).clicked();
+                    dismiss = ui.button(t("Cancel")).clicked();
+                });
+            } else if let Some(update) = &updater.offer {
                 ui.strong(format!("RynthVX {}", update.version));
                 let reinstall = update.version.to_string() == env!("CARGO_PKG_VERSION");
                 if reinstall {
@@ -218,7 +232,11 @@ pub(crate) fn dialog(app: &mut App, ctx: &Context) {
                             }
                         }
                     });
-                ui.label(t("Close your DAW before installing the update."));
+                if plugin {
+                    ui.label(t(
+                        "The RynthVX plug-in is in use. Close its host before installing.",
+                    ));
+                }
                 ui.add_space(8.);
                 ui.horizontal_wrapped(|ui| {
                     if plugin {
@@ -282,8 +300,14 @@ pub(crate) fn dialog(app: &mut App, ctx: &Context) {
         });
     if download && let Some(update) = updater.offer.take() {
         updater.downloading = true;
-        updater.run(ctx, move || update.download().map(Event::Downloaded));
+        updater.run(ctx, move || check_host(update.download()?));
+    } else if retry && let Some(dir) = updater.ready.take() {
+        updater.waiting_for_host = false;
+        updater.downloading = true;
+        updater.run(ctx, move || check_host(dir));
     } else if dismiss || (modal.should_close() && !updater.downloading) {
+        updater.ready = None;
+        updater.waiting_for_host = false;
         updater.offer = None;
         updater.message = None;
         updater.visible = false;
@@ -292,4 +316,8 @@ pub(crate) fn dialog(app: &mut App, ctx: &Context) {
         }
         ctx.request_repaint();
     }
+}
+
+fn check_host(dir: tempfile::TempDir) -> Result<Event, String> {
+    Ok(Event::Downloaded(dir, plugin::in_use()?))
 }

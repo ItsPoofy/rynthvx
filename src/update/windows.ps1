@@ -10,7 +10,7 @@ try {
         }
     }
     $setup = Start-Process -Verb RunAs -FilePath $env:RVX_SETUP -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /COMPONENTS=$components" -WindowStyle Hidden -Wait -PassThru
-    if ($setup.ExitCode -ne 0) { throw "Installer exited with code $($setup.ExitCode). Close your DAW and retry." }
+    if ($setup.ExitCode -ne 0) { throw "Installer exited with code $($setup.ExitCode)." }
     $launch = "$env:ProgramFiles\RynthVX\rynthvx.exe"
 } catch {
     (New-Object -ComObject WScript.Shell).Popup($_.Exception.Message, 0, 'RynthVX update failed', 16)
