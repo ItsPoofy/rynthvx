@@ -118,14 +118,11 @@ fn has_phoneme_files(version: PhonemeVersion, directory: &Path) -> bool {
         });
     }
     if version == PhonemeVersion::R2AiFlat {
-        return [
-            "japanese-romaji-phones.data",
-            "english-arpabet-phones.data",
-            "japanese-romaji-phones.txt",
-            "phoneme-table.tsv",
-        ]
-        .iter()
-        .any(|name| directory.join(name).is_file());
+        return Language::ALL.into_iter().any(|language| {
+            let phones = language.phone_set();
+            directory.join(format!("{phones}-phones.txt")).is_file()
+                || directory.join(format!("{phones}-phones.data")).is_file()
+        });
     }
     if matches!(version, PhonemeVersion::R1Std | PhonemeVersion::R2Std) {
         return has_std_table(directory, version == PhonemeVersion::R1Std);
@@ -236,6 +233,24 @@ mod tests {
     use super::*;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn flat_uses_native_tables_even_if_an_ai2_directory_comes_first() {
+        let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("rynthvx-flat-native-{}-{unique}", std::process::id()));
+        let native = root.join("clf-data");
+        let system = root.join("clf-data2");
+        fs::create_dir_all(&native).unwrap();
+        fs::create_dir_all(&system).unwrap();
+        fs::write(system.join("phoneme-table.tsv"), b"table").unwrap();
+        fs::write(native.join("english-arpabet-phones.txt"), b"native").unwrap();
+        let settings = SynthesisSettings {
+            phoneme_sources: vec![system, native.clone()],
+            ..Default::default()
+        };
+        assert_eq!(settings.resolve_or_discover_phoneme_directory(PhonemeVersion::R2AiFlat), Some(native));
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn resolve_steps_into_clf_data_when_pointed_at_install_root() {

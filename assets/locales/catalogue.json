@@ -3535,7 +3535,17 @@
     "Vocal export stopped unexpectedly": "Vocal export stopped unexpectedly",
     "Choose a .{extension} file for {label}.": "Choose a .{extension} file for {label}.",
     "No vocal notes found. For unlabelled MIDI or MusicXML, use Import and choose Voice for the melody.": "No vocal notes found. For unlabelled MIDI or MusicXML, use Import and choose Voice for the melody.",
-    "Vocal conversion failed: {}": "Vocal conversion failed: {}"
+    "Vocal conversion failed: {}": "Vocal conversion failed: {}",
+    "Deselect Group": "Deselect Group",
+    "Move without snapping": "Move without snapping",
+    "Duplicate and Move Group": "Duplicate and Move Group",
+    "Add Group to Selection": "Add Group to Selection",
+    "Extend Selection to This Group": "Extend Selection to This Group",
+    "Box-select Control Points": "Box-select Control Points",
+    "Box-select Time Range": "Box-select Time Range",
+    "Move Control Points Vertically": "Move Control Points Vertically",
+    "Move Control Points Horizontally": "Move Control Points Horizontally",
+    "Move Control Points Slowly": "Move Control Points Slowly"
   },
   "locales": {
     "de-de": {
@@ -25364,7 +25374,7 @@
       "Note Default Pitch Mode": "注意默认音高模式",
       "Number of Threads Used for Rendering": "用于渲染的线程数",
       "Offline Performance (Experimental)": "离线性能（实验）",
-      "Open Product Manager ↗": "打开产品经理 ↗",
+      "Open Product Manager ↗": "打开产品管理器 ↗",
       "Optional instrument performance controller is not installed.": "未安装可选的仪器性能控制器。",
       "Override Vocoder for All R3 Voices": "覆盖所有 R3 语音的声码器",
       "Overwrite Existing Notes": "覆盖现有笔记",
@@ -25694,7 +25704,17 @@
       "Vocal export stopped unexpectedly": "歌声导出意外停止",
       "Choose a .{extension} file for {label}.": "请为 {label} 选择 .{extension} 文件。",
       "No vocal notes found. For unlabelled MIDI or MusicXML, use Import and choose Voice for the melody.": "未找到歌声音符。对于无歌词的 MIDI 或 MusicXML，请在导入时将旋律指定为歌声轨道。",
-      "Vocal conversion failed: {}": "歌声转换失败：{}"
+      "Vocal conversion failed: {}": "歌声转换失败：{}",
+      "Deselect Group": "取消选择音符组",
+      "Move without snapping": "不对齐移动",
+      "Duplicate and Move Group": "复制并移动（默认链接音符组）",
+      "Add Group to Selection": "将音符组加入选择范围",
+      "Extend Selection to This Group": "将选择范围扩展至此音符组",
+      "Box-select Control Points": "框选控制点",
+      "Box-select Time Range": "框选时间范围",
+      "Move Control Points Vertically": "垂直移动控制点",
+      "Move Control Points Horizontally": "水平移动控制点",
+      "Move Control Points Slowly": "缓慢移动"
     },
     "zh-tw": {
       "Delete Voicebank...": "刪除聲庫...",
@@ -27726,7 +27746,7 @@
       "Number of Threads Used for Rendering": "用於渲染的執行緒數",
       "Offline Performance (Experimental)": "離線效能（實驗）",
       "Online model context import: {operation} failed ({code}).": "線上模型上下文導入：{operation} 失敗 ({code})。",
-      "Open Product Manager ↗": "開啟產品經理 ↗",
+      "Open Product Manager ↗": "開啟產品管理器 ↗",
       "Optional instrument performance controller is not installed.": "未安裝選用儀器性能控制器。",
       "Override Vocoder for All R3 Voices": "覆蓋所有 R3 語音的聲碼器",
       "Overwrite Existing Notes": "覆蓋現有筆記",
@@ -28156,7 +28176,17 @@
       "Vocal export stopped unexpectedly": "歌聲匯出意外停止",
       "Choose a .{extension} file for {label}.": "請為 {label} 選擇 .{extension} 檔案。",
       "No vocal notes found. For unlabelled MIDI or MusicXML, use Import and choose Voice for the melody.": "找不到歌聲音符。若 MIDI 或 MusicXML 無歌詞，請在匯入時將旋律指定為歌聲音軌。",
-      "Vocal conversion failed: {}": "歌聲轉換失敗：{}"
+      "Vocal conversion failed: {}": "歌聲轉換失敗：{}",
+      "Deselect Group": "取消選取音符組",
+      "Move without snapping": "不對齊移動",
+      "Duplicate and Move Group": "複製並移動（預設連結音符組）",
+      "Add Group to Selection": "將音符組加入選取範圍",
+      "Extend Selection to This Group": "將選取範圍擴展至此音符組",
+      "Box-select Control Points": "框選控制點",
+      "Box-select Time Range": "框選時間範圍",
+      "Move Control Points Vertically": "垂直移動控制點",
+      "Move Control Points Horizontally": "水平移動控制點",
+      "Move Control Points Slowly": "緩慢移動"
     },
     "en-us": {
       "Delete Voicebank...": "Delete Voicebank...",

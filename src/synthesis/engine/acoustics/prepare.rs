@@ -6,7 +6,6 @@ use crate::synthesis::{
         compatible_duration::CompatibleDurationStage,
         f0::{F0Stage, PitchInputControls, TimedPhone},
         sv1_duration::Sv1DurationStage,
-        timbre::TimbreNetwork,
     },
     voice::{PreparedVoice, Result, VoiceError, VoiceFamily},
 };
@@ -253,13 +252,16 @@ pub(super) fn prepare_acoustics_with_host(
     let started = Instant::now();
     #[cfg(feature = "synth-profile")]
     let _profile = crate::synthesis::profiling::span("stage.timbre");
-    let features = match pitch_features {
-        Some(pitch) => PreparedModelFeatures::Sv2 {
-            pitch,
-            timbre: TimbreNetwork::prepare(voice.model("timbre")?, voice.speaker, voice.retained_acoustic_noise_only)?
-                .prepare_features(&phrase.notes, &phones)?,
-        },
-        None => PreparedModelFeatures::Sv1Local,
+    let (features, timbre_context) = match pitch_features {
+        Some(pitch) => {
+            let encoder = crate::synthesis::stages::timbre::TimbreFeatureEncoder::prepare(
+                voice.model("timbre")?,
+                voice.speaker,
+            )?;
+            let (timbre, context) = encoder.prepare_features_with_context(&phrase.notes, &phones)?;
+            (PreparedModelFeatures::Sv2 { pitch, timbre }, Some(context))
+        }
+        None => (PreparedModelFeatures::Sv1Local, None),
     };
     Ok(PreparedRenderAcoustics {
         family: voice.family,
@@ -271,6 +273,7 @@ pub(super) fn prepare_acoustics_with_host(
             timbre_ms: started.elapsed().as_secs_f64() * 1000.0,
             ..StageTimings::default()
         },
+        timbre_context,
         prepared: PreparedAcoustics {
             phrase: prepared_phrase,
             phones,

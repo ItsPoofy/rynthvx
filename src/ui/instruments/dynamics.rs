@@ -189,5 +189,5 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             );
         }
     }
-    timeline::playhead_line(ui, canvas, &app.view.piano, app.editor.transport.position);
+    timeline::playhead_line(ui, canvas, &app.view.piano, app.playhead_position());
 }

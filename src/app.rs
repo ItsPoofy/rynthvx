@@ -130,6 +130,7 @@ pub struct App {
     pub host: Arc<crate::plugin::PluginHostBridge>,
     host_was_playing: bool,
     last_host_ticks: Option<i64>,
+    display_host_position: Option<i64>,
     pub missing_external_project: Option<PathBuf>,
     pub ara_bridge_dialog: bool,
     last_synced_plugin_revision: Option<u64>,
@@ -194,6 +195,8 @@ impl App {
         preferences_error: Option<String>,
         graphics_backend: ui::settings::GraphicsBackend,
     ) -> Self {
+        #[cfg(target_os = "macos")]
+        rynthvx::platform::macos::route_quit_through_close();
         Self::new_in_context(
             &cc.egui_ctx,
             cc.wgpu_render_state.clone(),
@@ -216,6 +219,7 @@ impl App {
     ) -> Self {
         egui_extras::install_image_loaders(egui_ctx);
         ui::theme::install(egui_ctx);
+        crate::i18n::set_language(preferences.language);
         let mut error = ui::theme::fonts(egui_ctx).err();
         let settings_path = match rynthvx::settings_store::path("workspace.json") {
             Ok(path) => Some(path),
@@ -335,6 +339,7 @@ impl App {
             host,
             host_was_playing: false,
             last_host_ticks: None,
+            display_host_position: None,
             missing_external_project: None,
             ara_bridge_dialog: false,
             last_synced_plugin_revision: None,

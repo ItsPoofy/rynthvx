@@ -30,7 +30,13 @@ impl App {
         self.sync_plugin_project_state();
     }
 
-    pub(crate) fn poll_plugin_host(&mut self, ctx: &Context) {
+    /// Interpolation is cosmetic: editing, seeking and audio always use the host position.
+    pub(crate) fn playhead_position(&self) -> i64 {
+        self.display_host_position.unwrap_or(self.editor.transport.position)
+    }
+
+    pub(crate) fn poll_plugin_host(&mut self, _ctx: &Context) {
+        self.display_host_position = None;
         if !self.host.is_plugin() {
             return;
         }
@@ -97,7 +103,11 @@ impl App {
                 .max(0);
             if snapshot.playing {
                 self.editor.transport.sync_host(true, host_ticks);
-                ctx.request_repaint_after(std::time::Duration::from_millis(16));
+                self.display_host_position = Some(self.editor.project.time.position_at(
+                    snapshot.display_seconds_at(&self.editor.project.time, std::time::Instant::now()),
+                ).max(0));
+                #[cfg(not(target_os = "macos"))]
+                _ctx.request_repaint_after(std::time::Duration::from_millis(16));
             } else if self.host_was_playing {
                 self.editor.transport.sync_host(false, host_ticks);
             } else if self.is_host_transport_linked()

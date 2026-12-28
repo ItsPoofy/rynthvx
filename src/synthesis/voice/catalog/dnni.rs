@@ -83,7 +83,7 @@ pub(super) fn revision(
             };
             entry.family = Some(family);
             let missing = configuration.models.missing(configuration.model_version);
-            if configuration.version != version.to_string() {
+            if configuration.version.parse::<VoiceRevision>().ok() != Some(version) {
                 entry.availability =
                     VoiceAvailability::Unsupported("Voice configuration revision does not match its directory revision".to_owned());
             } else if missing == ["Duration"] {

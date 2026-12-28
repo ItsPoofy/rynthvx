@@ -1,7 +1,7 @@
 use crate::synthesis::{
     execution::{self, Cancellation},
     inference::Sequence,
-    stages::vocoder::{VocoderOutput, VocoderStage},
+    stages::vocoder::{VocoderOutput, VocoderProgram, VocoderStage},
     voice::{PreparedTree, Result, VoiceError},
 };
 use std::{
@@ -53,7 +53,7 @@ impl Pipeline {
         })
     }
 
-    pub fn new(tree: Arc<PreparedTree>,effects:Option<crate::synthesis::stages::vocoder::effects::EffectTimeline>,compatible_dispatch:bool,native_dds:bool,seeds:Option<Arc<[u64]>>) -> Result<Self> {
+    pub fn new(tree: Arc<PreparedTree>, program: Arc<VocoderProgram>, effects:Option<crate::synthesis::stages::vocoder::effects::EffectTimeline>,compatible_dispatch:bool,native_dds:bool,seeds:Option<Arc<[u64]>>) -> Result<Self> {
         let cancellation = Cancellation::child(execution::current());
         let worker_cancellation = cancellation.clone();
         let progress = diagnostics::Progress::default();
@@ -70,6 +70,7 @@ impl Pipeline {
                 execution::render_scope(worker_cancellation, zero, || {
                     let result = run(
                         &tree,
+                        &program,
                         &inputs,
                         &outputs,
                         effects,
@@ -213,6 +214,7 @@ fn worker_stopped() -> VoiceError {
 #[expect(clippy::too_many_arguments, reason = "Vocoder worker owns model, channels, controls, and its live progress reporter")]
 fn run(
     tree: &PreparedTree,
+    program: &VocoderProgram,
     inputs: &Receiver<Input>,
     outputs: &mpsc::Sender<Result<Output>>,
     effects:Option<crate::synthesis::stages::vocoder::effects::EffectTimeline>,
@@ -224,7 +226,7 @@ fn run(
 ) -> Result<()> {
     execution::checkpoint()?;
     let started = Instant::now();
-    let mut stage=VocoderStage::prepare(tree)?;
+    let mut stage = VocoderStage::from_program(tree, program);
     stage.effects = effects.map(|timeline| timeline.configured(&tree.r3));
     if compatible_dispatch {stage.set_compatible_dispatch();}
     if native_dds {stage.set_native_dds();}

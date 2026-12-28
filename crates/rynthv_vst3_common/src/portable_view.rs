@@ -81,11 +81,21 @@ impl egui_baseview::App for Editor {
         session.view_attached.store(true, Ordering::Release);
         Ok(())
     }
-    fn ui(&mut self, ui: &mut egui::Ui, _: &mut Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut Frame) {
+        #[cfg(target_os = "macos")]
+        let mut playing = false;
         if let Ok(mut guard) = self.0.shared_app.lock()
             && let Some(app) = guard.app.as_mut()
         {
             app.render_ui(ui);
+            #[cfg(target_os = "macos")]
+            {
+                playing = app.editor.transport.playing;
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if playing {
+            _frame.baseview_window().request_redraw();
         }
         // The host can synchronously call onSize. Release UI and frame locks first.
         if let Some((width, height)) = self.0.host.take_window_resize() {
@@ -175,6 +185,12 @@ impl IPlugViewTrait for PluginPlugView {
             .with_size(LogicalSize::new(w as f32, h as f32));
         match EguiWindow::create(settings, Editor(self.session.clone(), self.resize.clone())) {
             Ok(window) => {
+                // The X11 child must be mapped before the host can display it.
+                #[cfg(target_os = "linux")]
+                if window.show().is_err() {
+                    window.close();
+                    return kResultFalse;
+                }
                 self.window.replace(Some(window));
                 kResultOk
             }

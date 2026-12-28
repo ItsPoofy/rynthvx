@@ -329,6 +329,7 @@ pub struct PluginHostBridge {
     pub state_dirty: AtomicBool,
     host_playing: AtomicBool,
     transport_dirty: AtomicBool,
+    transport_wake: AtomicBool,
     last_transport_samples: AtomicI64,
     last_transport_music_bits: AtomicU64,
     commands: Mutex<VecDeque<HostCommand>>,
@@ -373,6 +374,7 @@ impl PluginHostBridge {
             state_dirty: AtomicBool::new(false),
             host_playing: AtomicBool::new(false),
             transport_dirty: AtomicBool::new(false),
+            transport_wake: AtomicBool::new(false),
             last_transport_samples: AtomicI64::new(i64::MIN),
             last_transport_music_bits: AtomicU64::new(u64::MAX),
             commands: Mutex::new(VecDeque::new()),
@@ -418,6 +420,11 @@ impl PluginHostBridge {
         {
             self.transport_dirty.store(true, Ordering::Release);
         }
+        if prev_playing != snapshot.playing
+            || (!snapshot.playing && (prev_samples != snapshot.project_time_samples || prev_music != music_bits))
+        {
+            self.transport_wake.store(true, Ordering::Release);
+        }
     }
 
     pub fn is_host_playing(&self) -> bool {
@@ -426,6 +433,10 @@ impl PluginHostBridge {
 
     pub fn take_transport_dirty(&self) -> bool {
         self.transport_dirty.swap(false, Ordering::AcqRel)
+    }
+
+    pub fn take_transport_wake(&self) -> bool {
+        self.transport_wake.swap(false, Ordering::AcqRel)
     }
 
     pub fn set_repaint_hook(&self, hook: Option<Box<dyn Fn() + Send + Sync>>) {
@@ -659,6 +670,29 @@ impl PluginHostBridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_transport_wakes_for_start_stop_and_stopped_seeks_only() {
+        let host = PluginHostBridge::standalone();
+        let mut snapshot = HostTransportSnapshot::default();
+        host.note_transport_from_audio(&snapshot);
+        host.take_transport_wake(); // first host position
+        snapshot.playing = true;
+        host.note_transport_from_audio(&snapshot);
+        assert!(host.take_transport_wake());
+        snapshot.project_time_samples = 512;
+        host.note_transport_from_audio(&snapshot);
+        assert!(!host.take_transport_wake());
+        snapshot.playing = false;
+        host.note_transport_from_audio(&snapshot);
+        assert!(host.take_transport_wake());
+        host.note_transport_from_audio(&snapshot);
+        assert!(!host.take_transport_wake());
+        snapshot.project_time_music = Some(4.0);
+        host.note_transport_from_audio(&snapshot);
+        assert!(host.take_transport_wake());
+        assert!(!host.take_transport_wake());
+    }
 
     #[test]
     fn standalone_never_locks_tempo_or_ara_link() {

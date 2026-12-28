@@ -43,7 +43,7 @@ fn synthetic_uuid(kind: &str, parts: &[&str]) -> uuid::Uuid {
 /// `revision` is the expected revision folder name; a `version_name` in the
 /// metadata that contradicts it makes that `meta.json` unusable for this
 /// revision (for example after copying one revision's metadata into another).
-fn meta_json_id(dir: &Path, revision: Option<&str>) -> Option<uuid::Uuid> {
+fn meta_json_id(dir: &Path, revision: Option<VoiceRevision>) -> Option<uuid::Uuid> {
     let path = dir.join("meta.json");
     let metadata = fs::metadata(&path).ok()?;
     if !metadata.is_file() || metadata.len() > MAX_META_BYTES {
@@ -58,7 +58,7 @@ fn meta_json_id(dir: &Path, revision: Option<&str>) -> Option<uuid::Uuid> {
             .as_deref()
             .map(str::trim)
             .filter(|name| !name.is_empty())
-        && name != revision
+        && name.parse::<VoiceRevision>().ok() != Some(revision)
     {
         return None;
     }
@@ -116,7 +116,7 @@ pub(crate) fn bank_id(bank: &Path) -> Option<uuid::Uuid> {
         return Some(id);
     }
     for (path, revision) in &revisions {
-        if let Some(id) = meta_json_id(path, Some(&revision.to_string())) {
+        if let Some(id) = meta_json_id(path, Some(*revision)) {
             return Some(id);
         }
     }
@@ -124,7 +124,7 @@ pub(crate) fn bank_id(bank: &Path) -> Option<uuid::Uuid> {
     // A loose timing model alone must never create a voice in the catalog.
     revisions.iter().find_map(|(path, revision)| {
         let config = super::resource::configuration(path, &FormatContext::dnni_v3()).ok()?;
-        (config.version == revision.to_string())
+        (config.version.parse::<VoiceRevision>().ok() == Some(*revision))
             .then(|| synthetic_uuid("voice", &[&config.vendor, &config.name]))
     })
 }

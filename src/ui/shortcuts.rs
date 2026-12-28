@@ -73,6 +73,14 @@ impl Shortcuts {
     }
 }
 
+pub(crate) fn delete_label() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "Backspace"
+    } else {
+        "Delete"
+    }
+}
+
 /// Menu hints follow the same bindings used by the command handlers.
 pub(crate) fn menu_label(ctx: &Context, text: &str) -> String {
     let normalized = text

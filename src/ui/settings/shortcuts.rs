@@ -102,6 +102,11 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         let help = crate::i18n::t(
             "Click to record a shortcut. Press Backspace to clear it or Escape to cancel.",
         );
+        let help = if cfg!(target_os = "macos") {
+            help.replace("Backspace", "Fn+Delete")
+        } else {
+            help.to_owned()
+        };
         let row = if let Some(path) = action.id.strip_prefix("script:") {
             row.on_hover_text(format!("{path}\n{help}"))
         } else {
@@ -174,6 +179,14 @@ fn actions(app: &App) -> Vec<Action> {
     commands.chain(scripts).collect()
 }
 
+fn clear_key() -> Key {
+    if cfg!(target_os = "macos") {
+        Key::Delete
+    } else {
+        Key::Backspace
+    }
+}
+
 fn capture(app: &mut App, ui: &Ui, state: &mut State, actions: &mut [Action]) {
     let Some(id) = state.capture.as_deref() else {
         return;
@@ -207,7 +220,7 @@ fn capture(app: &mut App, ui: &Ui, state: &mut State, actions: &mut [Action]) {
             );
             return;
         }
-        let binding = (key != Key::Backspace).then(|| Binding::capture(key, modifiers));
+        let binding = (key != clear_key()).then(|| Binding::capture(key, modifiers));
         if binding.is_some()
             && let Some(conflict) = actions.iter().find(|item| item.id != id && item.binding == binding)
         {
