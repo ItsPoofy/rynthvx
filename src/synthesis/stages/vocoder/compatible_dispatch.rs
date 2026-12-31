@@ -83,6 +83,9 @@ impl CompatibleDispatch {
                 self.diagnostic[2].extend_from_slice(&self.cached.as_ref().unwrap().primary.values);
                 self.diagnostic[3].extend_from_slice(&self.cached.as_ref().unwrap().secondary.values);
             }
+        } else {
+            // Replayed PCM occupies score time without producing neural frames.
+            neural.advance_cached_effects(cached_frames);
         }
         let output=self.cached.as_ref().expect("First batch always dispatches");
         for (&a,&b) in output.primary.values.iter().zip(&output.secondary.values) {

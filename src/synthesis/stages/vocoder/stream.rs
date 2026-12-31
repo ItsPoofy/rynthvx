@@ -63,6 +63,12 @@ impl VocoderStream<'_> {
 }
 
 impl NeuralStream<'_> {
+    pub(super) fn advance_cached_effects(&mut self, frames: usize) {
+        if let Some(timeline) = &mut self.parameters.stage.effects {
+            timeline.advance_cached(frames);
+        }
+    }
+
     pub(crate) fn append_frame_noise_seeds(&mut self,seeds:&[u64])->Result<()> {self.signals.append_frame_noise_seeds(seeds)}
 
     pub fn process(

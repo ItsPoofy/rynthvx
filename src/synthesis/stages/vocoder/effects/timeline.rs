@@ -16,6 +16,7 @@ pub struct EffectTimeline {
     origin:f64,
     modes:Option<crate::synthesis::vocal_modes::VocalModeCoefficients>,
     first_frame:usize,
+    cached_frames: usize,
     sv1: bool,
     formant_scale: f32,
     eq: Option<Arc<Equalizers>>,
@@ -32,6 +33,7 @@ pub struct FrameEffect {
 impl EffectTimeline {
     pub fn new(phrase:&PreparedPhrase,origin:f64)->Self {
         Self{formant_scale:1.0,eq:None,voice:phrase.voice_parameters,automation:phrase.automation.clone(),origin,sv1:phrase.sv1_controls.is_some(),
+            cached_frames: 0,
             modes:phrase.mode_coefficients.clone(),first_frame:((origin-phrase.start_seconds)/FRAME_SECONDS).round().max(0.0) as usize}
     }
     pub(crate) fn configured(mut self, settings: &Settings) -> Self {
@@ -45,7 +47,12 @@ impl EffectTimeline {
         self
     }
 
+    pub(in crate::synthesis::stages::vocoder) fn advance_cached(&mut self, frames: usize) {
+        self.cached_frames += frames;
+    }
+
     pub fn frame(&self,index:usize,excitation:ExcitationFrame,reference_shape:f32)->FrameEffect {
+        let index = index + self.cached_frames;
         let sample = if self.sv1 { parameters::sample_sv1 } else { parameters::sample };
         let mut parameters=sample(self.voice,self.automation.as_ref(),self.origin+index as f64*FRAME_SECONDS);
         if let Some(modes)=&self.modes {
