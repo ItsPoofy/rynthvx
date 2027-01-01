@@ -27,24 +27,28 @@ pub struct MidiImport {
 }
 
 impl App {
-    pub fn begin_midi_import(&mut self, mode: MidiImportMode, ctx: &Context) {
+    pub fn choose_project_import(&mut self, mode: Option<MidiImportMode>, ctx: &Context) {
         ui::piano::cancel_audition(self);
         ui::tempo_input::finish(self);
         self.commit_lyric();
         self.editor.finish();
         let Some(path) = rfd::FileDialog::new()
-            .set_title(crate::i18n::t("导入工程"))
+            .set_title(crate::i18n::t("Project Import Picker"))
             .add_filter(crate::i18n::t("歌声工程"), rynthv::project_import::EXTENSIONS)
             .pick_file()
         else {
             return;
         };
-        self.import_project_path(path, mode, ctx);
+        if let Some(mode) = mode {
+            self.import_project_path(path, mode, ctx);
+        } else {
+            self.project_import_choice = Some(path);
+        }
     }
 
     pub(super) fn import_project_path(&mut self, path: PathBuf, mode: MidiImportMode, ctx: &Context) {
         if mode == MidiImportMode::NewProject {
-            self.open_path(path);
+            self.request_file(super::FileAction::OpenPath(path), ctx);
             return;
         }
         if crate::storage::ProjectFormat::from_path(&path) == Some(crate::storage::ProjectFormat::Rvp) {
@@ -55,7 +59,11 @@ impl App {
         ui::tempo_input::finish(self);
         self.commit_lyric();
         self.editor.finish();
-        if rynthv::project_import::is_midi(&path) {
+        if matches!(crate::storage::ProjectFormat::from_path(&path),
+            Some(crate::storage::ProjectFormat::Svp | crate::storage::ProjectFormat::Ixp))
+        {
+            self.open_native_project(path, mode);
+        } else if rynthv::project_import::is_midi(&path) {
             self.begin_midi_path(path, mode, ctx);
         } else if rynthv::project_import::supports(&path) {
             self.begin_project_import(path, mode, ctx);

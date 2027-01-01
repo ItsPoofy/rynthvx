@@ -4,7 +4,7 @@ use super::{Controls, native_bound};
 use crate::synthesis::{
     audio::{
         LiveAudio, RenderedAudio,
-        live::{LIVE_BLOCK_FRAMES, LIVE_CHANNELS, LIVE_SAMPLE_RATE},
+        live::{LIVE_BLOCK_FRAMES, LIVE_CHANNELS, LIVE_SAMPLE_RATE, MeterSource},
     },
     plan::{OwnerId, RenderPlan},
 };
@@ -16,6 +16,7 @@ use std::{
 };
 
 struct Owner {
+    track: u64,
     coverage: Range<usize>,
     controls: Controls,
     ready: ReadySpans,
@@ -63,6 +64,7 @@ impl LiveMixer {
             owners.insert(
                 *id,
                 Owner {
+                    track: output.track_id,
                     coverage,
                     controls,
                     ready: ReadySpans::default(),
@@ -211,11 +213,17 @@ impl LiveMixer {
                 continue;
             }
             let mut samples = vec![0.0; frames * LIVE_CHANNELS];
+            let first_track = relevant[0].track;
+            let mut meter = if relevant.iter().all(|owner| owner.track == first_track) {
+                MeterSource::Track(first_track)
+            } else {
+                MeterSource::Layers(Vec::new())
+            };
             for owner in relevant {
-                owner.ready.mix_into(&range, &owner.controls, &mut samples);
+                owner.ready.mix_into(&range, &owner.controls, &mut samples, owner.track, &mut meter);
             }
             source
-                .publish(index, samples.into())
+                .publish_mix(index, samples.into(), meter)
                 .map_err(|error| error.to_string())?;
         }
         Ok(())

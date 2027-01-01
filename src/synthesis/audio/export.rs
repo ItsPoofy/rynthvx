@@ -41,13 +41,16 @@ impl AudioFileFormat {
             return path.is_file().then(|| path.to_owned()).map(Some)
                 .ok_or_else(|| "音频转换器路径无效，请在设置中选择 FFmpeg。".into());
         }
+        Err("未找到 FFmpeg，请在设置中选择音频转换器。".into())
+    }
+
+    pub fn detect_converter() -> Option<PathBuf> {
         let name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
         let bundled = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.join(name)));
-        let path = bundled.into_iter().chain(
+        bundled.into_iter().chain(
             std::env::var_os("PATH").into_iter().flat_map(|paths|
                 std::env::split_paths(&paths).map(|p| p.join(name)).collect::<Vec<_>>())
-        ).find(|p| p.is_file());
-        path.map(Some).ok_or_else(|| "未找到 FFmpeg，请在设置中选择音频转换器。".into())
+        ).filter(|p| p.is_file()).find_map(|p| std::path::absolute(p).ok())
     }
 
     pub fn save(self, path: &Path, audio: &RenderedAudio, wave: WaveFormat, converter: Option<&Path>) -> Result<(), String> {

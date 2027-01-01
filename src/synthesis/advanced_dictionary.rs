@@ -16,6 +16,7 @@ pub(crate) mod prosody;
 mod reading;
 pub(crate) mod registry;
 mod schema;
+mod target;
 pub(crate) use lattice::Sound;
 pub use reading::{ReadingGuidance, ReadingPreview};
 pub use registry::ResourceModel;
@@ -34,6 +35,8 @@ pub struct ModelInfo {
 pub struct DictionaryModel {
     file: ModelFile,
     info: ModelInfo,
+    target_bound: bool,
+    target_readers: Vec<target::Reader>,
     productive_g2p: Option<schema::ProductiveG2p>,
     joint: Option<joint::Frontend>,
     graph: schema::Graph,
@@ -51,7 +54,7 @@ pub struct DictionaryModel {
     f0_cents: [f32; 2],
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct ModelFile {
     path: std::path::PathBuf,
     size: u64,
@@ -120,12 +123,16 @@ pub(crate) fn publish_catalog(catalog: Arc<registry::Catalog>) {
 }
 
 pub fn registered(id: &str) -> Loaded {
-    let (slot, canonical_id) = loop {
+    let (slot, canonical_id, target) = loop {
         let catalog = current_catalog()?;
         let resource = catalog.get(id).ok_or_else(|| format!("Missing advanced dictionary: {id}"))?;
+        let target = resource.target.as_ref().ok_or("No matching clf-data2 target dictionary")?;
         let path = &resource.path;
         let id = resource.id.as_str();
         let file = ModelFile::new(path, std::fs::metadata(path).map_err(|e| e.to_string())?);
+        if file != resource.file || !target.current() {
+            return Err("Dictionary file changed while loading".into());
+        }
         let mut cache = MODELS
             .lock()
             .map_err(|_| "Dictionary library unavailable")?;
@@ -143,7 +150,7 @@ pub fn registered(id: &str) -> Loaded {
                 slot
             }
         };
-        break (slot, resource.id.clone());
+        break (slot, resource.id.clone(), target.clone());
     };
     let id = canonical_id.as_str();
     let model = {
@@ -151,9 +158,10 @@ pub fn registered(id: &str) -> Loaded {
         if let Some(model) = value.as_ref().map_err(Clone::clone)?.upgrade() {
             model
         } else {
-            let result = DictionaryModel::load(&slot.file.path).and_then(|model| {
+            let result = DictionaryModel::load(&slot.file.path).and_then(|mut model| {
                 if model.info.id != id { return Err(format!("Dictionary model ID differs: {id}")); }
                 if model.file != slot.file { return Err("Dictionary file changed while loading".into()); }
+                target.apply(&mut model)?;
                 Ok(Arc::new(model))
             });
             *value = result.as_ref().map(Arc::downgrade).map_err(Clone::clone);
@@ -290,6 +298,8 @@ impl DictionaryModel {
             productive_g2p: header.productive_g2p,
             file: stamp,
             info,
+            target_bound: false,
+            target_readers: Vec::new(),
             symbols,
             graph: header.graph,
             entries,
@@ -307,8 +317,14 @@ impl DictionaryModel {
 
     fn reading_indices(&self, text: &str) -> &[usize] {
         if let Some(rows) = self.index.get(text) { return rows; }
-        if self.joint.is_some() && text.len() <= 256 && text.chars().any(char::is_uppercase) {
-            let lower = text.to_lowercase();
+        if self.target_bound {
+            use unicode_normalization::UnicodeNormalization;
+            let normalized: String = text.nfc().collect();
+            if let Some(rows) = self.index.get(&normalized) { return rows; }
+        }
+        if (self.target_bound || self.joint.is_some()) && text.len() <= 256 && text.chars().any(char::is_uppercase) {
+            use unicode_normalization::UnicodeNormalization;
+            let lower: String = text.chars().flat_map(char::to_lowercase).nfc().collect();
             if let Some(rows) = self.index.get(&lower)
                 && rows.first().is_some_and(|&i| self.entries[i].text == lower) {
                 return rows;
@@ -326,10 +342,6 @@ impl DictionaryModel {
         Ok(rows.first().map(|&i| &self.entries[i]))
     }
 
-    pub(crate) fn target_language(&self) -> Option<crate::model::Language> {
-        compatibility::donor_language(self.info.variety.split(['-', '_']).next()?)
-    }
-
     pub fn validate_reading(&self, word: &str, id: &str) -> Result<(), String> {
         self.reading_entry(word, Some(id)).map(|_| ())
     }
@@ -341,6 +353,7 @@ impl DictionaryModel {
     ) -> Result<Option<std::borrow::Cow<'_, [Syllable]>>, String> {
         match self.reading_entry(text, selected)? {
             Some(entry) => Ok(Some(std::borrow::Cow::Borrowed(&entry.syllables))),
+            None if self.target_bound => Ok(self.target_reading(text).map(std::borrow::Cow::Owned)),
             None if let Some(rule) = &self.productive_g2p
                 && rule.id == "rynthv.spanish/1"
                 && rule.language == "es" && crate::synthesis::score::spanish_spelling(text) =>
@@ -421,13 +434,15 @@ impl DictionaryModel {
             .f0_target_projection_cents
             .or(class.map(|i| self.f0_cents[i]));
         let profile = profile.filter(|_| s.contour.is_none());
+        let timing_gain = if self.target_bound { 0.15 } else { 1.0 };
+        if let Some(contour) = &mut contour { contour.scale_timing(timing_gain); }
         prosody::Targets {
             contour,
             duration_ms: dur.unwrap_or_default(),
             f0_cents: f0.unwrap_or_default(),
             duration_gain: profile
                 .filter(|_| dur.is_some())
-                .map_or(0., |p| p.duration_gain),
+                .map_or(0., |p| p.duration_gain * timing_gain),
             f0_gain: profile.filter(|_| f0.is_some()).map_or(0., |p| p.f0_gain),
         }
     }

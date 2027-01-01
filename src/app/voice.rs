@@ -2,20 +2,6 @@ use super::App;
 use crate::synthesis::{runtime::VoiceState, settings::VoiceSelection, voice::VoiceInventory};
 
 impl App {
-    pub fn voice_name(&self) -> Option<&str> {
-        if let Some(key)=self.voice_selection() && let Some(entry)=self.synthesis.library.entry(&key) {
-            return Some(entry.localized_display_name());
-        }
-        let track = self.editor.current_track();
-        let database = crate::model::singer_database(
-            &track.main_ref.database,
-            &self.editor.active_ref().unwrap_or(&track.main_ref).database,
-        );
-        database
-            .get("name")
-            .and_then(serde_json::Value::as_str)
-            .filter(|s| !s.is_empty())
-    }
     pub fn has_voice(&self) -> bool {
         if self.editor.current_track().is_instrument(){return false;}
         self.editor.current_track().references().any(|r| {
@@ -46,7 +32,13 @@ impl App {
         self.synthesis.voice_error(&self.voice_selection()?)
     }
     pub fn select_voice(&mut self, selection: VoiceSelection) {
-        if self.editor.current_track().is_instrument(){return;}
+        self.apply_voice_selection(selection, None);
+    }
+    pub(crate) fn select_group_voice(&mut self, ids: &[crate::model::EntityId], selection: VoiceSelection) {
+        self.apply_voice_selection(selection, Some(ids));
+    }
+    fn apply_voice_selection(&mut self, selection: VoiceSelection, groups: Option<&[crate::model::EntityId]>) {
+        if groups.is_none() && self.editor.current_track().is_instrument() { return; }
         let Some(entry) = self.synthesis.library.entry(&selection) else {
             return;
         };
@@ -56,10 +48,12 @@ impl App {
         let Some(family) = entry.family else { return; };
         let name = entry.display_name.clone();
         self.commit_lyric();
-        if let Err(error) =
-            self.editor
-                .set_track_voice(Some((&selection.database_id, &name, selection.revision, family)))
-        {
+        let singer = (selection.database_id.as_str(), name.as_str(), selection.revision, family);
+        let result = match groups {
+            Some(ids) => self.editor.set_group_voice(ids, singer),
+            None => self.editor.set_track_voice(Some(singer)),
+        };
+        if let Err(error) = result {
             self.error = Some(error);
             return;
         }
@@ -71,11 +65,6 @@ impl App {
         self.commit_lyric();
         if let Err(error) = self.editor.set_track_voice(None) {
             self.error = Some(error);
-        }
-    }
-    pub fn reload_voice(&mut self) {
-        if let Some(key) = self.voice_selection() {
-            self.synthesis.reload_voice(&key);
         }
     }
 }

@@ -1,124 +1,146 @@
+use super::Preferences;
 use crate::{
-    app::App,
-    ui::instruments::bindings::{ACTIONS, Binding},
+    i18n::t,
+    ui::{
+        chrome::shortcut_text,
+        instruments::{
+            articulation,
+            bindings::{Binding, Bindings},
+        },
+        shortcuts::{self, Command},
+    },
 };
 use eframe::egui::*;
 
-#[derive(Clone, Default)]
-struct Capture {
-    action: Option<String>,
-    error: Option<String>,
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Target {
+    Editor(Command),
+    Articulation(&'static str),
 }
 
-pub(super) fn cancel(ctx: &Context) {
-    ctx.data_mut(|data| data.remove::<Capture>(Id::new("instrument-shortcut-capture")));
-}
+impl Target {
+    pub fn title(self, ix: bool) -> String {
+        match self {
+            Self::Editor(c) => c.label(ix).to_owned(),
+            Self::Articulation(s) => articulation::title(s),
+        }
+    }
 
-pub(super) fn show(app: &mut App, ui: &mut Ui) {
-    super::widgets::section(ui, crate::i18n::t("Articulation"));
-    let id = Id::new("instrument-shortcut-capture");
-    let mut capture = ui
-        .ctx()
-        .data_mut(|data| data.get_temp::<Capture>(id).unwrap_or_default());
-    if let Some(action) = capture.action.clone() {
-        let event = ui.input(|input| {
-            input.events.iter().find_map(|event| match event {
-                Event::Key {
-                    key,
-                    modifiers,
-                    pressed: true,
-                    repeat: false,
-                    ..
-                } => {
-                    Binding::from_event(*key, *modifiers).map(|binding| (*key, *modifiers, binding))
-                }
-                _ => None,
-            })
-        });
-        if let Some((key, modifiers, binding)) = event {
-            ui.ctx().input_mut(|input| {
-                input.consume_key(modifiers, key);
-            });
-            capture.error = None;
-            if key == Key::Escape {
-                capture.action = None;
-            } else if matches!(key, Key::Backspace | Key::Delete) {
-                app.preferences.instrument_shortcuts.0.insert(action, None);
-                capture.action = None;
-            } else {
-                if let Some(owner) = app
-                    .preferences
-                    .instrument_shortcuts
-                    .conflict(&action, &binding)
-                {
-                    capture.error = Some(crate::lformat!(
-                        "This key combination is already assigned to \"{owner}\""
-                    ));
-                } else {
-                    app.preferences
-                        .instrument_shortcuts
-                        .0
-                        .insert(action, Some(binding));
-                    capture.action = None;
-                }
+    pub fn shortcut(self, p: &Preferences, ix: bool) -> String {
+        match self {
+            Self::Editor(c) => c.shortcut(p, ix),
+            Self::Articulation(s) => {
+                p.instrument_shortcuts.get(s).map_or_else(String::new, |b| shortcut_text(&b.label()))
             }
         }
     }
-    for &(action, _) in ACTIONS {
-        ui.push_id(action, |ui| {
-            ui.horizontal(|ui| {
-                ui.set_min_height(28.0);
-                ui.label(super::super::instruments::articulation::title(action));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.small_button(crate::i18n::t("重置")).clicked() {
-                        let default =
-                            crate::ui::instruments::bindings::Bindings::default().get(action);
-                        if let Some(owner) = default.as_ref().and_then(|binding| {
-                            app.preferences
-                                .instrument_shortcuts
-                                .conflict(action, binding)
-                        }) {
-                            capture = Capture {
-                                action: Some(action.into()),
-                                error: Some(crate::lformat!(
-                                    "This key combination is already assigned to \"{owner}\""
-                                )),
-                            };
-                        } else {
-                            app.preferences.instrument_shortcuts.0.remove(action);
-                            capture = Capture::default();
-                        }
-                    }
-                    let waiting = capture.action.as_deref() == Some(action);
-                    let text = if waiting {
-                        "…".into()
-                    } else {
-                        app.preferences
-                            .instrument_shortcuts
-                            .get(action)
-                            .map(|binding| binding.label())
-                            .unwrap_or_else(|| "—".into())
-                    };
-                    if ui
-                        .add_sized(
-                            vec2(122.0, 26.0),
-                            Button::new(crate::ui::chrome::shortcut_text(&text)).selected(waiting),
-                        )
-                        .clicked()
-                    {
-                        capture = Capture {
-                            action: Some(action.into()),
-                            error: None,
-                        };
-                    }
-                });
-            });
-            if capture.action.as_deref() == Some(action)
-                && let Some(error) = &capture.error
-            {
-                ui.label(RichText::new(error).color(crate::ui::theme::MUTED()));
-            }
-        });
+
+    pub fn can_change(self, ix: bool) -> bool {
+        match self {
+            Self::Editor(c) => c.assignable(ix),
+            Self::Articulation(_) => true,
+        }
     }
-    ui.ctx().data_mut(|data| data.insert_temp(id, capture));
+
+    pub fn edited(self, p: &Preferences) -> bool {
+        match self {
+            Self::Editor(c) => p.editor_shortcuts.contains_key(c.id()),
+            Self::Articulation(s) => p.instrument_shortcuts.0.contains_key(s),
+        }
+    }
+
+    fn conflict(self, p: &Preferences, b: &Binding) -> Option<String> {
+        match self {
+            Self::Editor(c) => shortcuts::conflict(p, Some(c), None, b),
+            Self::Articulation(s) => shortcuts::conflict(p, None, Some(s), b),
+        }
+    }
+
+    fn set(self, p: &mut Preferences, b: Option<Binding>) {
+        match self {
+            Self::Editor(c) => {
+                p.editor_shortcuts.insert(c.id().into(), b);
+            }
+            Self::Articulation(s) => {
+                p.instrument_shortcuts.0.insert(s.into(), b);
+            }
+        }
+    }
+
+    fn reset(self, p: &mut Preferences) -> Option<String> {
+        match self {
+            Self::Editor(c) => {
+                for b in c.default_bindings() {
+                    if let Some(owner) = self.conflict(p, &b) {
+                        return Some(owner);
+                    }
+                }
+                p.editor_shortcuts.remove(c.id());
+            }
+            Self::Articulation(s) => {
+                if let Some(b) = Bindings::default().get(s)
+                    && let Some(owner) = self.conflict(p, &b)
+                {
+                    return Some(owner);
+                }
+                p.instrument_shortcuts.0.remove(s);
+            }
+        }
+        None
+    }
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Capture {
+    pub action: Option<Target>,
+    pub error: Option<String>,
+}
+
+pub(super) fn id() -> Id {
+    Id::new("shortcut-capture")
+}
+
+pub(super) fn cancel(ctx: &Context) {
+    ctx.data_mut(|d| d.remove::<Capture>(id()));
+}
+
+fn occupied(owner: &str) -> String {
+    crate::lformat!("This key combination is already assigned to \"{owner}\"")
+}
+
+impl Capture {
+    pub fn receive(&mut self, ctx: &Context, prefs: &mut Preferences) {
+        let Some(target) = self.action else { return };
+        let Some((key, binding)) = ctx.input(|i| {
+            i.events.iter().find_map(|e| {
+                if let Event::Key { key, modifiers, pressed: true, repeat: false, .. } = e {
+                    Binding::from_event(*key, *modifiers).map(|b| (*key, b))
+                } else {
+                    None
+                }
+            })
+        }) else {
+            return;
+        };
+        ctx.input_mut(|i| i.events.retain(|e| !matches!(e,Event::Key{key:k,..} if *k==key)));
+        self.error = None;
+        if key == Key::Escape {
+            self.action = None;
+        } else if matches!(key, Key::Backspace | Key::Delete) {
+            target.set(prefs, None);
+            self.action = None;
+        } else if key == Key::Tab || key == Key::Enter || (binding.alt && key == Key::F4) {
+            self.error = Some(t("Reserved shortcut").into());
+        } else if let Some(owner) = target.conflict(prefs, &binding) {
+            self.error = Some(occupied(&owner));
+        } else {
+            target.set(prefs, Some(binding));
+            self.action = None;
+        }
+    }
+
+    pub fn reset(&mut self, target: Target, prefs: &mut Preferences) {
+        self.error = target.reset(prefs).map(|s| occupied(&s));
+        self.action = self.error.as_ref().map(|_| target);
+    }
 }

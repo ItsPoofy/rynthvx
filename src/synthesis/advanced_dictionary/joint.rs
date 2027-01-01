@@ -313,6 +313,29 @@ impl DictionaryModel {
         Some(out)
     }
 
+    pub(super) fn target_reading(&self, text: &str) -> Option<Vec<Syllable>> {
+        let mut result = Vec::new();
+        for word in text.split_whitespace() {
+            if let Some(&idx) = self.reading_indices(word).first() {
+                let units = &self.entries[idx].syllables;
+                if units.len() > 128 - result.len() { return None; }
+                result.extend_from_slice(units);
+            } else {
+                if word.chars().take(65).count() > 64 { return None; }
+                let lower: String = word.chars().flat_map(char::to_lowercase).nfc().collect();
+                let units = self.joint.as_ref().and_then(|joint| {
+                    let runs = joint.runs(word)?;
+                    (runs.iter().all(|(reader, _)| reader.compose)
+                        && runs.iter().map(|(_, run)| run.len()).sum::<usize>() == word.len())
+                        .then(|| self.compose(&lower)).flatten()
+                }).or_else(|| self.target_readers.iter().find_map(|reader| reader.read(word)))?;
+                if units.len() > 128 - result.len() { return None; }
+                result.extend(units);
+            }
+        }
+        (!result.is_empty()).then_some(result)
+    }
+
     pub(super) fn joint_reading(&self, text: &str) -> Option<Vec<Syllable>> {
         let frontend = self.joint.as_ref()?;
         if text.is_empty() || text.chars().take(65).count() > 64 {

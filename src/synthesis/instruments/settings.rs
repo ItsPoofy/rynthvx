@@ -30,7 +30,7 @@ pub struct InstrumentKeyOverride {
 }
 impl InstrumentSettings {
     pub fn room_pack(&self) -> Option<PathBuf> {
-        self.room_pack.clone().or_else(super::rooms::installed_path)
+        self.room_pack.clone()
     }
     pub fn key(&self, selection: &InstrumentSelection) -> u64 {
         self.overrides
@@ -41,11 +41,6 @@ impl InstrumentSettings {
             .unwrap_or(0)
     }
     pub fn roots(&self) -> Vec<PathBuf> {
-        if !self.sources.is_empty() {
-            return self.sources.clone();
-        }
-        std::env::var_os("APPDATA")
-            .map(|p| vec![PathBuf::from(p).join("Dreamtonics/Instrument X/databases")])
-            .unwrap_or_default()
+        self.sources.clone()
     }
 }

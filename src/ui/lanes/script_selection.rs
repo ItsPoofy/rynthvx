@@ -24,6 +24,7 @@ pub fn set_script_points(app:&mut App,value:&Value)->Result<(),String>{
         let selected=times.intersection(&valid).copied().collect::<BTreeSet<_>>();
         if !selected.is_empty(){points.insert(key.clone(),selected);}
     }
+    app.parameter_lane.related = None;
     if points.is_empty(){app.parameter_lane.selected.clear();app.parameter_lane.others.clear();return Ok(());}
     let old=app.parameter_lane.owner.as_ref().filter(|o|o.track==app.editor.track&&Some(o.reference)==app.editor.reference&&points.contains_key(&key(&o.target)));
     let chosen=old.map(|o|key(&o.target)).unwrap_or_else(||points.keys().next().unwrap().clone());

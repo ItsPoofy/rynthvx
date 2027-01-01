@@ -14,6 +14,7 @@ pub fn encode(project:&Project)->Result<Value,String> {
     for (group,row) in project.library.iter().zip(value["library"].as_array_mut().unwrap()) {
         for (note,value) in group.notes.iter().zip(row["notes"].as_array_mut().unwrap()){value[ID]=json!(note.id.to_string());}
     }
+    project.order_track_rows(value["tracks"].as_array_mut().unwrap(), |row| read_id(&row[ID]).unwrap());
     Ok(value)
 }
 fn restore(id:&mut EntityId,extra:&mut Extra,seen:&mut std::collections::BTreeSet<EntityId>)->Result<(),String> {
@@ -55,6 +56,8 @@ pub fn decode(mut value:Value,original:&Project)->Result<Project,String> {
         for note in &mut group.notes{restore(&mut note.id,&mut note.extra,&mut seen)?;}
         group.notes.sort_by_key(|n|n.onset);
     }
-    crate::storage::validate(&project)?;Ok(project)
+    crate::storage::validate(&project)?;
+    project.arrange_loaded_tracks();
+    Ok(project)
 }
 pub fn read_id(value:&Value)->Option<EntityId>{value.as_str()?.parse().ok()}

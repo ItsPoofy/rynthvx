@@ -1,4 +1,4 @@
-use super::{Result, archive::Archive};
+use super::archive::{Archive, ModelError, ModelResult};
 use std::{
     collections::VecDeque,
     path::{Path, PathBuf},
@@ -12,18 +12,18 @@ struct Entry {
     length: u64,
     modified: SystemTime,
     accept_any_v4_signature: bool,
-    archive: Arc<OnceLock<Result<Arc<Archive>>>>,
+    archive: Arc<OnceLock<ModelResult<Arc<Archive>>>>,
 }
 static CACHE: OnceLock<Mutex<VecDeque<Entry>>> = OnceLock::new();
 
-pub fn open(path: &Path, accept_any_v4_signature: bool) -> Result<Arc<Archive>> {
-    let path = path.canonicalize().map_err(|e| e.to_string())?;
-    let metadata = std::fs::metadata(&path).map_err(|e| e.to_string())?;
+pub(super) fn open(path: &Path, accept_any_v4_signature: bool) -> ModelResult<Arc<Archive>> {
+    let path = path.canonicalize()?;
+    let metadata = std::fs::metadata(&path)?;
     let length = metadata.len();
-    let modified = metadata.modified().map_err(|e| e.to_string())?;
+    let modified = metadata.modified()?;
     let cache = CACHE.get_or_init(|| Mutex::new(VecDeque::new()));
     let slot = {
-        let mut entries = cache.lock().map_err(|_| "Instrument archive cache unavailable")?;
+        let mut entries = cache.lock().map_err(|_| ModelError::Other("Instrument archive cache unavailable".into()))?;
         if let Some(index) = entries.iter().position(|entry| {
             entry.path == path && entry.length == length && entry.modified == modified
                 && (entry.accept_any_v4_signature == accept_any_v4_signature

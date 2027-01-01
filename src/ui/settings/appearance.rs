@@ -42,16 +42,21 @@ fn file_dialog() -> rfd::FileDialog {
     rfd::FileDialog::new().add_filter(crate::i18n::t("外观"), &[library::EXTENSION])
 }
 
+fn display_name(name: &str) -> &str {
+    if name == library::DEFAULT_PRESET {crate::i18n::t("默认")} else {name}
+}
+
 pub(super) fn show(ui: &mut Ui, preferences: &mut Preferences) {
     let selected = preferences.palette_name.clone();
     section(ui, crate::i18n::t("预设"));
     let mut choice = None;
-    ComboBox::from_id_salt("color-preset").selected_text(&selected)
+    ComboBox::from_id_salt("color-preset").selected_text(display_name(&selected))
+        .icon(crate::ui::panels::controls::chevron)
         .width(ui.available_width()).show_ui(ui, |ui| {
         let presets = std::iter::once((library::DEFAULT_PRESET, Palette::default()))
             .chain(preferences.user_palettes.iter().map(|(name, palette)| (name.as_str(), *palette)));
         for (name, palette) in presets {
-            if ui.selectable_label(name == selected, name).clicked() {
+            if crate::ui::choice_row(ui, display_name(name), name == selected).clicked() {
                 choice = Some((name.to_owned(), palette));
             }
         }

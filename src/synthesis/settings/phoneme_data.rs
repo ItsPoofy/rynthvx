@@ -1,9 +1,10 @@
-use super::SynthesisSettings;
+use super::{SynthesisSettings, VoiceSelection};
 use crate::{model::PhonemeFormat, synthesis::voice::{VoiceCatalogEntry, VoiceConfiguration, VoiceFamily, VoiceRevision}};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PhonemeVersion { R1Std, R2Std, R2Ai, R2AiFlat, R3Ai, R3Ai2Earlier, R3Ai2, R3Ai2Beta2041, R3Ai2Beta2051, R3Ai2Beta2052 }
 impl PhonemeVersion {
     pub const ALL:[Self;10]=[Self::R1Std,Self::R2Std,Self::R2Ai,Self::R2AiFlat,Self::R3Ai,Self::R3Ai2Earlier,Self::R3Ai2,Self::R3Ai2Beta2041,Self::R3Ai2Beta2051,Self::R3Ai2Beta2052];
@@ -21,7 +22,7 @@ impl PhonemeVersion {
             .ok_or_else(||format!("{}: {}",config.version,crate::i18n::t("PHONEME_DATA_REQUIRED")))
     }
     pub fn format(self)->PhonemeFormat {match self {
-        Self::R3Ai2Earlier|Self::R3Ai2Beta2041=>PhonemeFormat::Original,
+        Self::R3Ai2Earlier=>PhonemeFormat::Original,
         Self::R3Ai2|Self::R3Ai2Beta2051|Self::R3Ai2Beta2052=>PhonemeFormat::System,
         _=>PhonemeFormat::Auto,
     }}
@@ -36,15 +37,89 @@ impl PhonemeVersion {
         VoiceFamily::Sv2 if revision>=VoiceRevision::release(205)=>Some(Self::R3Ai2),
         VoiceFamily::Sv2=>None}}
 }
+#[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
+pub enum PhonemeSource {
+    Preset(PhonemeVersion),
+    Custom(u64),
+}
+
+impl PhonemeSource {
+    pub fn format(self)->PhonemeFormat {
+        match self {
+            Self::Preset(v) => v.format(),
+            Self::Custom(_) => PhonemeFormat::Auto,
+        }
+    }
+}
+
+#[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]
+pub struct CustomDictionary {
+    pub id: u64,
+    pub title: String,
+    pub path: PathBuf,
+}
+
+#[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]
+struct Binding {
+    voice: VoiceSelection,
+    source: PhonemeSource,
+}
+
 #[derive(Clone,Debug,Default,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(default,deny_unknown_fields)]
 pub struct PhonemeData {
+    #[serde(skip_serializing_if="Vec::is_empty")]
+    pub custom: Vec<CustomDictionary>,
+    #[serde(skip_serializing_if="Vec::is_empty")]
+    overrides: Vec<Binding>,
     pub r1_std:Option<PathBuf>,pub r2_std:Option<PathBuf>,pub r2_ai:Option<PathBuf>,
     pub r2_ai_flat:Option<PathBuf>,pub r3_ai:Option<PathBuf>,
     pub r3_ai_2_earlier:Option<PathBuf>,pub r3_ai_2:Option<PathBuf>,
     pub r3_ai_2_204b1:Option<PathBuf>,pub r3_ai_2_205b1:Option<PathBuf>,pub r3_ai_2_205b2:Option<PathBuf>,
 }
 impl PhonemeData {
+    pub fn selected(&self, database:&str, revision:VoiceRevision)->Option<PhonemeSource> {
+        self.overrides.iter().find(|b| b.voice.database_id==database && b.voice.revision==revision).map(|b|b.source)
+    }
+
+    pub fn select(&mut self, voice:VoiceSelection, source:Option<PhonemeSource>) {
+        if self.selected(&voice.database_id,voice.revision)==source { return; }
+        self.overrides.retain(|b| b.voice!=voice);
+        if let Some(source)=source {self.overrides.push(Binding{voice,source});}
+    }
+
+    pub fn add(&mut self, title:String, path:PathBuf) {
+        let mut id=1;
+        while self.custom.iter().any(|d|d.id==id) {id+=1;}
+        self.custom.push(CustomDictionary{id,title,path});
+    }
+
+    pub fn remove(&mut self, id:u64) {
+        self.custom.retain(|entry|entry.id!=id);
+        self.overrides.retain(|binding| binding.source!=PhonemeSource::Custom(id));
+    }
+
+    pub fn sources(&self)->impl Iterator<Item=PhonemeSource> + '_ {
+        PhonemeVersion::ALL.into_iter().map(PhonemeSource::Preset)
+            .chain(self.custom.iter().map(|v|PhonemeSource::Custom(v.id)))
+    }
+
+    pub fn name(&self, source: PhonemeSource) -> Option<&str> {
+        match source {
+            PhonemeSource::Preset(version)=> Some(version.label()),
+            PhonemeSource::Custom(id)=>self.custom.iter().find(|item|item.id==id).map(|item|item.title.as_str()),
+        }
+    }
+
+    pub fn path(&self, source:PhonemeSource)->Option<&Path> {
+        match source {
+            PhonemeSource::Preset(version) => self.get(version),
+            PhonemeSource::Custom(id)=>self.custom.iter().find(|item|item.id==id)
+                .map(|item|item.path.as_path()).filter(|p|!p.as_os_str().is_empty()),
+        }
+    }
+
     pub fn get(&self,version:PhonemeVersion)->Option<&Path> {match version {
         PhonemeVersion::R1Std=>&self.r1_std,PhonemeVersion::R2Std=>&self.r2_std,
         PhonemeVersion::R2Ai=>&self.r2_ai,PhonemeVersion::R2AiFlat=>&self.r2_ai_flat,
@@ -61,30 +136,66 @@ impl PhonemeData {
         PhonemeVersion::R3Ai2Beta2052=>&mut self.r3_ai_2_205b2};*field=path;}
 }
 impl SynthesisSettings {
-    pub fn converts_phones(&self,family:VoiceFamily,revision:VoiceRevision)->bool {
-        self.experiments.active(self.experiments.phone_conversion)
-            && (family==VoiceFamily::Sv2Compatible || family==VoiceFamily::Sv2
-                && matches!(PhonemeVersion::family(family,false,revision),Some(PhonemeVersion::R3Ai2Earlier|PhonemeVersion::R3Ai2Beta2041)))
+    pub fn converts_phones(&self, database:&str, family:VoiceFamily, revision:VoiceRevision) -> bool {
+        if !self.experiments.active(self.experiments.phone_conversion) { return false; }
+        let Some(version) = PhonemeVersion::family(family, false, revision) else {return false};
+        if !matches!(version, PhonemeVersion::R3Ai | PhonemeVersion::R3Ai2Earlier | PhonemeVersion::R3Ai2Beta2041) {
+            return false;
+        }
+        let Some(source) = self.source_for(database,family,revision) else {return false};
+        match source.format() {
+            PhonemeFormat::System=>true,
+            PhonemeFormat::Original=>false,
+            PhonemeFormat::Auto=>matches!(source,PhonemeSource::Custom(_))
+                && self.phoneme_data.path(source).is_some_and(|dir|dir.join("phoneme-table.tsv").is_file()),
+        }
     }
+
     pub fn converter_for(&self,entry:&VoiceCatalogEntry)->Result<Option<&Path>,String> {
         let Some(family)=entry.family else {return Ok(None)};
-        self.phone_conversion_for(family,entry.revision)
+        self.conversion_for_voice(&entry.database_id,family,entry.revision)
     }
-    pub fn phone_conversion_for(&self,family:VoiceFamily,revision:VoiceRevision)->Result<Option<&Path>,String> {
-        if !self.converts_phones(family,revision) {return Ok(None)}
+
+    pub fn conversion_for_voice(&self,database:&str,family:VoiceFamily,revision:VoiceRevision)->Result<Option<&Path>,String> {
+        if !self.converts_phones(database,family,revision) {return Ok(None)}
         self.phone_conversion.as_deref().filter(|path|path.is_file()).map(Some)
             .ok_or_else(||crate::i18n::t("PHONE_CONVERSION_REQUIRED").into())
     }
-    pub fn phoneme_version(&self,entry:&VoiceCatalogEntry)->Option<PhonemeVersion> {
-        let version=PhonemeVersion::entry(entry)?;
-        if self.experiments.active(self.experiments.phone_conversion)
-            && matches!(version,PhonemeVersion::R3Ai|PhonemeVersion::R3Ai2Earlier|PhonemeVersion::R3Ai2
-                |PhonemeVersion::R3Ai2Beta2041|PhonemeVersion::R3Ai2Beta2051|PhonemeVersion::R3Ai2Beta2052) {
+
+    pub fn default_phonemes(&self, database:&str, family:VoiceFamily,revision:VoiceRevision)->Option<PhonemeVersion> {
+        let version=PhonemeVersion::family(family,database.starts_with("flat:"),revision)?;
+        let live=self.experiments.active(self.experiments.phone_conversion)
+            && matches!(family, VoiceFamily::Sv2Compatible|VoiceFamily::Sv2);
+        let missing=self.phoneme_data.get(version).is_none();
+        if live || missing && PhonemeVersion::BETA.contains(&version) {
             Some(PhonemeVersion::R3Ai2)
-        } else {Some(version)}
+        } else {
+            Some(version)
+        }
     }
+
+    pub fn source_for(&self,database:&str,family:VoiceFamily,revision:VoiceRevision)->Option<PhonemeSource> {
+        self.phoneme_data.selected(database,revision)
+            .or_else(||self.default_phonemes(database,family,revision).map(PhonemeSource::Preset))
+    }
+
+    pub fn phoneme_source(&self, entry:&VoiceCatalogEntry)->Option<PhonemeSource> {
+        self.source_for(&entry.database_id, entry.family?, entry.revision)
+    }
+
     pub fn phoneme_directory(&self,entry:&VoiceCatalogEntry)->Option<&Path> {
-        self.phoneme_data.get(self.phoneme_version(entry)?)
+        self.phoneme_data.path(self.phoneme_source(entry)?)
+    }
+
+    pub fn require_voice_phonemes(&self,database:&str,family:VoiceFamily,revision:VoiceRevision)
+        ->Result<(&Path, PhonemeFormat),String>
+    {
+        let missing=crate::i18n::t("PHONEME_DATA_REQUIRED");
+        let source=self.source_for(database,family,revision).ok_or_else(||missing.to_owned())?;
+        let path=self.phoneme_data.path(source).filter(|p|p.is_dir()).ok_or_else(|| {
+            self.phoneme_data.name(source).map_or_else(||missing.to_owned(), |name|format!("{name}: {missing}"))
+        })?;
+        Ok((path,source.format()))
     }
     pub fn require_phoneme_directory(&self,version:PhonemeVersion)->Result<&Path,String> {
         self.phoneme_data.get(version).filter(|p|p.is_dir()).ok_or_else(||format!("{}: {}",version.label(),crate::i18n::t("PHONEME_DATA_REQUIRED")))

@@ -37,7 +37,7 @@ fn session_file(ui: &mut Ui, dialog: &mut ContextImportDialog) -> bool {
     }
     if dialog.session_key_required {
         text(ui, crate::i18n::t("session 自动解密失败。请输入 session 解密密钥后重试。"));
-        changed |= ui.add(TextEdit::singleline(&mut dialog.session_key)
+        changed |= ui.add(crate::ui::text_field(&mut dialog.session_key)
             .password(true).hint_text(crate::i18n::t("十进制整数或 0x 十六进制"))
             .desired_width(f32::INFINITY)).changed();
     }
@@ -68,7 +68,7 @@ fn file(ui: &mut Ui, dialog: &mut ContextImportDialog) -> bool {
 
 fn manual(ui: &mut Ui, dialog: &mut ContextImportDialog) -> bool {
     ui.add(
-        TextEdit::singleline(&mut dialog.manual_identity)
+        crate::ui::text_field(&mut dialog.manual_identity)
             .desired_width(f32::INFINITY)
             .hint_text(crate::i18n::t("十进制整数或 0x 十六进制"))
             .password(true),

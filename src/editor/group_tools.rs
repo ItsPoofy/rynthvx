@@ -76,6 +76,30 @@ fn translate_curve(curve: &mut Automation, shift: i64) -> Option<()> {
     Some(())
 }
 
+fn merge_reference_fields(result: &mut Extra, other: &Extra) -> Option<()> {
+    let stable = |key: &str| !matches!(key, "timestampLMR" | "timestampLRSR");
+    if result.iter().filter(|(key, _)| stable(key)).ne(other.iter().filter(|(key, _)| stable(key))) {
+        return None;
+    }
+    for key in ["timestampLMR", "timestampLRSR"] {
+        let Some(next) = other.get(key) else { continue; };
+        if let Some(previous) = result.get(key) {
+            if previous == next || previous.as_u64()? >= next.as_u64()? { continue; }
+        }
+        result.insert(key.into(), next.clone());
+    }
+    Some(())
+}
+
+fn trim_instrument_preroll(group: &mut Group) {
+    let Some(start) = group.notes.iter().map(|n| n.onset).min() else { return; };
+    for lane in ["vibratoEnv", "loudness", "breathiness"] {
+        if let Some(curve) = group.parameters.get_mut(lane) {
+            curve.points.retain(|point| point.0 >= start);
+        }
+    }
+}
+
 fn combine_curves(
     existing: &mut BTreeMap<String, Automation>,
     incoming: BTreeMap<String, Automation>,
@@ -127,7 +151,7 @@ impl Editor {
         }
     }
 
-    fn beat_limits(&self, at: i64) -> (i64, i64) {
+    pub(super) fn beat_limits(&self, at: i64) -> (i64, i64) {
         let time = &self.project.time;
         let (bar, downbeat) = time.bar_at(at);
         let width = (4 * QUARTER / i64::from(time.meter_at(bar).denominator.max(1))).max(1);
@@ -146,8 +170,8 @@ impl Editor {
     fn clip_envelope(&self, track: &Track, clips: &[Clip<'_>]) -> Option<(i64, i64)> {
         let first = clips.first()?;
         let last = clips.last()?;
-        let begin = self.beat_limits(first.start).0;
-        let end = self.beat_limits(last.end).1;
+        let (begin, end) = if track.is_instrument() { (first.start, last.end) }
+            else { (self.beat_limits(first.start).0, self.beat_limits(last.end).1) };
         for other in track.visible_references() {
             if clips.iter().any(|c| c.reference.id == other.id) {
                 continue;
@@ -171,6 +195,9 @@ impl Editor {
             return None;
         }
         let (begin, end) = self.clip_envelope(track, std::slice::from_ref(&clip))?;
+        if track.is_instrument() {
+            return Some((begin, at, end));
+        }
         let mut expanded = reference.clone();
         expanded.blick_absolute_begin = begin;
         expanded.blick_absolute_end = end;
@@ -255,18 +282,63 @@ impl Editor {
         let Some(clip) = Clip::read(&self.project, source) else {
             return;
         };
+        let instrument = track.is_instrument();
+        let mut right_origin = cut;
+        let mut curve_boundary = cut;
+        if instrument {
+            let mut crossing = None::<i64>;
+            let mut next = None::<i64>;
+            for n in &clip.source.notes {
+                if source.note_range(n).is_none() { continue; }
+                let start = source.blick_offset.saturating_add(n.onset);
+                let end = start.saturating_add(n.duration);
+                if start >= cut {
+                    next = Some(next.map_or(start, |old| old.min(start)));
+                } else if end > cut {
+                    crossing = Some(crossing.map_or(start, |old| old.min(start)));
+                    curve_boundary = curve_boundary.max(end);
+                }
+            }
+            right_origin = crossing.or(next).unwrap_or(cut);
+            curve_boundary = next.unwrap_or(curve_boundary);
+        }
         let mut pieces = Vec::new();
         for (left, right) in [(begin, cut), (cut, end)] {
-            let Some((r, mut g)) = clip.with_origin(left, right, false) else {
+            let origin = match (instrument, left == begin) {
+                (true, true) => source.blick_offset,
+                (true, false) => right_origin,
+                _ => left,
+            };
+            let Some((mut r, mut g)) = clip.with_origin(origin, right, false) else {
                 return;
             };
-            let Some(local_cut) = cut.checked_sub(left) else {
+            r.blick_absolute_begin = left;
+            let Some(local_cut) = cut.checked_sub(origin) else {
                 return;
             };
-            g.notes.retain(|n| (n.onset < local_cut) == (left == begin));
+            let outside = g.notes.iter().filter(|n| (n.onset < local_cut) != (left == begin)).map(|n|n.id).collect();
+            super::note_links::delete(&mut g.notes, &outside);
+            if instrument {
+                let Some(local_boundary) = curve_boundary.checked_sub(origin) else { return };
+                for curve in g.parameters.values_mut().chain(g.vocal_modes.values_mut()) {
+                    curve.points.retain(|(time, _)| (*time < local_boundary) == (left == begin));
+                }
+            }
+            if left == cut {
+                if instrument {
+                    let base = g.name.rsplit_once(' ').and_then(|(stem, n)| n.parse::<usize>().ok().map(|i| (stem, i)))
+                        .unwrap_or((&g.name, 1));
+                    let occupied: BTreeSet<_> = track.visible_references().filter_map(|r| self.project.group(&r.group_id))
+                        .map(|group| group.name.as_str()).collect();
+                    g.name = (base.1.checked_add(1).unwrap_or(2)..).map(|i| format!("{} {}", base.0, i))
+                        .find(|name| !occupied.contains(name.as_str())).unwrap();
+                } else {
+                    g.name.push_str("_R");
+                }
+            }
             pieces.push((r, g));
         }
-        self.replace_clips(track_id, &[id], pieces, "Split Group");
+        self.replace_clips(track_id, &[id], pieces, instrument, "Split Group");
     }
 
     fn merged_clip(&self) -> Option<(EntityId, Vec<EntityId>, GroupRef, Group)> {
@@ -292,12 +364,14 @@ impl Editor {
         }
         let (begin, end) = self.clip_envelope(track, &clips)?;
         let first = &clips[0];
-        let (mut result, mut merged) = first.with_origin(begin, end, true)?;
+        let origin = if track.is_instrument() { first.reference.blick_offset } else { begin };
+        let (mut result, mut merged) = first.with_origin(origin, end, true)?;
+        result.blick_absolute_begin = begin;
         let ids = clips.iter().map(|clip| clip.reference.id).collect();
         for clip in &clips {
             let reference = clip.reference;
-            if reference.extra != result.extra
-                || reference.database != result.database
+            merge_reference_fields(&mut result.extra, &reference.extra)?;
+            if reference.database != result.database
                 || reference.mute != result.mute
                 || clip.source.extra != merged.extra
                 || reference
@@ -307,17 +381,24 @@ impl Editor {
             {
                 return None;
             }
-            // A merge must not discard notes hidden by an existing reference.
             for note in &clip.source.notes {
                 let start = reference.blick_offset.checked_add(note.onset)?;
                 let stop = start.checked_add(note.duration)?;
-                if reference.note_range(note) != Some((start, stop)) {
+                let visible = reference.note_range(note)?;
+                if start < begin || stop > end { return None; }
+                if visible != (start, stop) && clips.iter().filter(|c| c.reference.id != reference.id)
+                    .any(|other| other.source.notes.iter().any(|n| {
+                        let at = i128::from(other.reference.blick_offset) + i128::from(n.onset);
+                        at < i128::from(stop) && i128::from(start) < at + i128::from(n.duration)
+                    })) {
                     return None;
                 }
             }
         }
+        if track.is_instrument() { trim_instrument_preroll(&mut merged); }
         for clip in clips.iter().skip(1) {
-            let (_, mut next) = clip.with_origin(begin, end, true)?;
+            let (_, mut next) = clip.with_origin(origin, end, true)?;
+            if track.is_instrument() { trim_instrument_preroll(&mut next); }
             merged.notes.append(&mut next.notes);
             combine_curves(&mut merged.parameters, next.parameters)?;
             combine_curves(&mut merged.vocal_modes, next.vocal_modes)?;
@@ -328,6 +409,7 @@ impl Editor {
             }
         }
         merged.notes.sort_by_key(|n| (n.onset, n.pitch));
+
         result.blick_absolute_end = end;
         Some((track_id, ids, result, merged))
     }
@@ -337,8 +419,9 @@ impl Editor {
     }
 
     pub fn merge_selected_groups(&mut self) {
-        if let Some((track, ids, clip, data)) = self.merged_clip() {
-            self.replace_clips(track, &ids, vec![(clip, data)], "Merge Groups");
+        if let Some((track, ids, clip, mut data)) = self.merged_clip() {
+            data.name = crate::i18n::t("Merged Group").into();
+            self.replace_clips(track, &ids, vec![(clip, data)], false, "Merge Groups");
         }
     }
 
@@ -347,6 +430,7 @@ impl Editor {
         track_id: EntityId,
         removed: &[EntityId],
         pieces: Vec<(GroupRef, Group)>,
+        keep_left: bool,
         label: &str,
     ) {
         let Some(index) = self.project.tracks.iter().position(|t| t.id == track_id) else {
@@ -358,6 +442,11 @@ impl Editor {
             .filter(|r| remove.contains(&r.id))
             .map(|r| r.group_id.clone())
             .collect::<Vec<_>>();
+        let existing_left = pieces.first().filter(|_| keep_left).and_then(|(first, _)| {
+            let shared = self.project.tracks.iter().flat_map(Track::references)
+                .any(|r| r.id != first.id && r.group_id == first.group_id);
+            if shared { None } else { self.project.library.iter().position(|g| g.uuid == first.group_id) }
+        });
         self.begin(label);
         let track = &mut self.project.tracks[index];
         if remove.contains(&track.main_ref.id) {
@@ -380,15 +469,19 @@ impl Editor {
             .unwrap_or(track.groups.len());
         track.groups.retain(|r| !remove.contains(&r.id));
         let mut references = Vec::new();
-        for (mut reference, mut group) in pieces {
-            renew_group(&mut group);
-            reference.group_id.clone_from(&group.uuid);
-            reference.renew_identity();
-            self.project.library.push(group);
+        for (i, (mut reference, mut group)) in pieces.into_iter().enumerate() {
+            if i == 0 && let Some(index) = existing_left {
+                self.project.library[index] = group;
+            } else {
+                renew_group(&mut group);
+                reference.group_id.clone_from(&group.uuid);
+                if i != 0 || !keep_left { reference.renew_identity(); }
+                self.project.library.push(group);
+            }
             references.push(reference);
         }
         self.reference = references.first().map(|r| r.id);
-        self.selected_groups = references.iter().map(|r| (track_id, r.id)).collect();
+        self.selected_groups = self.reference.map(|id| (track_id, id)).into_iter().collect();
         track.groups.splice(insertion..insertion, references);
         self.remove_unreferenced_groups(&previous);
         self.selected.clear();

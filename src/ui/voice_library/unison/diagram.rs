@@ -2,7 +2,7 @@ use crate::{synthesis::{unison::{UnisonSettings,SeatingPlan},voice::Speaker},ui:
 use eframe::egui::*;
 
 pub(super) fn show(ui:&mut Ui,settings:&UnisonSettings,plan:&SeatingPlan,speakers:&[Speaker],accent:Color32)->bool {
-    let (rect,_)=ui.allocate_exact_size(vec2(ui.available_width(),97.0),Sense::hover());
+    let (rect,_)=ui.allocate_exact_size(vec2(ui.available_width(),if plan.rows.len()<=2{64.}else{97.}),Sense::hover());
     let painter=ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     let background=Color32::from_rgb(51,49,52);
     painter.rect(rect,4.0,background,Stroke::new(0.5,BORDER()),StrokeKind::Inside);
@@ -33,7 +33,7 @@ pub(super) fn show(ui:&mut Ui,settings:&UnisonSettings,plan:&SeatingPlan,speaker
     if speakers.is_empty(){return false}
     let icon=Rect::from_min_size(rect.right_top()+vec2(-25.0,5.0),vec2(20.0,20.0));
     let response=ui.interact(icon,ui.id().with("shuffle-seating"),Sense::click());
-    Image::new(include_image!("../../../../assets/icons/choir-shuffle.svg"))
+    Image::new(include_image!("../../../../assets/icons/rynthv/choir-shuffle.svg"))
         .tint(if response.hovered(){TEXT()}else{MUTED()}).paint_at(ui,icon.shrink(2.0));
     response.on_hover_ui(|ui| {
         ui.strong(crate::i18n::t("轮换成员"));

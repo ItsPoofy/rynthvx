@@ -14,6 +14,7 @@ pub struct FillLyrics {
     repeat: bool,
     by_character: bool,
     focus: bool,
+    words: Vec<String>,
 }
 
 pub fn open(app: &mut App) {
@@ -23,9 +24,10 @@ pub fn open(app: &mut App) {
     if let Some((selection, text)) = app.editor.lyric_selection() {
         app.fill_lyrics = Some(FillLyrics {
             selection,
+            words: split_lyrics(&text,app.preferences.split_lyric_characters),
             text,
-            repeat: false,
-            by_character: true,
+            repeat: app.preferences.repeat_lyrics,
+            by_character: app.preferences.split_lyric_characters,
             focus: true,
         });
     }
@@ -35,29 +37,27 @@ pub fn show(app: &mut App, ctx: &Context) {
     let Some(mut edit) = app.fill_lyrics.take() else {
         return;
     };
-    let width = (ctx.content_rect().width() - 80.0).clamp(200.0, 400.0);
-    let input_height = (ctx.content_rect().height() - 320.0).clamp(80.0, 260.0);
+    let width = (ctx.content_rect().width()-72.).clamp(180.,372.);
+    let input_height = (ctx.content_rect().height()-242.).clamp(52.,238.);
     let mut submit = false;
     let mut cancel = false;
-    let mut words = Vec::new();
+    let mut changed = false;
     let modal = Modal::new(Id::new("fill-lyrics"))
-        .frame(
-            Frame::new()
-                .fill(Color32::from_rgb(55, 55, 57))
-                .stroke(Stroke::new(1.0, Color32::from_rgb(73, 72, 76)))
-                .corner_radius(4)
-                .inner_margin(24),
-        )
-        .backdrop_color(Color32::from_black_alpha(30))
+        .frame(super::prompt::form_frame())
+        .backdrop_color(Color32::from_black_alpha(52))
         .show(ctx, |ui| {
             ui.set_width(width);
             ui.spacing_mut().item_spacing.y = 12.0;
-            ui.label(
-                RichText::new(crate::i18n::t("填入歌词"))
-                    .font(FontId::new(17.0, FontFamily::Name("SectionTitle".into()))),
-            );
-            ui.add_space(4.0);
-            ui.label(RichText::new(crate::i18n::t("用空格隔开字词。\n每个音符对应一个字词。")).color(MUTED()));
+            ui.horizontal(|ui|{
+                ui.label(RichText::new(crate::i18n::t("填入歌词")).font(section_title_font()).size(16.));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui|{
+                    let count=edit.words.len();
+                    let total=edit.selection.len();
+                    let ink=if count>total { Color32::from_rgb(241,174,115) }else{MUTED()};
+                    ui.label(RichText::new(format!("{count} / {total}")).color(ink));
+                });
+            });
+            ui.add_space(4.);
             let input_id = Id::new("fill-lyrics-text");
             if edit.focus {
                 TextEdit::store_state(ctx, input_id, Default::default());
@@ -82,6 +82,7 @@ pub fn show(app: &mut App, ctx: &Context) {
                                     .frame(Frame::NONE)
                                     .margin(0.0),
                             );
+                            changed=input.changed();
                             if edit.focus {
                                 input.request_focus();
                                 if let Some(mut state) = TextEdit::load_state(ctx, input.id) {
@@ -97,30 +98,23 @@ pub fn show(app: &mut App, ctx: &Context) {
                         });
                 });
             ui.checkbox(&mut edit.repeat, crate::i18n::t("循环填入"));
-            ui.checkbox(&mut edit.by_character, crate::i18n::t("逐字填入"));
-            words = split_lyrics(&edit.text, edit.by_character);
-            ui.add_space(8.0);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let size = vec2(106.0, 34.0);
-                let accent = accent(ui);
-                let confirm = Button::new(RichText::new(crate::i18n::t("确定")).color(CANVAS()));
-                submit = super::prompt::action_button(ui, confirm, size, !words.is_empty(), accent)
-                    .on_hover_text(crate::ui::chrome::shortcut_text(crate::i18n::t("Ctrl+Enter 确定")))
-                    .clicked();
-                cancel = ui.add_sized(size, Button::new(crate::i18n::t("取消"))).clicked();
-            });
+            changed|=ui.checkbox(&mut edit.by_character, crate::i18n::t("逐字填入")).changed();
+            if changed {edit.words=split_lyrics(&edit.text,edit.by_character);}
+            ui.add_space(14.);
+            (submit,cancel)=super::prompt::confirm_row(ui,!edit.words.is_empty(),false);
         });
     if modal.is_top_modal && !modal.any_popup_open {
         cancel |= ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
-        submit |= ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Enter));
     }
     if cancel {
         ctx.memory_mut(|m| m.surrender_focus(Id::new("fill-lyrics-text")));
         return;
     }
-    if submit && !words.is_empty() {
-        let changed = app.editor.fill_lyrics(&edit.selection, &words, edit.repeat);
-        app.status = crate::lformat!("已更新 {changed} 个音符的歌词");
+    if submit && !edit.words.is_empty() {
+        app.preferences.repeat_lyrics=edit.repeat;
+        app.preferences.split_lyric_characters=edit.by_character;
+        let changed = app.editor.fill_lyrics(&edit.selection, &edit.words, edit.repeat);
+        if changed>0 {app.status = crate::lformat!("已更新 {changed} 个音符的歌词");}
         ctx.memory_mut(|m| m.surrender_focus(Id::new("fill-lyrics-text")));
     } else {
         app.fill_lyrics = Some(edit);

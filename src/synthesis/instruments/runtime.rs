@@ -74,6 +74,7 @@ impl Drop for Job {
 #[derive(Default)]
 pub struct Instruments {
     pub catalog: Catalog,
+    pub catalog_revision: u64,
     pub scan_error: Option<String>,
     pub errors: BTreeMap<u64, String>,
     pub outputs: BTreeMap<u64, Output>,
@@ -158,7 +159,10 @@ impl Instruments {
         let name = track.main_ref.database.get("name")?.as_str()?;
         let revision = track.main_ref.database.get("version")?.as_str()?.parse().ok()?;
         let mut ids = self.catalog.entries.iter().filter(|entry| entry.name == name)
-            .map(|entry| &entry.selection.database_id);
+            .map(|entry| &entry.selection.database_id)
+            .chain(self.catalog.unavailable.iter()
+                .filter(|failure| failure.display_name.as_deref() == Some(name))
+                .map(|failure| &failure.selection.database_id));
         let database_id = ids.next()?;
         ids.all(|id| id == database_id).then(|| crate::model::InstrumentSelection {
             database_id: database_id.clone(), revision,
@@ -176,6 +180,9 @@ impl Instruments {
     }
     pub fn is_scanning(&self) -> bool {
         self.scan.is_some()
+    }
+    pub fn scan_finished(&self) -> bool {
+        self.scan_started && self.scan.is_none()
     }
     pub fn busy(&self) -> bool {
         self.job.is_some() || !self.requests.is_empty() || self.mixer.busy()
@@ -207,6 +214,7 @@ impl Instruments {
         self.scan_started = true;
         self.reset();
         self.catalog = Catalog::default();
+        self.catalog_revision = self.catalog_revision.wrapping_add(1);
         self.scan_error = None;
         let settings = self.settings.clone();
         let ctx = ctx.clone();
@@ -242,7 +250,10 @@ impl Instruments {
         }) {
             self.scan = None;
             match result {
-                Ok(c) => self.catalog = c,
+                Ok(c) => {
+                    self.catalog = c;
+                    self.catalog_revision = self.catalog_revision.wrapping_add(1);
+                }
                 Err(e) => self.scan_error = Some(e),
             };
             changed = true;
@@ -374,7 +385,7 @@ impl Instruments {
                     if reference.mute
                         || !project
                             .group(&reference.group_id)
-                            .is_some_and(|g| g.notes.iter().any(|n| !n.muted()))
+                            .is_some_and(|g| g.notes.iter().any(|n| !n.muted() && reference.note_range(n).is_some()))
                     {
                         continue;
                     }
@@ -403,6 +414,9 @@ impl Instruments {
                 let Some(group) = project.group(&reference.group_id) else {
                     continue;
                 };
+                let active = group.notes.iter().filter(|note| !note.muted())
+                    .filter_map(|note| reference.note_range(note).map(|(a,b)| (note,a,b)));
+                if active.clone().next().is_none() { continue; }
                 let (transpose,players)=match super::performance::transpose(reference).and_then(|t|super::players(reference).map(|n|(t,n))) {
                     Ok(value)=>value,
                     Err(error)=>{
@@ -412,12 +426,10 @@ impl Instruments {
                         self.errors.insert(id,error);continue;
                     }
                 };
-                let onsets:std::collections::BTreeSet<_>=group.notes.iter().filter(|n|!n.muted()).map(|n|n.onset).collect();
-                let ends:std::collections::BTreeSet<_>=group.notes.iter().filter(|n|!n.muted()).map(|n|n.onset+n.duration).collect();
+                let onsets:std::collections::BTreeSet<_>=active.clone().map(|(_,a,_)|a).collect();
+                let ends:std::collections::BTreeSet<_>=active.clone().map(|(_,_,b)|b).collect();
                 let mut curve_error = None;
-                let mut notes:Vec<_>=group.notes.iter().filter(|n|!n.muted()).filter_map(|n|{
-                    let onset=n.onset+reference.blick_offset;let end=onset+n.duration;
-                    if end<=reference.blick_absolute_begin||onset>=reference.visible_end(){return None}
+                let mut notes:Vec<_>=active.filter_map(|(n,onset,end)|{
                     let start=(project.time.seconds_at(onset)*200.0).round() as i64;
                     let length=(project.time.seconds_at(end)*200.0).round() as i64-start;
                     let dynamics_curve = match super::note_dynamics::frames(n, length.max(1) as usize) {
@@ -429,8 +441,8 @@ impl Instruments {
                     Some(json!({
                         "id":n.id,"start":start,"length":length.max(1),
                         "duration_ticks":n.duration,
-                        "linked_before":ends.contains(&n.onset),
-                        "linked_after":onsets.contains(&(n.onset+n.duration)),
+                        "linked_before":ends.contains(&onset),
+                        "linked_after":onsets.contains(&end),
                         "time_dispersion":n.attributes.get("cTimeDispersion").cloned().unwrap_or(json!(1.0)),
                         "pitch_dispersion":n.attributes.get("cPitchDispersion").cloned().unwrap_or(json!(0.0)),
                         "dynamic":n.attributes.get("dynamic").cloned().unwrap_or(json!(0.5)),

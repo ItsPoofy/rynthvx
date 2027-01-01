@@ -187,7 +187,7 @@ impl Runtime {
         self.instruments.reset();
         self.morphs.reset();
         self.effects=Default::default();
-        self.audition_key(None);
+        self.playback.stop_auditions();
         self.clear_voices();
         self.instrumentals = super::instrumental::AudioLibrary::default();
         self.recordings = mixer::RecordingMix::default();
@@ -232,7 +232,10 @@ impl Runtime {
     pub fn project_error(&self) -> Option<&str> {
         self.project_error.as_deref()
     }
-    pub fn audition_key(&self, note: Option<u8>) {
+    pub fn audition_note(&self, note: u8) {
+        self.playback.audition_note(note);
+    }
+    pub fn audition_key(&self, note: u8) {
         self.playback.audition_key(note);
     }
     pub fn is_loading(&self) -> bool {

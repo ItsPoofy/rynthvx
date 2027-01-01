@@ -8,6 +8,8 @@ pub(super) struct Japanese {
     kana: HashMap<char, String>,
     words: WordReadings,
     fricatives: std::collections::HashSet<String>,
+    joint: Option<super::joint::Joint>,
+    system: bool,
 }
 
 impl Japanese {
@@ -36,6 +38,10 @@ impl Japanese {
             phones,
             kana,
             words,
+            system: catalog.uses_system_symbols(),
+            joint: catalog.uses_system_symbols().then(|| super::joint::Joint::load(
+                &directory.join("japanese-romaji-jsm.data")
+            )).flatten(),
             fricatives: catalog.for_language(crate::model::Language::Japanese)
                 .filter(|p|p.category == "fricative").map(|p|p.symbol.clone()).collect(),
         })
@@ -55,7 +61,25 @@ impl Japanese {
                 let (run, next) = rest.split_at(end);
                 rest = next;
                 if latin {
-                    result.extend(self.phones.segment(&run.to_ascii_lowercase())?);
+                    let key = run.to_ascii_lowercase();
+                    if let Ok(exact) = self.phones.get(&key) {
+                        result.push(exact);
+                    } else if let Some(model) = &self.joint {
+                        let bytes = key.as_bytes();
+                        let cluster = bytes.len()>3 && &bytes[1..3]==b"ch"
+                            && !b"aeiouncs".contains(&bytes[0]);
+                        let phones = if cluster && model.predict(&key).is_none() {
+                            model.approximate(&key[2..])
+                        } else { model.approximate(&key) };
+                        if let Some(phones) = phones {
+                            result.extend(super::dictionary::split_nuclei(phones,
+                                &["a","i","u","e","o","N"].map(str::to_owned)));
+                        } else if let Ok(syllables) = self.phones.segment(&key) {
+                            result.extend(syllables);
+                        }
+                    } else {
+                        result.extend(self.phones.segment(&key)?);
+                    }
                 } else if run.chars().all(|ch| self.kana.contains_key(&ch) || matches!(ch, 'ー' | 'っ' | 'ッ')) {
                     result.extend(self.resolve_kana(run)?);
                 } else {
@@ -66,7 +90,18 @@ impl Japanese {
             }
         }
         if result.is_empty() {
-            return Err(unknown(lyrics));
+            return if self.joint.is_some() { Ok(vec![vec!["sil".into()]]) } else { Err(unknown(lyrics)) };
+        }
+        if self.system {
+            let mut index=1;
+            while index<result.len() {
+                if result[index].as_slice()==["N"]
+                    && result[index-1].last().is_some_and(|p| matches!(p.as_str(),"a"|"i"|"u"|"e"|"o"))
+                {
+                    result[index-1].push("-N".into());
+                    result.remove(index);
+                } else { index+=1; }
+            }
         }
         Ok(result)
     }

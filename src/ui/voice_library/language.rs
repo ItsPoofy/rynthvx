@@ -69,7 +69,8 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         ui.visuals_mut().widgets.inactive.bg_fill = BORDER();
         ui.visuals_mut().widgets.inactive.corner_radius = CornerRadius::same(4);
         let default_supported = inherited_model.is_some() || default.as_ref().is_ok_and(|lang| languages.contains(lang));
-        language_picker::show(ui, app, "voice-language", &mut selected, false, &default_label, default_supported, Some(family), &languages);
+        language_picker::show(ui,app,language_picker::Scope::Voice{default:&default_label,enabled:default_supported},
+            &mut selected,false,Some(family),&languages);
     });
     if selected != original {
         app.commit_lyric();
@@ -88,14 +89,6 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         Choice::Inherit if inherited_model.is_none() => default.ok(),
         _ => None,
     };
-    let active_model = match &selected {
-        Choice::Model(id) => Some(id.as_str()),
-        Choice::Inherit => inherited_model.as_deref(),
-        _ => None,
-    };
-    if let Some(id) = active_model {
-        crate::ui::panels::advanced_reading(app, ui, id);
-    }
     let pronunciation = match effective {
         Some(Language::English) => Some(("relaxedPronunciation", crate::i18n::t("使用松弛辅音"), true)),
         Some(Language::Spanish) => Some(("europeanPronunciation", crate::i18n::t("使用欧式发音"), false)),
@@ -115,7 +108,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
             Err(error) => error_label(ui, error),
         }
     }
-    ui.add_space(12.0);
+    ui.add_space(4.0);
     ui.label(RichText::new(crate::i18n::t("辅音")).color(TEXT()));
     ui.spacing_mut().item_spacing.y=0.0;
     for spec in crate::synthesis::parameters::CONSONANT_CONTROLS {

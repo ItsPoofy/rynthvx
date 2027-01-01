@@ -59,7 +59,7 @@ impl Runtime {
                 if features.enabled {
                     if let Ok(controls)=crate::synthesis::experiments::ExperimentControls::effective(&reference.extra,features) {
                         if let Some(group)=project.group(&reference.group_id) {
-                            if features.voice_blending {required.extend(controls.voices.into_iter().filter(|v|v.active(&group.parameters,group.notes.iter().map(|n|&n.extra)).unwrap_or(false)).map(|v|v.voice));}
+                            if features.voice_blending {required.extend(controls.voices.into_iter().filter(|v|v.active(&group.parameters,group.notes.iter().filter(|n|reference.note_range(n).is_some()).map(|n|&n.extra)).unwrap_or(false)).map(|v|v.voice));}
                             if features.dds_controls {required.extend(controls.dds.vocoder);}
                         }
                     }
@@ -102,12 +102,12 @@ impl Runtime {
                     && entry.family.is_some_and(|family| family.requires_identity()) {
                     Some(self.library.r2_vocoder_source()?.ok_or_else(|| crate::i18n::t("VOCODER_OVERRIDE_REQUIRED").to_owned())?)
                 } else { None };
-                let dictionaries = self.library.settings.phoneme_directory(entry)
-                    .filter(|p| p.is_dir())
-                    .ok_or(crate::i18n::t("PHONEME_DATA_REQUIRED"))?;
+                let (dictionaries,format) = self.library.settings.require_voice_phonemes(
+                    &key.database_id, entry.family.ok_or("未加载歌声")?, key.revision,
+                )?;
                 worker::Worker::spawn(
                     entry.directory.clone(),
-                    dictionaries.to_owned(),
+                    (dictionaries.to_owned(),format),
                     self.library.settings.converter_for(entry)?.map(ToOwned::to_owned),
                     self.library.settings.duration_key_override_for(&key),
                     self.library.settings.experiments.r2_vocoder,

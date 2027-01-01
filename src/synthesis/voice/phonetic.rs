@@ -1,4 +1,5 @@
 mod basis;
+mod spelling;
 
 use super::{Result, VoiceError, array, range, sum, u32_at};
 use std::collections::BTreeMap;
@@ -27,7 +28,15 @@ const FIELDS: [&str; 16] = [
 
 pub struct PhoneticMap {
     pub languages: Vec<String>,
-    entries: BTreeMap<String, [f32; 16]>,
+    entries: BTreeMap<String, usize>,
+    rows: Vec<Descriptor>,
+    symbols: BTreeMap<String, Vec<String>>,
+}
+
+struct Descriptor {
+    token: String,
+    category: String,
+    fields: [f32; 16],
 }
 
 impl PhoneticMap {
@@ -76,6 +85,9 @@ impl PhoneticMap {
         }
         let count = reader.count(4 + 16 * 4)?;
         let mut entries = BTreeMap::new();
+        let categories = enums.get(FIELDS[0]).ok_or_else(|| VoiceError::new("Missing phonetic categories"))?;
+        let mut rows = Vec::with_capacity(count);
+        let mut symbols = BTreeMap::<String,Vec<String>>::new();
         for _ in 0..count {
             let key = reader.string()?;
             let mut stored = [0.0; 16];
@@ -83,10 +95,17 @@ impl PhoneticMap {
                 *value = reader.scalar()?;
             }
             let row = std::array::from_fn(|i| stored[indices[i]]);
-            if !key.contains('*') || entries.insert(key, row).is_some() {
-                return Err(VoiceError::new(
-                    "Invalid or duplicate phonetic descriptor key",
-                ));
+            let (token, language) = key.rsplit_once('*')
+                .ok_or_else(|| VoiceError::new("Invalid phonetic descriptor key"))?;
+            let category = categories.iter().find(|(_,v)| **v == row[0])
+                .ok_or_else(||VoiceError::new("Unknown phonetic category"))?.0;
+            if token.is_empty() || (!language.is_empty() && !languages.iter().any(|s| s == language)) {
+                return Err(VoiceError::new("Invalid phonetic descriptor language or symbol"));
+            }
+            symbols.entry(language.into()).or_default().push(token.into());
+            rows.push(Descriptor { token:token.into(), category:category.clone(), fields:row });
+            if entries.insert(key, rows.len()-1).is_some() {
+                return Err(VoiceError::new("Duplicate phonetic descriptor key"));
             }
         }
         if reader.offset != bytes.len() || entries.is_empty() {
@@ -94,7 +113,7 @@ impl PhoneticMap {
                 "Phonetic descriptor map has trailing or missing entries",
             ));
         }
-        Ok(Self { languages, entries })
+        Ok(Self { languages, entries, rows, symbols })
     }
 
     pub fn len(&self) -> usize {
@@ -104,17 +123,39 @@ impl PhoneticMap {
         self.entries.is_empty()
     }
 
-    pub fn encode(&self, language: &str, token: &str) -> Result<[f32; 73]> {
-        let token=super::resource_phone_symbol(token).unwrap_or(token);
-        let key = format!("{token}*{language}");
-        let common = format!("{token}*");
-        let row = self
-            .entries
-            .get(&key)
-            .or_else(|| self.entries.get(&common))
-            .ok_or_else(|| VoiceError::new(format!("No phonetic descriptors for {key}")))?;
-        basis::encode(row)
+    fn index(&self, language:&str, symbol:&str) -> Option<usize> {
+        self.entries.get(&format!("{symbol}*{language}"))
+            .or_else(||self.entries.get(&format!("{symbol}*"))).copied()
     }
+
+    pub(crate) fn symbols(&self, language:&str) -> &[String] {
+        self.symbols.get(language).map_or(&[],Vec::as_slice)
+    }
+
+    pub(crate) fn resolve(&self, language:&str, token:&str) -> Result<super::ResolvedPhone<'_>> {
+        let language=crate::model::Language::parse(language).map_or(language,|l|l.id());
+        let language_index=self.languages.iter().position(|s|s==language)
+            .ok_or_else(|| VoiceError::new(format!("Missing phonetic language {language}")))?;
+        let native=super::phones::resource::native(token).unwrap_or(token);
+        let index=self.index(language,native)
+            .ok_or_else(||VoiceError::new(format!("Unknown {language} phoneme {native}")))?;
+        let phone=&self.rows[index];
+        Ok(super::ResolvedPhone {
+            language_index, selected_phone_set:&self.languages[language_index],
+            local_stored_index:Some(index), source_class:Some(&phone.category),
+            unified_phone_index:index, unified_symbol:&phone.token, used_silence_fallback:false
+        })
+    }
+
+    pub(crate) fn row(&self, index:usize)->Result<[f32;73]> {
+        let entry=self.rows.get(index).ok_or_else(||VoiceError::new("Phonetic descriptor outside map"))?;
+        basis::encode(&entry.fields)
+    }
+
+    pub fn encode(&self, language: &str, token: &str) -> Result<[f32; 73]> {
+        self.row(self.resolve(language,token)?.unified_phone_index)
+    }
+
 }
 
 struct Reader<'a> {

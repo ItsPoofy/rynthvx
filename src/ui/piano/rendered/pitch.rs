@@ -25,13 +25,24 @@ pub(super) fn draw(
     let tempo = &snapshot.input.tempo;
     let active = app.editor.reference == Some(group.reference.id);
     let color = Color32::from_rgba_unmultiplied(213, 210, 213, if active { 150 } else { 78 });
-    super::pitch_band::draw(app,painter,canvas,pitch,tempo,active);
-    curve(app, painter, canvas, pitch, tempo, Stroke::new(1.0, color));
+    let clip = painter.clip_rect().intersect(canvas);
+    if !clip.is_positive() { return; }
+    let from = seconds_at_x(app, tempo, canvas, clip.left());
+    let until = seconds_at_x(app, tempo, canvas, clip.right());
+    let Some(windows) = group.pitch_windows(app) else { return };
+    for range in windows.visible(from, until) {
+        let bounds = Rect::from_min_max(
+            pos2(x_at_seconds(app, tempo, canvas, range.start), clip.top()),
+            pos2(x_at_seconds(app, tempo, canvas, range.end), clip.bottom()),
+        );
+        let visible = painter.with_clip_rect(clip.intersect(bounds));
+        super::pitch_band::draw(app, &visible, canvas, pitch, tempo, active);
+        curve(app, &visible, canvas, pitch, tempo, Stroke::new(1.0, color));
+    }
     if active && !app.piano_tool.is_pitch() {
         let selected_ink = foreground(TrackColors::new(app.editor.current_track()).accent);
 
-        for note in group
-            .notes
+        for note in group.notes_in(app, canvas, clip.left(), clip.right())
             .iter()
             .filter(|note| !note.muted() && app.editor.selected.contains(&note.id))
         {
@@ -83,7 +94,8 @@ fn curve(
     let first = start.saturating_sub(1);
     let last = end.saturating_add(2).min(pitch.values.len());
     let pixels_per_point = painter.ctx().pixels_per_point();
-    for segment in &pitch.segments {
+    let index = pitch.segments.partition_point(|s| s.end <= first);
+    for segment in pitch.segments[index..].iter().take_while(|s| s.start < last) {
         let from = first.max(segment.start);
         let to = last.min(segment.end);
         if from >= to {

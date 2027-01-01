@@ -1,6 +1,7 @@
 mod dictionary;
 pub(super) mod english;
 mod japanese;
+pub(in crate::synthesis) mod joint;
 mod korean;
 mod mandarin;
 mod spanish;
@@ -24,7 +25,7 @@ use mandarin::MandarinLexicon;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::OnceLock,
+    sync::{Arc, OnceLock},
 };
 
 pub struct LyricFrontend {
@@ -32,7 +33,7 @@ pub struct LyricFrontend {
     directory: PathBuf,
     default_language: Language,
     default_language_key:String,
-    dictionaries: HashMap<Language, OnceLock<Result<Lexicon>>>,
+    dictionaries: HashMap<Language, Arc<OnceLock<Result<Lexicon>>>>,
     local_alphabet: bool,
     lexical_cache: std::sync::Mutex<cache::LexicalCache>,
     pub(in crate::synthesis::score) pronunciation_cache: std::sync::Mutex<super::pronunciation::Cache>,
@@ -50,7 +51,22 @@ enum Lexicon {
     European(european::European),
 }
 
+pub(crate) struct MandarinReadings(Arc<OnceLock<Result<Lexicon>>>);
+
+impl MandarinReadings {
+    pub(crate) fn tone(&self, text: &str) -> Option<u8> {
+        match self.0.get()? {
+            Ok(Lexicon::Mandarin(dictionary)) => dictionary.tone(text),
+            _ => None,
+        }
+    }
+}
+
 impl LyricFrontend {
+    pub(crate) fn mandarin_readings(&self) -> Option<MandarinReadings> {
+        self.dictionaries.get(&Language::Mandarin).cloned().map(MandarinReadings)
+    }
+
     /// Fresh full-context frontend for offline comparisons; never a saved setting.
     pub fn without_incremental_cache(&self)->Result<Self> {
         let format=if self.local_alphabet {crate::model::PhonemeFormat::Original} else {crate::model::PhonemeFormat::System};
@@ -74,8 +90,7 @@ impl LyricFrontend {
     pub(super) fn xsampa(&self, requested:bool)->bool {requested && self.supports_xsampa()}
 
     pub fn for_voice(directory:impl AsRef<Path>,config:&crate::synthesis::voice::VoiceConfiguration)->Result<Self> {
-        let version=crate::synthesis::settings::PhonemeVersion::configuration(config,false).map_err(VoiceError::new)?;
-        Self::with_format(directory,&config.default_language,&config.supported_languages,version.format())
+        Self::with_format(directory,&config.default_language,&config.supported_languages,crate::model::PhonemeFormat::Auto)
     }
     pub fn for_voice_with_conversion(directory:impl AsRef<Path>,config:&crate::synthesis::voice::VoiceConfiguration,programme:Option<&Path>)->Result<Self> {
         let Some(path)=programme else {return Self::for_voice(directory,config)};
@@ -119,7 +134,7 @@ impl LyricFrontend {
             .iter()
 
 
-            .map(|id| Ok((parse(id)?, OnceLock::new())))
+            .map(|id| Ok((parse(id)?, Arc::default())))
             .collect::<Result<HashMap<_, _>>>()?;
         if !dictionaries.contains_key(&default_language) {
             return Err(VoiceError::new("声库未声明支持其默认语言"));
@@ -202,7 +217,7 @@ impl LyricFrontend {
 
     pub(super) fn resolve_for_model(&self,language:Language,lyrics:&str,european:bool,
         tree:&crate::synthesis::voice::PreparedTree)->Result<Vec<Vec<String>>> {
-        let coda_l=language==Language::English && (self.conversion.is_some() || tree.native_phone_token(language.id(),"ll").is_ok());
+        let coda_l=language==Language::English && (self.conversion.is_some() || self.supports_xsampa() && tree.descriptors()?.is_some() || tree.native_phone_token(language.id(),"ll").is_ok());
         self.resolve_with_inventory(language,lyrics,european,coda_l)
     }
 
@@ -230,7 +245,7 @@ impl LyricFrontend {
     }
 
     pub(super) fn link_european_words(&self,language:Language,lyrics:&[&str],words:&mut [Vec<Vec<String>>])->Result<()> {
-        if let Some(Ok(Lexicon::European(frontend)))=self.dictionaries.get(&language).and_then(OnceLock::get) {
+        if let Some(Ok(Lexicon::European(frontend)))=self.dictionaries.get(&language).and_then(|d| d.get()) {
             frontend.link_words(lyrics,words)?;
         }
         Ok(())

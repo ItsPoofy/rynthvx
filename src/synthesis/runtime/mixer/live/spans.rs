@@ -131,7 +131,10 @@ impl ReadySpans {
             .any(|(_, span)| span.audio.is_some())
     }
 
-    pub(super) fn mix_into(&self, range: &Range<usize>, controls: &Controls, output: &mut [f32]) {
+    pub(super) fn mix_into(
+        &self, range: &Range<usize>, controls: &Controls, output: &mut [f32],
+        track_id: u64, meter: &mut super::MeterSource,
+    ) {
         for (start, span) in self.intersecting(range.clone()) {
             let Some(audio) = &span.audio else {
                 continue;
@@ -142,6 +145,12 @@ impl ReadySpans {
             let frames = overlap.end - overlap.start;
             let channels = audio.layout().channels();
             let (left, right) = controls.gains(audio.layout());
+            if let super::MeterSource::Layers(parts) = meter {
+                parts.push(crate::synthesis::audio::AudioLayer {
+                    track_id, audio: Arc::clone(audio), start_frame: overlap.start as i64,
+                    source_start, frames, gains: [left as f32, right as f32],
+                });
+            }
             let input =
                 &audio.samples()[source_start * channels..(source_start + frames) * channels];
             let destination =

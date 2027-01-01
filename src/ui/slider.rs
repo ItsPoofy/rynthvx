@@ -6,17 +6,21 @@ pub(crate) use rail::{Appearance, Range, rail};
 
 #[derive(Clone)]
 struct Drag {
-    source: u64,
+    version: u64,
     value: f64,
     frame: u64,
 }
 
 pub(crate) fn preview(ui: &Ui, id: Id, source: f64) -> f64 {
+    drag_value(ui, id, source.to_bits()).unwrap_or(source)
+}
+
+fn drag_value(ui: &Ui, id: Id, version: u64) -> Option<f64> {
     let frame = ui.ctx().cumulative_frame_nr();
     ui.ctx()
         .data(|d| d.get_temp::<Drag>(id.with("drag")))
-        .filter(|d| d.source == source.to_bits() && d.frame + 1 >= frame)
-        .map_or(source, |d| d.value)
+        .filter(|d| d.version == version && d.frame + 1 >= frame)
+        .map(|d| d.value)
 }
 
 pub(crate) struct Change {
@@ -32,10 +36,12 @@ pub(crate) struct Slider<'a> {
     id: Id,
     label: &'a str,
     source: f64,
+    edit_version: u64,
     range: Range,
     suffix: &'a str,
     appearance: Appearance,
-    bipolar: bool,
+    origin: Option<f64>,
+    mixed: bool,
     numeric: bool,
     live: bool,
     formatter: Option<&'a dyn Fn(f64) -> String>,
@@ -46,15 +52,18 @@ impl<'a> Slider<'a> {
             id,
             label,
             source,
+            edit_version: source.to_bits(),
             range: Range {
                 min,
                 max,
                 default,
                 step: 0.,
+                fixed_step_keys: false,
             },
             suffix: "",
             appearance: Appearance::Voice,
-            bipolar: false,
+            origin: None,
+            mixed: false,
             numeric: false,
             live: false,
             formatter: None,
@@ -62,6 +71,14 @@ impl<'a> Slider<'a> {
     }
     pub fn step(mut self, step: f64) -> Self {
         self.range.step = step;
+        self
+    }
+    pub fn edit_revision(mut self, revision: u64) -> Self {
+        self.edit_version = revision;
+        self
+    }
+    pub fn fixed_step_keys(mut self) -> Self {
+        self.range.fixed_step_keys = true;
         self
     }
     pub fn suffix(mut self, suffix: &'a str) -> Self {
@@ -72,8 +89,16 @@ impl<'a> Slider<'a> {
         self.appearance = appearance;
         self
     }
-    pub fn bipolar(mut self) -> Self {
-        self.bipolar = true;
+    pub fn bipolar(self) -> Self {
+        let default=self.range.default;
+        self.origin(default)
+    }
+    pub fn origin(mut self, value:f64) -> Self {
+        self.origin=Some(value.clamp(self.range.min,self.range.max));
+        self
+    }
+    pub fn mixed(mut self, enabled:bool) -> Self {
+        self.mixed=enabled;
         self
     }
     pub fn numeric(mut self, numeric: bool) -> Self {
@@ -91,37 +116,43 @@ impl<'a> Slider<'a> {
 
     pub fn show(self, ui: &mut Ui) -> Output {
         let compact = self.label.is_empty();
-        let (rect, _) = ui.allocate_exact_size(
-            vec2(ui.available_width(), if compact { 28. } else { 51. }),
-            Sense::hover(),
-        );
-        let caption = if compact {
-            Rect::from_min_max(
-                rect.right_top() - vec2(70., 0.),
-                rect.right_top() + vec2(0., 28.),
-            )
-        } else {
-            Rect::from_min_size(rect.right_top() + vec2(-75., 1.), vec2(75., 18.))
+        let width = ui.available_width().min(ui.clip_rect().width()).max(1.);
+        let font = FontId::proportional(12.);
+        let format = |v| self.formatter.map_or_else(|| self.range.text(v), |f| f(v));
+        let caption_text = |v| {
+            let mut number = format(v);
+            if !self.suffix.is_empty() {
+                use crate::i18n::{language, Language};
+                let compact_unit = matches!(language(), Language::Japanese | Language::SimplifiedChinese
+                    | Language::TraditionalChinese | Language::Korean);
+                if !compact_unit || self.suffix.starts_with(' ') { number.push(' '); }
+                number.push_str(self.suffix.trim_start());
+            }
+            number
         };
-        let bounds = Rect::from_min_max(
-            rect.min,
-            pos2(
-                if compact {
-                    caption.left() - 6.
-                } else {
-                    rect.right()
-                },
-                rect.bottom(),
-            ),
+        let value_width = if compact {
+            70_f32.min((width - 28.).max(1.))
+        } else {
+            [self.range.min, self.range.max, self.source].into_iter()
+                .map(|v| ui.painter().layout_no_wrap(caption_text(v), font.clone(), MUTED()).size().x + 5.)
+                .fold(36_f32, f32::max)
+                .min((width - 34.).max(1.))
+        };
+        let title = (!compact).then(|| ui.painter().layout(
+            self.label.into(), font, MUTED(), (width - value_width - 6.).max(1.),
+        ));
+        let height = title.as_ref().map_or(0., |t| t.size().y.max(18.));
+        let (rect, _) = ui.allocate_exact_size(vec2(width, if compact { 28. } else { height + 33. }), Sense::hover());
+        let caption = Rect::from_min_size(
+            rect.right_top() + vec2(-value_width, if compact { 0. } else { 1. }),
+            vec2(value_width, if compact { rect.height() } else { height }),
         );
+        let right = if compact { caption.left() - 6. } else { rect.right() };
         let rail_rect = Rect::from_center_size(
-            pos2(
-                bounds.center().x,
-                bounds.top() + if compact { 14. } else { 32. },
-            ),
-            vec2(bounds.width().max(20.), 22.),
+            pos2(0.5 * (rect.left() + right), rect.top() + height + 14.),
+            vec2((right - rect.left()).max(1.), 22.),
         );
-        let mut value = preview(ui, self.id, self.source);
+        let mut value = drag_value(ui, self.id, self.edit_version).unwrap_or(self.source);
         let cancel = ui.memory(|m| m.has_focus(self.id.with("rail")))
             && ui.input(|i| i.key_pressed(Key::Escape));
         let mut response = rail(
@@ -131,10 +162,10 @@ impl<'a> Slider<'a> {
             &mut value,
             self.range,
             self.appearance,
-            self.bipolar,
-            false,
+            self.origin,
+            self.mixed,
         );
-        let reset = response.double_clicked()
+        let reset = crate::ui::double_click(&response)
             || response.has_focus() && ui.input(|i| i.key_pressed(Key::Home));
         if cancel {
             value = self.source;
@@ -147,7 +178,7 @@ impl<'a> Slider<'a> {
                     d.insert_temp(
                         self.id.with("drag"),
                         Drag {
-                            source: self.source.to_bits(),
+                            version: self.edit_version,
                             value,
                             frame,
                         },
@@ -155,7 +186,6 @@ impl<'a> Slider<'a> {
                 });
             }
             if response.drag_stopped()
-                || response.clicked()
                 || reset
                 || response.changed() && !response.dragged()
                 || self.live && value != self.source
@@ -167,26 +197,24 @@ impl<'a> Slider<'a> {
             ui.ctx()
                 .data_mut(|d| d.remove::<Drag>(self.id.with("drag")));
         }
-        if !compact {
-            ui.painter().text(
-                rect.min + vec2(0., 1.),
-                Align2::LEFT_TOP,
-                self.label,
-                FontId::proportional(12.),
-                MUTED(),
-            );
+        if let Some(title) = title {
+            ui.painter().galley(pos2(rect.left(), caption.center().y - title.size().y * 0.5), title, MUTED());
         }
-        let format = |v| self.formatter.map_or_else(|| self.range.text(v), |f| f(v));
+        let hover = response.hovered() || ui.rect_contains_pointer(
+            if compact { caption } else { caption.with_min_x(rect.center().x) }
+        );
         if let Some(next) = entry::show(
             ui,
             self.id,
             caption,
-            self.source,
+            self.label,
+            self.edit_version,
             value,
             self.range,
-            &format,
-            self.suffix,
-            self.numeric || compact || response.hovered() || response.dragged(),
+            &caption_text,
+            self.mixed && !response.changed() && !response.dragged(),
+            self.numeric || compact || hover || response.dragged(),
+            hover && !response.dragged(),
         ) {
             change = Some(Change {
                 value: next,
@@ -212,11 +240,16 @@ pub(crate) fn value<N: emath::Numeric>(
     step: f64,
     suffix: &str,
 ) -> Response {
-    let id = ui.make_persistent_id(label);
-    let output = Slider::new(id, "", value.to_f64(), min, max, default.to_f64())
+    named(ui, label, "", value, min, max, default, step, suffix)
+}
+
+pub(crate) fn named<N: emath::Numeric>(
+    ui: &mut Ui, key: &str, label: &str, value: &mut N, min: f64, max: f64, default: N, step: f64, suffix: &str,
+) -> Response {
+    let id = ui.make_persistent_id(key);
+    let output = Slider::new(id, label, value.to_f64(), min, max, default.to_f64())
         .step(step)
         .suffix(suffix)
-        .numeric(true)
         .live()
         .show(ui);
     if let Some(change) = output.change {

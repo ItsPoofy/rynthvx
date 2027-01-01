@@ -2,6 +2,7 @@ mod context;
 pub(crate) mod gaps;
 mod automation;
 mod lyrics;
+pub(in crate::synthesis) use lyrics::joint::Joint as ClfJoint;
 mod options;
 mod owner;
 mod model_phones;
@@ -16,7 +17,8 @@ mod types;
 mod voice_binding;
 
 pub use lyrics::LyricFrontend;
-pub use pronunciation::special::spelling as dictionary_spelling;
+pub(crate) use lyrics::MandarinReadings;
+pub use pronunciation::{donors::donor_phones, special::spelling as dictionary_spelling};
 pub(crate) use lyrics::english::split as split_english_phones;
 pub(crate) use lyrics::StandardLexicon;
 pub use owner::prepare_owner;

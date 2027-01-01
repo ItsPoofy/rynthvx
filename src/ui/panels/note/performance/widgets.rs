@@ -2,18 +2,27 @@ use crate::ui::theme::*;
 use eframe::egui::*;
 
 pub(super) fn expression(ui: &mut Ui, value: &mut [f64; 2], mixed: bool) -> Response {
-    let (rect, mut response) =
-        ui.allocate_exact_size(Vec2::splat(ui.available_width()), Sense::click_and_drag());
-    let bounds = rect.shrink(9.0);
+    let (rect, base) = ui.allocate_exact_size(Vec2::splat(ui.available_width()), Sense::hover());
+    let dot = pos2(rect.left() + rect.width() * value[0] as f32, rect.bottom() - rect.height() * value[1] as f32);
+    let outside = Rect::from_center_size(dot, Vec2::splat(20.));
+    ui.set_clip_rect(ui.clip_rect().expand2(vec2(10., 0.)));
+    let mut response = ui.interact(rect.union(outside), base.id.with("expression"), Sense::click_and_drag());
+    response.rect = rect;
+    let bounds = rect;
+    let reset = crate::ui::double_click(&response);
     if ui.is_enabled() {
         let original = *value;
-        if response.double_clicked() {
+        if reset {
             *value = [0.5; 2];
         } else if let Some(pointer) = response.interact_pointer_pos()
             && (response.dragged() || response.clicked())
         {
-            value[0] = ((pointer.x - bounds.left()) / bounds.width()).clamp(0.0, 1.0) as f64;
-            value[1] = ((bounds.bottom() - pointer.y) / bounds.height()).clamp(0.0, 1.0) as f64;
+            let axis = |p: f32, span: f32| {
+                let fraction = (p.floor() / span.max(1.0)).clamp(0.0, 1.0);
+                f64::from((fraction * 200.0).round() / 200.0)
+            };
+            value[0] = axis(pointer.x - bounds.left(), bounds.width());
+            value[1] = axis(bounds.bottom() - pointer.y, bounds.height());
         }
         if response.clicked() || response.drag_started() {
             response.request_focus();
@@ -31,15 +40,15 @@ pub(super) fn expression(ui: &mut Ui, value: &mut [f64; 2], mixed: bool) -> Resp
         }
         value.iter_mut().for_each(|v| *v = v.clamp(0.0, 1.0));
         if *value != original
-            || response.double_clicked()
+            || reset
             || response.has_focus() && ui.input(|input| input.key_pressed(Key::Home))
-            || mixed && (response.clicked() || response.dragged())
+            || response.clicked() || mixed && response.dragged()
         {
             response.mark_changed();
         }
     }
     let painter = ui.painter();
-    painter.rect_filled(rect, 4, Color32::from_rgb(31, 30, 34));
+    painter.rect_filled(rect, 4, Color32::from_rgb(29, 28, 34));
     painter.hline(rect.x_range(), rect.center().y, Stroke::new(1.0, BUTTON()));
     painter.vline(rect.center().x, rect.y_range(), Stroke::new(1.0, BUTTON()));
     for (position, anchor, text) in [
@@ -85,7 +94,7 @@ pub(super) fn expression(ui: &mut Ui, value: &mut [f64; 2], mixed: bool) -> Resp
             MUTED(),
         );
     }
-    response.on_hover_cursor(CursorIcon::Crosshair)
+    response.on_hover_cursor(CursorIcon::Default)
 }
 
 pub(super) fn slider(
@@ -106,9 +115,10 @@ pub(super) fn slider(
             max: 1.,
             default,
             step: 0.,
+            fixed_step_keys: false,
         },
         crate::ui::slider::Appearance::Voice,
-        false,
+        None,
         mixed,
     );
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Slider, ui.is_enabled(), label));

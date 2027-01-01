@@ -7,7 +7,7 @@ use crate::{
 };
 use eframe::egui::*;
 mod advanced;
-pub(crate) use advanced::show as advanced_reading;
+pub(super) use advanced::{show as advanced_reading, singing_default};
 
 #[derive(Clone)]
 struct State {
@@ -61,8 +61,9 @@ fn new_target(app:&App,ui:&mut Ui,state:&mut State,model:Option<&str>)->Option<(
         c.supported_languages.iter().filter_map(|s|Language::parse(s)).collect());
     let inherited = model.map(|id|Choice::Model(id.into())).unwrap_or_else(||
         Choice::Native(crate::ui::phoneme_candidates::inherited_language(app).unwrap_or(state.language).id().into()));
-    language_picker::show(ui,app,"dictionary-target",&mut state.new_target,false,
-        &crate::lformat!("{} (默认)", inherited.label(app,"")),true,config.map(|c|c.family),&languages);
+    let label=crate::lformat!("{} (默认)", inherited.label(app,""));
+    language_picker::show(ui,app,language_picker::Scope::Voice{default:&label,enabled:true},
+        &mut state.new_target,false,config.map(|c|c.family),&languages);
     let target = match &state.new_target { Choice::Inherit=>&inherited, selected=>selected };
     match target {
         Choice::Native(id) => Language::parse(id).filter(|l|languages.contains(l)).map(|lang|(lang,None)),
@@ -194,7 +195,7 @@ fn ordinary(app:&mut App,ui:&mut Ui,viewport_height:f32,model:Option<&str>,resou
             field(ui, &mut state.word);
             ui.weak(crate::i18n::t("音素"));
             crate::ui::phoneme_text::field(ui,&mut state.phones,field);
-            let enabled=ui.is_enabled() && crate::ui::phoneme_candidates::xsampa_enabled(app);
+            let enabled=ui.is_enabled() && crate::ui::phoneme_candidates::xsampa_enabled(app,ui.ctx());
             let mut xsampa=enabled && state.xsampa;
             if ui.add_enabled(enabled,Checkbox::new(&mut xsampa,crate::i18n::t("Use X-SAMPA phonemes"))).changed()
                 && let Some(language)=language

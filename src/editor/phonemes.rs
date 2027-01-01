@@ -32,6 +32,7 @@ impl Editor {
 
             let mut row = Map::new();
             row.insert("strength".into(), Value::from(0.0));
+            row.insert("alt".into(), Value::from(0));
             Value::Object(row)
         });
         let row = rows[source.phone_index]

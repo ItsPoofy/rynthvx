@@ -4,7 +4,7 @@ use crate::{
 };
 use eframe::egui::*;
 
-pub fn draw(app: &App, ui: &Ui, canvas: Rect) {
+pub fn draw(app: &App, ui: &Ui, canvas: Rect, groups: &[super::scene::SceneGroup]) {
     let top_pitch = app.view.top_pitch;
     let row_height = app.view.row_height;
     let scale = super::scale_guide::effective(app);
@@ -36,5 +36,11 @@ pub fn draw(app: &App, ui: &Ui, canvas: Rect) {
             y,
             Stroke::new(0.5, palette::tokens().row_line),
         );
+    }
+    if !app.editor.current_track().is_instrument()
+        && let Some(group) = groups.iter().find(|g| Some(g.reference.id) == app.editor.reference)
+    {
+        let active = group.visual_rect(canvas, &app.view.piano).intersect(canvas);
+        if active.is_positive() { painter.rect_filled(active, 0, Color32::from_white_alpha(5)); }
     }
 }

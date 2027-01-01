@@ -70,10 +70,6 @@ pub(super) struct Connection {
 }
 
 impl Connection {
-    pub fn held_note(&self) -> Option<u8> {
-        self.keys.lock().ok()?.latest()
-    }
-
     pub fn held_notes(&self) -> [u64; 2] {
         let mut held = [0; 2];
         if let Ok(keys) = self.keys.lock() {

@@ -15,12 +15,12 @@ pub(super) fn blocked(app: &App) -> bool {
     app.pending.is_some()
         || app.error.is_some()
         || app.settings
-        || app.voice_manager
+        || app.resources.is_open()
         || app.about
         || app.rename.is_some()
         || app.time_edit.is_some()
         || app.bpm_edit.is_some()
-        || app.fill_lyrics.is_some()
+        || app.text_dialog()
         || app.midi_import.is_some()
         || app.synthesis.context_import.dialog.is_some()
         || app.view_pan.is_active()

@@ -63,6 +63,10 @@ impl Waveform {
         }
     }
 
+    pub fn audio(&self) -> &RenderedAudio {
+        &self.audio
+    }
+
     pub fn start_seconds(&self) -> f64 {
         self.audio.start_seconds()
     }

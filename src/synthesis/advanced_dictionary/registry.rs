@@ -1,4 +1,4 @@
-use super::{Compatibility, schema::Header};
+use super::{Compatibility, schema::Header, target};
 use crate::{model::Language, synthesis::voice::VoiceFamily};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -17,6 +17,8 @@ pub struct ResourceModel {
     name: Option<String>,
     aliases: Vec<String>,
     script_languages: Vec<String>,
+    pub(super) file: super::ModelFile,
+    pub(super) target: Option<target::Source>,
 }
 
 impl ResourceModel {
@@ -28,75 +30,42 @@ impl ResourceModel {
     }
 
     pub fn label(&self) -> &str {
-        let variety = self.variety.as_str();
-        let base = variety
-            .split_once('-')
-            .filter(|(_, region)| {
-                region.len() == 2 && region.bytes().all(|c| c.is_ascii_alphabetic())
-            })
-            .map_or(variety, |(lang, _)| lang);
-        let label = self.name.as_deref().unwrap_or(match variety {
-            "nan-TW" => "Taiwanese Hokkien",
-            "wuu-CN-x-shanghai" => "Shanghainese",
-            "cmn-CN-x-chengdu" => "Chengdu Sichuanese",
-            "ja-JP-x-osaka" => "Osaka Japanese",
-            _ => match base {
-                "en" => Language::English.label(),
-                "ja" => Language::Japanese.label(),
-                "zh" | "cmn" => Language::Mandarin.label(),
-                "yue" => Language::Cantonese.label(),
-                "de" => Language::German.label(),
-                "es" => Language::Spanish.label(),
-                "fr" => Language::French.label(),
-                "it" => Language::Italian.label(),
-                "ko" => Language::Korean.label(),
-                "pt" | "pt-BR" => Language::Portuguese.label(),
-                _ => match Language::parse(variety) {
-                    Some(language) => language.label(),
-                    None => variety,
-                },
-            },
-        });
-        crate::i18n::t(label)
+        crate::i18n::t(self.name.as_deref().unwrap_or(&self.variety))
     }
 
     pub fn supports(&self, family: VoiceFamily, languages: &[Language]) -> bool {
-        !family.is_standard() && self.compatibility.supports(languages)
+        self.target.is_some() && !family.is_standard() && self.compatibility.supports(languages)
     }
+
+    pub fn has_target(&self) -> bool { self.target.is_some() }
 
     pub fn required_languages(&self) -> impl Iterator<Item=Language> + '_ {
         self.compatibility.minimum_languages.iter()
             .map(|language|super::compatibility::donor_language(language).expect("validated language"))
     }
 
-    fn inspect(path: &Path) -> Result<Self, String> {
-        #[derive(Deserialize)]
-        struct ResourceHeader {
-            #[serde(default)]
-            display_name: Option<String>,
-            #[serde(flatten)]
-            header: Header,
-        }
+    fn inspect(path: &Path, targets: Option<&target::Directory>) -> Result<Self, String> {
         let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
-        let len = file.metadata().map_err(|e| e.to_string())?.len();
+        let stamp = super::ModelFile::new(path, file.metadata().map_err(|e| e.to_string())?);
+        let len = stamp.size;
         if len > 128 * 1024 * 1024 {
             return Err("Dictionary model too large".into());
         }
-        let ResourceHeader {
-            display_name,
-            header,
-        } = librnni::read_header(&mut file, 0x41445031).map_err(|e| e.to_string())?;
+        let header: Header = librnni::read_header(&mut file, 0x41445031).map_err(|e| e.to_string())?;
         header.validate()?;
         let offset = file.stream_position().map_err(|e| e.to_string())?;
         if offset + header.lexicon.offset as u64 + header.lexicon.bytes as u64 != len {
             return Err("Invalid dictionary lexicon extent".into());
         }
+        let target = targets.and_then(|directory| directory.source(&header));
         Ok(Self {
             id: header.id,
             variety: header.variety,
             path: path.into(),
+            file: stamp,
             compatibility: header.compatibility,
-            name: display_name.filter(|s| !s.trim().is_empty()),
+            target,
+            name: header.display_name.filter(|s| !s.trim().is_empty()),
             aliases: header.id_aliases,
             script_languages: header.productive_g2p.into_iter()
                 .flat_map(|g| g.scripts.into_values().map(|provider| provider.language)).collect(),
@@ -117,70 +86,75 @@ impl Catalog {
     }
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Sources {
-    sources: Vec<PathBuf>,
+pub(crate) struct Sources {
+    #[serde(rename = "sources")]
+    pub packs: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<PathBuf>,
 }
 
-fn read_sources(file: &Path) -> Result<Vec<PathBuf>, String> {
+fn read_sources(file: &Path) -> Result<Sources, String> {
     #[derive(Deserialize)]
     #[serde(untagged)]
     enum Saved {
-        Sources(Sources),
+        Sources {
+            sources: Vec<PathBuf>,
+            #[serde(default)]
+            target: Option<PathBuf>,
+        },
         Files(BTreeMap<String, PathBuf>),
     }
-    match fs::read(file) {
-        Ok(data) => {
-            match serde_json::from_slice(&data).map_err(|e| format!("{}: {e}", file.display()))? {
-                Saved::Sources(paths) => Ok(paths.sources),
-                Saved::Files(files) => Ok(files
-                    .into_values()
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
-                    .collect()),
-            }
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(e) => Err(format!("{}: {e}", file.display())),
+    let data = match fs::read(file) {
+        Ok(data) => data,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Sources::default()),
+        Err(e) => return Err(format!("{}: {e}", file.display())),
+    };
+    match serde_json::from_slice(&data).map_err(|e| format!("{}: {e}", file.display()))? {
+        Saved::Sources { sources, target } => Ok(Sources { packs: sources, target }),
+        Saved::Files(files) => Ok(Sources {
+            packs: files.into_values().collect::<BTreeSet<_>>().into_iter().collect(), target: None,
+        }),
     }
 }
 
-pub(crate) fn sources() -> Result<Vec<PathBuf>, String> {
+pub(crate) fn sources() -> Result<Sources, String> {
     read_sources(&crate::platform::config_directory()?.join("advanced-dictionaries.json"))
 }
 
-pub(crate) fn edit(remove: Option<&Path>, add: Option<&Path>) -> Result<Vec<PathBuf>, String> {
+fn update(edit: impl FnOnce(&mut Sources)) -> Result<Sources, String> {
     let root = crate::platform::config_directory()?;
     fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-    let lock = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(root.join("advanced-dictionaries.lock"))
-        .map_err(|e| e.to_string())?;
+    let lock = fs::OpenOptions::new().write(true).create(true).truncate(false)
+        .open(root.join("advanced-dictionaries.lock")).map_err(|e| e.to_string())?;
     lock.lock().map_err(|e| e.to_string())?;
     let file = root.join("advanced-dictionaries.json");
-    let mut paths = read_sources(&file)?;
-    if let Some(remove) = remove {
-        paths.retain(|p| p != remove);
-    }
-    if let Some(add) = add
-        && !paths.iter().any(|p| p == add)
-    {
-        paths.push(add.to_owned());
-    }
-    let data = serde_json::to_vec_pretty(&Sources {
-        sources: paths.clone(),
-    })
-    .map_err(|e| e.to_string())?;
+    let mut config = read_sources(&file)?;
+    edit(&mut config);
+    let data = serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?;
     crate::storage::atomic_write(&file, &data)?;
-    Ok(paths)
+    Ok(config)
 }
 
-pub(crate) fn scan(paths: &[PathBuf]) -> Catalog {
+pub(crate) fn edit(remove: Option<&Path>, add: Option<&Path>) -> Result<Sources, String> {
+    update(|paths| {
+        if let Some(remove) = remove { paths.packs.retain(|p| p != remove); }
+        if let Some(add) = add && !paths.packs.iter().any(|p| p == add) { paths.packs.push(add.to_owned()); }
+    })
+}
+
+pub(crate) fn set_target(path: Option<PathBuf>) -> Result<Sources, String> {
+    update(|paths| paths.target = path)
+}
+
+pub(crate) fn scan(paths: &Sources) -> Catalog {
     let mut catalog = Catalog::default();
-    let mut pending: Vec<_> = paths.iter().cloned().map(|p| (p, true)).collect();
+    let targets = paths.target.as_deref().and_then(|root| match target::Directory::open(root) {
+        Ok(directory) => Some(directory),
+        Err(error) => { catalog.errors.push(error); None }
+    });
+    let mut pending: Vec<_> = paths.packs.iter().cloned().map(|p| (p, true)).collect();
     let mut seen = BTreeSet::new();
     let mut duplicate = BTreeSet::new();
     while let Some((path, explicit)) = pending.pop() {
@@ -209,7 +183,7 @@ pub(crate) fn scan(paths: &[PathBuf]) -> Catalog {
                 }
                 return Ok(());
             }
-            let model = ResourceModel::inspect(&path)?;
+            let model = ResourceModel::inspect(&path, targets.as_ref())?;
             if duplicate.contains(&model.id) {
                 return Err(format!("Duplicate dictionary model: {}", model.id));
             }

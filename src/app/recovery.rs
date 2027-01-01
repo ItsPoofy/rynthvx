@@ -105,18 +105,7 @@ impl App {
     pub fn show_recovery_folder(&mut self) {
         let result = directory().and_then(|dir| {
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            let executable = if cfg!(windows) {
-                "explorer.exe"
-            } else if cfg!(target_os = "macos") {
-                "open"
-            } else {
-                "xdg-open"
-            };
-            std::process::Command::new(executable)
-                .arg(dir)
-                .spawn()
-                .map(|_| ())
-                .map_err(|e| e.to_string())
+            crate::ui::open_directory(&dir)
         });
         if let Err(error) = result {
             self.error = Some(error);

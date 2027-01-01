@@ -1,7 +1,7 @@
 use super::{LiveAudio, RenderedAudio, metronome::Metronome};
 use std::{ops::Range, sync::{Arc, RwLock}};
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct AudioLayer {
     pub track_id: u64,
     pub audio: Arc<RenderedAudio>,
@@ -15,6 +15,19 @@ pub struct AudioLayer {
 impl AudioLayer {
     pub fn end_frame(&self) -> usize {
         (i128::from(self.start_frame) + self.frames as i128).clamp(0, usize::MAX as i128) as usize
+    }
+
+    pub(crate) fn add_to_meter(&self, start: usize, window: &mut [[f32; 2]]) {
+        let begin = start.max(self.start_frame.max(0) as usize);
+        let end = self.end_frame().min(start.saturating_add(window.len()));
+        if begin >= end { return; }
+        let n = self.audio.layout().channels();
+        let offset = self.source_start + (begin as i64 - self.start_frame) as usize;
+        let samples = &self.audio.samples()[offset * n..(offset + end - begin) * n];
+        for (dest, sample) in window[begin-start..].iter_mut().zip(samples.chunks_exact(n)) {
+            dest[0] += sample[0] * self.gains[0];
+            dest[1] += sample[n-1] * self.gains[1];
+        }
     }
 
     pub(crate) fn sample(&self, position: f64) -> [f32; 2] {
@@ -71,6 +84,15 @@ impl MorphLayer {
         self.data.read().ok().map_or(0, |data| {
             data.pending.end.max(data.parts.last().map_or(0, AudioLayer::end_frame))
         })
+    }
+
+    pub(crate) fn add_to_meter(&self, start: usize, window: &mut [[f32; 2]]) {
+        let Ok(data) = self.data.try_read() else { return };
+        let first = data.parts.partition_point(|part| part.end_frame() <= start);
+        let end = start.saturating_add(window.len()) as i64;
+        for part in data.parts[first..].iter().take_while(|p| p.start_frame < end) {
+            part.add_to_meter(start, window);
+        }
     }
 
     pub(super) fn sample(&self, position: f64) -> Option<[f32; 2]> {

@@ -163,12 +163,24 @@ impl Playback {
             .map_err(|error| error.to_string())
     }
 
-    pub fn audition_key(&self, note: Option<u8>) {
-        self.piano
-            .set_note(note.or_else(|| self.midi.as_ref()?.held_note()));
-        if note.is_some() && self.tx.send(Command::Audition).is_err() {
+    pub fn audition_key(&self, note: u8) {
+        self.piano.strike(note);
+        self.start_audition();
+    }
+
+    pub fn audition_note(&self, note: u8) {
+        self.piano.preview_note(note);
+        self.start_audition();
+    }
+
+    fn start_audition(&self) {
+        if self.tx.send(Command::Audition).is_err() {
             self.thread_stopped();
         }
+    }
+
+    pub fn stop_auditions(&self) {
+        self.piano.stop_strikes();
     }
 
     pub fn control(&self, playing: bool, seek: Option<f64>) {

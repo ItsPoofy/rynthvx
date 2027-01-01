@@ -87,8 +87,9 @@ impl<'a> TimbreNetwork<'a> {
                 "Timbre root, sampler and refinement architectures disagree",
             ));
         }
+        let identity = crate::synthesis::voice::speakers::vector(tree, layout.default_secondary_style, speaker)?;
         if refinement.input_channels()
-            != layout.ppg_noise_channels + 2 * styles.neutral.len() + refinement.pitch_channels()
+            != layout.ppg_noise_channels + identity.len() + styles.neutral.len() + refinement.pitch_channels()
             || refinement.latent_channels() != sampler.config.timbre_prior
             || refinement.output_channels() != 256
         {

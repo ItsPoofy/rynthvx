@@ -18,7 +18,7 @@ impl RoomStream {
         if matches!(extra.get("room"),Some(Value::String(name)) if name==room) {
             return Microphones::new(&archive,selected,None).map(Self::Recorded);
         }
-        let resources=rooms::load(pack.ok_or("Instrument room pack not selected or installed")?)?;
+        let resources=rooms::load(pack.ok_or("Instrument room pack not selected")?)?;
         let descriptor=resources.room(room).ok_or_else(||format!("Instrument room {room} absent"))?;
         if !descriptor.microphones.iter().any(|m|m.responses.iter().any(|r|r.channels==0)) {
             let correction=match extra.get("mic_correction_filters") {Some(Value::Id(id))=>Some(id),_=>None};

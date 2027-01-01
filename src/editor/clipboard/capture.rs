@@ -5,6 +5,7 @@ impl Editor {
     pub(super) fn capture_note_selection(
         &self,
         parameters: bool,
+        selection: &std::collections::BTreeSet<EntityId>,
     ) -> Result<Option<Content>, String> {
         let Some(reference) = self.active_ref() else {
             return Ok(None);
@@ -12,7 +13,7 @@ impl Editor {
         let mut notes: Vec<_> = self
             .notes()
             .iter()
-            .filter(|n| self.selected.contains(&n.id))
+            .filter(|n| selection.contains(&n.id))
             .cloned()
             .collect();
         if notes.is_empty() {
@@ -28,7 +29,7 @@ impl Editor {
                 group
                     .notes
                     .iter()
-                    .map(|n| (n.clone(), self.selected.contains(&n.id)))
+                    .map(|n| (n.clone(), selection.contains(&n.id)))
                     .collect(),
             );
             for (key, curve) in group.parameters.iter().map(|(k, v)| (k.clone(), v)).chain(

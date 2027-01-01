@@ -15,7 +15,7 @@ pub(crate) fn request_group_paste(app:&mut App,ctx:&Context,track:crate::model::
 }
 
 pub(super) fn selected(app: &App) -> bool {
-    if app.editor.track_focus{return !app.editor.selected_tracks.is_empty();}
+    if app.editor.track_focus && !app.editor.group_focus{return false;}
     if app.editor.group_focus{return !app.editor.selected_groups.is_empty();}
     if !app.editor.group_focus && phonemes::phoneme_active(app) {
         false
@@ -30,7 +30,7 @@ pub(super) fn selected(app: &App) -> bool {
 
 pub(crate) fn can_paste(app: &App) -> bool {
     if !rynthv::clipboard::can_paste(){return false;}
-    if app.editor.track_focus{return false;}
+    if app.editor.track_focus && !app.editor.group_focus{return false;}
     if app.editor.group_focus{return !app.editor.is_editing();}
     if !app.editor.group_focus && phonemes::phoneme_active(app) {
         false
@@ -44,8 +44,7 @@ pub(crate) fn can_paste(app: &App) -> bool {
 }
 
 pub(super) fn select_all(app: &mut App) {
-    if app.editor.track_focus {app.editor.selected_tracks=app.editor.project.tracks.iter().map(|t|t.id).collect();return;}
-    if app.editor.group_focus{app.editor.select_all_groups();return;}
+    if app.editor.track_focus || app.editor.group_focus{app.editor.select_all_groups();return;}
     if !app.editor.group_focus && phonemes::phoneme_active(app) {
         return;
     }
@@ -59,7 +58,11 @@ pub(super) fn select_all(app: &mut App) {
 }
 
 pub(super) fn clear(app: &mut App) {
-    if app.editor.track_focus {app.editor.selected_tracks.clear();return;}
+    if app.editor.track_focus {
+        app.editor.selected_groups.clear();
+        app.editor.group_focus=false;
+        return;
+    }
     if app.editor.group_focus{app.editor.selected_groups.clear();return;}
     if !app.editor.group_focus && phonemes::phoneme_active(app) {
         phonemes::phoneme_deactivate(app);
@@ -73,11 +76,12 @@ pub(super) fn clear(app: &mut App) {
 }
 
 pub(super) fn delete(app: &mut App) {
-    if app.editor.track_focus {app.editor.delete_tracks();return;}
+    if app.editor.track_focus && !app.editor.group_focus {return;}
     if app.editor.group_focus{app.editor.delete_clipboard_groups();return;}
     if !app.editor.group_focus && phonemes::phoneme_active(app) {
         return;
     }
+    if lanes::delete_related(app) {return;}
     if lanes::parameter_active(app) {
         lanes::parameter_delete(app);
     } else if anchors(app) {
@@ -88,8 +92,7 @@ pub(super) fn delete(app: &mut App) {
 }
 
 pub(crate) fn copy(app: &mut App, ctx: &Context) {
-    if app.editor.track_focus{return;}
-    if !app.editor.group_focus && phonemes::phoneme_active(app) {
+    if !app.editor.group_focus && (app.editor.track_focus || phonemes::phoneme_active(app)) {
         return;
     }
     if app.editor.group_focus {copy_notes(app,ctx);}
@@ -103,8 +106,7 @@ pub(crate) fn copy(app: &mut App, ctx: &Context) {
 }
 
 pub(crate) fn cut(app: &mut App, ctx: &Context) {
-    if app.editor.track_focus{return;}
-    if !app.editor.group_focus && phonemes::phoneme_active(app) {
+    if !app.editor.group_focus && (app.editor.track_focus || phonemes::phoneme_active(app)) {
         return;
     }
     if app.editor.group_focus {if copy_notes(app,ctx){app.editor.delete_clipboard_groups();}}
@@ -133,7 +135,14 @@ pub(crate) fn paste(app: &mut App, ctx: &Context) {
 }
 
 fn copy_notes(app: &mut App, ctx: &Context) -> bool {
-    match app.editor.copy(app.preferences.sync_note_parameters) {
+    let result = app.editor.copy_content(app.preferences.sync_note_parameters).and_then(|data| {
+        data.map(|mut data| {
+            let start=if data.groups.is_empty() {app.view.piano.start} else {app.view.arrangement.start};
+            data.position=crate::model::ticks(start);
+            rynthv::clipboard::write(&data)
+        }).transpose()
+    });
+    match result {
         Ok(Some(text)) => {
             ctx.copy_text(text);
             app.status = crate::i18n::t("已复制音符").into();
@@ -161,7 +170,7 @@ pub(super) fn clipboard_events(app: &mut App, ctx: &Context) -> bool {
         commands
     });
     let handled = !events.is_empty();
-    if app.editor.track_focus || (!app.editor.group_focus && phonemes::phoneme_active(app)) {
+    if !app.editor.group_focus && (app.editor.track_focus || phonemes::phoneme_active(app)) {
         return handled;
     }
     for event in events {
@@ -174,14 +183,9 @@ pub(super) fn clipboard_events(app: &mut App, ctx: &Context) -> bool {
                 if let Some((track,at,linked))=target {
                     let result=app.editor.paste_arrangement_text(&text,track,at,linked);report_paste(app,result);continue;
                 }
-                if !app.editor.group_focus && lanes::parameter_active(app) {
-                    lanes::parameter_paste_text(app, &text);
-                } else if anchors(app) && !app.editor.group_focus {
-                    piano::anchor_paste_text(app,&text);
-                } else {
-                    let at = app.editor.transport.position;
-                    let result = app.paste_text(&text, at);
-                    report_paste(app, result);
+                match rynthv::clipboard::read(&text) {
+                    Ok(data)=>crate::ui::settings::PendingPaste::receive(app,data),
+                    Err(e)=>app.error=Some(e),
                 }
             }
             _ => unreachable!(),
@@ -191,12 +195,16 @@ pub(super) fn clipboard_events(app: &mut App, ctx: &Context) -> bool {
 }
 
 pub(super) fn duplicate(app: &mut App) {
-    if app.editor.track_focus {app.editor.duplicate_tracks(false);return;}
+    if app.editor.track_focus {return;}
     if !app.editor.group_focus && phonemes::phoneme_active(app) {
         return;
     }
     if lanes::parameter_active(app) {
         lanes::parameter_duplicate(app);
+        return;
+    }
+    if !app.editor.group_focus && anchors(app) {
+        piano::anchor_duplicate(app);
         return;
     }
     let result = if app.editor.group_focus{app.editor.duplicate_clipboard_groups()}else{app.editor.duplicate_selected(app.preferences.sync_note_parameters)};

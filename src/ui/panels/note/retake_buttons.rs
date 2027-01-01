@@ -1,6 +1,6 @@
 use crate::{
     model::RetakeComponent,
-    ui::{icons::Icon, theme::*},
+    ui::{icons::Icon, retakes},
 };
 use eframe::egui::*;
 
@@ -34,118 +34,28 @@ pub(super) fn show(ui: &mut Ui, duration_unavailable: Option<&str>) -> Option<Re
 }
 
 fn button(ui: &mut Ui, width: f32, component: RetakeComponent) -> Response {
-    let enabled = ui.is_enabled();
-    let label = match component {
-        RetakeComponent::All | RetakeComponent::PitchAndTimbre => crate::i18n::t("全部"),
-        RetakeComponent::Duration => crate::i18n::t("时值"),
-        RetakeComponent::Pitch => crate::i18n::t("音高"),
-        RetakeComponent::Timbre => crate::i18n::t("音色"),
+    let (label, icon) = match component {
+        RetakeComponent::All | RetakeComponent::PitchAndTimbre => ("全部", Icon::RetakeAll),
+        RetakeComponent::Duration => ("时值", Icon::RetakeTiming),
+        RetakeComponent::Pitch => ("音高", Icon::RetakePitch),
+        RetakeComponent::Timbre => ("音色", Icon::RetakeTimbre),
     };
-    let (rect, response) = ui.allocate_exact_size(
-        vec2(width, 88.0),
-        if enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        },
+    let label = crate::i18n::t(label);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 88.0), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), label));
+    retakes::card_surface(ui, &response, rect, CornerRadius::same(3), false);
+    let ink = retakes::card_ink(false);
+    icon.paint(
+        ui,
+        Rect::from_center_size(pos2(rect.center().x, rect.top() + 36.0), Vec2::splat(28.0)),
+        ink,
     );
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, label));
-    let hovered = response.hovered() && enabled;
-    ui.painter().rect(
-        rect,
-        3,
-        if response.is_pointer_button_down_on() {
-            BUTTON_ACTIVE()
-        } else if hovered {
-            BUTTON_HOVER()
-        } else {
-            BORDER()
-        },
-        Stroke::new(0.6, BUTTON()),
-        StrokeKind::Inside,
-    );
-    let ink = if enabled { TEXT() } else { MUTED() };
-    let center = pos2(rect.center().x, rect.top() + 34.0);
-    match component {
-        RetakeComponent::Duration | RetakeComponent::Pitch => {
-            let icon = if component == RetakeComponent::Duration {
-                Icon::Phonemes
-            } else {
-                Icon::Notes
-            };
-            icon.paint(ui, Rect::from_center_size(center, Vec2::splat(25.0)), ink);
-        }
-        RetakeComponent::All | RetakeComponent::PitchAndTimbre => sparkles(ui, center, ink),
-        RetakeComponent::Timbre => lips(ui, center, ink),
-    }
     ui.painter().text(
-        pos2(center.x, rect.bottom() - 12.0),
-        Align2::CENTER_BOTTOM,
+        pos2(rect.center().x, rect.top() + 70.0),
+        Align2::CENTER_CENTER,
         label,
         FontId::proportional(12.0),
         ink,
     );
     response.on_hover_text(crate::lformat!("重录{label}采样"))
-}
-
-fn lips(ui: &Ui, center: Pos2, ink: Color32) {
-    let contour = [
-        (-11.0, -1.0),
-        (-5.0, -6.0),
-        (0.0, -4.0),
-        (5.0, -6.0),
-        (11.0, -1.0),
-        (7.0, 5.0),
-        (0.0, 8.0),
-        (-7.0, 5.0),
-        (-11.0, -1.0),
-    ];
-    ui.painter().add(Shape::line(
-        contour
-            .into_iter()
-            .map(|(x, y)| center + vec2(x, y))
-            .collect(),
-        Stroke::new(1.3, ink),
-    ));
-    ui.painter().add(Shape::line(
-        [
-            (-10.0, -1.0),
-            (-4.0, 1.0),
-            (0.0, 0.0),
-            (4.0, 1.0),
-            (10.0, -1.0),
-        ]
-        .into_iter()
-        .map(|(x, y)| center + vec2(x, y))
-        .collect(),
-        Stroke::new(1.2, ink),
-    ));
-}
-
-fn sparkles(ui: &Ui, center: Pos2, ink: Color32) {
-    for (offset, radius) in [
-        (vec2(-4.0, 0.0), 9.0),
-        (vec2(8.0, -8.0), 3.5),
-        (vec2(9.0, 8.0), 3.0),
-    ] {
-        let center = center + offset;
-        let outline = [
-            (0.0, -1.0),
-            (0.3, -0.3),
-            (1.0, 0.0),
-            (0.3, 0.3),
-            (0.0, 1.0),
-            (-0.3, 0.3),
-            (-1.0, 0.0),
-            (-0.3, -0.3),
-            (0.0, -1.0),
-        ];
-        ui.painter().add(Shape::line(
-            outline
-                .into_iter()
-                .map(|(x, y)| center + vec2(x, y) * radius)
-                .collect(),
-            Stroke::new(1.3, ink),
-        ));
-    }
 }

@@ -3,7 +3,7 @@ use eframe::egui::*;
 
 pub fn status(app: &App) -> &'static str {
     if !app.editor.current_track().is_instrument() {
-        if app.synthesis.instruments.busy() {return "正在合成歌声";}
+        if app.synthesis.instruments.busy() {return "Rendering instrument";}
         return app.synthesis.status();
     }
     let library = &app.synthesis.instruments;
@@ -16,7 +16,7 @@ pub fn status(app: &App) -> &'static str {
     {
         "Instrument rendering failed"
     } else if track.references().any(|r| library.reference_busy(r.id)) {
-        "正在合成歌声"
+        "Rendering instrument"
     } else if library.for_track(track).is_none() {
         "Select Instrument"
     } else if library.outputs.values().any(|o| o.track == track.id) {
@@ -28,8 +28,6 @@ pub fn status(app: &App) -> &'static str {
 
 pub fn render_status(app: &mut App, ui: &mut Ui) {
     if app.editor.current_track().is_instrument() {
-        ui.label(RichText::new(crate::i18n::t("歌声合成")).strong());
-        ui.separator();
         ui.label(crate::i18n::message(status(app)));
         if let Some(error) = app.synthesis.project_error() {
             ui.colored_label(Color32::LIGHT_RED, crate::i18n::message(error));

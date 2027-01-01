@@ -27,24 +27,23 @@ impl Editor {
         }
         let mut ids=BTreeMap::new();
         for group in project.library.iter_mut().chain(project.tracks.iter_mut().map(|t|&mut t.main_group)) {
-            let old=group.uuid.clone();group.uuid=uuid::Uuid::new_v4().to_string();
+            let old=group.uuid.clone();
+            super::tracks::renew_group(group);
             ids.insert(old,group.uuid.clone());
-            for note in &mut group.notes {note.renew_identity();}
         }
-        let mut first=None;
-        for mut track in project.tracks {
-            track.id=crate::model::new_id();track.disp_order=self.project.tracks.len() as i32;
+        let start = self.project.tracks.len();
+        for (i, track) in project.tracks.iter_mut().enumerate() {
+            track.disp_order = (start + i) as i32;
             for reference in std::iter::once(&mut track.main_ref).chain(track.groups.iter_mut()) {
                 reference.renew_identity();
                 if let Some(id)=ids.get(&reference.group_id){reference.group_id=id.clone();}
             }
-            first.get_or_insert((track.id,track.visible_references().next().map(|r|r.id)));
-            self.project.tracks.push(track);
         }
+        self.project.append_imported_tracks(&mut project);
         self.project.library.extend(project.library);
-        if let Some((track,reference))=first {
-            self.track=track;self.reference=reference;self.selected.clear();
-            self.selected_tracks=std::collections::BTreeSet::from([track]);self.track_anchor=track;
+        if let Some(track)=self.project.tracks.get(start) {
+            self.track=track.id;self.reference=track.visible_references().next().map(|r|r.id);self.selected.clear();
+            self.selected_tracks=std::collections::BTreeSet::from([track.id]);self.track_anchor=track.id;
             self.selected_groups.clear();self.group_focus=false;self.track_focus=false;
         }
         self.finish();

@@ -34,15 +34,14 @@ impl Editor {
         self.group_focus = true;
     }
     pub fn select_all_groups(&mut self) {
-        let track = self.current_track();
-        self.selected_groups = track
-            .references()
-            .filter(|r| {
-                track.visible_references().any(|v| v.id == r.id)
-                    || (r.id == track.main_ref.id && track.audio_clip().is_some())
-            })
-            .map(|r| (self.track, r.id))
-            .collect();
+        self.selected_groups.clear();
+        for track in self.project.tracks.iter().filter(|t| self.track_focus || t.id == self.track) {
+            if track.audio_clip().is_some() {
+                self.selected_groups.insert((track.id, track.main_ref.id));
+            }
+            self.selected_groups.extend(track.visible_references().map(|r|(track.id,r.id)));
+        }
+        self.group_focus = true;
     }
     pub fn delete_clipboard_groups(&mut self) {
         let selected = self.selected_groups.clone();
@@ -133,7 +132,7 @@ impl Editor {
         }
         self.paste_groups_linked(&data, at, linked)
     }
-    fn paste_groups_linked(
+    pub(super) fn paste_groups_linked(
         &mut self,
         data: &Content,
         at: i64,
@@ -155,7 +154,6 @@ impl Editor {
             if target >= tracks.len() {
                 continue;
             }
-            // Preserve source track placement.
             if tracks[target].is_instrumental() {
                 continue;
             }
@@ -164,18 +162,14 @@ impl Editor {
                 .get("isInstrumental")
                 .and_then(serde_json::Value::as_bool)
                 == Some(true);
-            // Unlinked copies receive a separate group and name.
             let existing = self.project.group(&reference.group_id);
-            let mut copy = existing.unwrap_or(source).clone();
+            let mut copy = if linked {existing.unwrap_or(source)} else {source}.clone();
             if existing.is_some() && !linked {
                 copy.name.push('*');
             }
             let copy_group = !linked || existing.is_none();
             if copy_group {
-                copy.uuid = uuid::Uuid::new_v4().to_string();
-                for note in &mut copy.notes {
-                    note.id = new_id();
-                }
+                crate::editor::tracks::renew_group(&mut copy);
                 for control in &mut copy.pitch_controls {
                     curves::shift_control(control, 0, 0, true)?;
                 }

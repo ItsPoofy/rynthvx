@@ -4,6 +4,7 @@ use crate::model::Project;
 
 impl App {
     pub(super) fn restore_transport_choices(&mut self) {
+        self.project_layout();
         let extra=&self.editor.project.extra;
         self.editor.transport.return_on_pause=self.preferences.return_on_pause;
         self.editor.transport.looping=extra.get("loopEnabled").and_then(serde_json::Value::as_bool)

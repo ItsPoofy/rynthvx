@@ -15,7 +15,6 @@ pub struct BpmEdit {
 }
 impl BpmEdit {
     fn commit(&self, editor: &mut Editor) -> Result<(), String> {
-
         if self.text == self.initial_text {
             return Ok(());
         }
@@ -71,13 +70,24 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let Some(mut edit) = app.bpm_edit.take() else {
         return;
     };
+    let instrument = app.editor.current_track().is_instrument();
+    let height = if instrument { 32.0 } else { 28.0 };
+    let font = if instrument {
+        FontId::new(14.0, FontFamily::Name("Instrument".into()))
+    } else {
+        FontId::new(17.0, FontFamily::Name("Transport".into()))
+    };
     let input = ui.add_sized(
-        vec2(WIDTH, 28.0),
-        TextEdit::singleline(&mut edit.text)
+        vec2(WIDTH, height),
+        crate::ui::number_editor(&mut edit.text)
             .id(Id::new("transport-bpm-input"))
-            .font(FontId::proportional(18.0))
+            .font(font)
             .text_color(TEXT())
-            .background_color(PANEL())
+            .background_color(if instrument {
+                palette::tokens().inspector
+            } else {
+                PANEL()
+            })
             .margin(vec2(4.0, 0.0))
             .horizontal_align(Align::Center)
             .vertical_align(Align::Center),

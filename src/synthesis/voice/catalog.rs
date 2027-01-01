@@ -4,7 +4,7 @@ pub(super) mod metadata;
 mod nofs;
 mod resource;
 mod flat;
-mod names;
+pub(super) mod names;
 
 use std::{
     fs,
@@ -20,14 +20,31 @@ pub use artwork::VoiceArtwork;
 
 #[derive(Clone, Debug, Serialize)]
 pub enum VoiceAvailability {
-
     Loadable,
     Unsupported(String),
+    IncompatibleModel(String),
 }
 
 impl VoiceAvailability {
     pub fn is_loadable(&self) -> bool {
         matches!(self, Self::Loadable)
+    }
+
+    pub fn reason(&self) -> Option<&str> {
+        match self {
+            Self::Loadable => None,
+            Self::Unsupported(reason) | Self::IncompatibleModel(reason) => Some(reason),
+        }
+    }
+}
+
+impl From<super::VoiceError> for VoiceAvailability {
+    fn from(error: super::VoiceError) -> Self {
+        if error.kind == super::ErrorKind::IncompatibleModel {
+            Self::IncompatibleModel(error.message)
+        } else {
+            Self::Unsupported(error.message)
+        }
     }
 }
 
@@ -54,6 +71,13 @@ pub struct VoiceCatalogEntry {
 }
 
 impl VoiceCatalogEntry {
+    pub fn incompatible_model(&self) -> Option<&str> {
+        match &self.availability {
+            VoiceAvailability::IncompatibleModel(reason) => Some(reason),
+            _ => None,
+        }
+    }
+
     pub fn localized_display_name(&self) -> &str {
         self.localized_names.get(crate::i18n::language().key()).map_or(self.display_name.as_str(), String::as_str)
     }
@@ -139,7 +163,7 @@ impl VoiceCatalog {
                 .or_insert(0usize) += 1;
         }
         for entry in &mut catalog.entries {
-            if counts[&(entry.database_id.clone(), entry.revision)] > 1 {
+            if counts[&(entry.database_id.clone(), entry.revision)] > 1 && entry.incompatible_model().is_none() {
                 entry.availability = VoiceAvailability::Unsupported(
                     "相同声库版本存在多个文件，请移除重复项后刷新".to_owned(),
                 );

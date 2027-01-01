@@ -1,7 +1,7 @@
 use super::voice::{VoiceCatalog, VoiceRevision};
 mod duration_keys;
 mod phoneme_data;
-pub use phoneme_data::{PhonemeData,PhonemeVersion};
+pub use phoneme_data::{CustomDictionary, PhonemeData, PhonemeSource, PhonemeVersion};
 pub use duration_keys::VoiceDurationKeyOverride;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -30,6 +30,8 @@ pub struct SynthesisSettings {
     pub voice_sources: Vec<PathBuf>,
     #[serde(default)]
     pub audio_converter: Option<PathBuf>,
+    #[serde(default)]
+    pub audio_converter_auto: bool,
     #[serde(default)]
     pub phoneme_data: PhonemeData,
     #[serde(default)]
@@ -64,7 +66,7 @@ impl Default for SynthesisSettings {
             experiments: Default::default(),
             databases: None, sv1_databases: None, phoneme_data:Default::default(), r2_ai_flat_databases:None, r2_ai_flat_models:None, selected_voice: None,
             voice_sources: Vec::new(),
-            audio_converter: None, phone_conversion: None, r2_vocoder: None, r2_vocoder_voice: None, vocoder_r3: false,
+            audio_converter: None, audio_converter_auto: false, phone_conversion: None, r2_vocoder: None, r2_vocoder_voice: None, vocoder_r3: false,
             duration_key_override_enabled: false, duration_key_override_value: default_duration_key(),
             voice_duration_key_overrides: Vec::new(),
         }

@@ -3,14 +3,24 @@ use crate::model::*;
 
 impl Editor {
 
+    pub(super) fn new_track_note(&self, onset: i64, duration: i64, pitch: i32) -> Note {
+        let mut note = Note::new(onset, duration, pitch);
+        if self.current_track().is_instrument() {
+            note.lyrics.clear();
+            note.attributes.remove("evenSyllableDuration");
+            note.attributes.insert("articulationsFixed".into(), false.into());
+        }
+        note
+    }
+
     pub fn add_note(&mut self, global: i64, duration: i64, pitch: i32) -> Option<EntityId> {
         let global = global.max(0);
-        if !self.prepare_note_target(global) {
+        if !self.prepare_note_target(global, duration) {
             return None;
         }
         let reference = self.active_ref()?;
 
-        let note = Note::new(
+        let note = self.new_track_note(
             global - reference.blick_offset,
             duration.max(1),
             (pitch - reference.pitch_offset).clamp(0, 127),
@@ -22,12 +32,10 @@ impl Editor {
         Some(id)
     }
     pub fn delete_selected(&mut self) {
+        if self.selected.is_empty() || self.group().is_none() { return; }
+        let selected = std::mem::take(&mut self.selected);
         self.begin("删除音符");
-        let selected = self.selected.clone();
-        if let Some(group) = self.group_mut() {
-            group.notes.retain(|n| !selected.contains(&n.id));
-        }
-        self.selected.clear();
+        super::note_links::delete(&mut self.group_mut().unwrap().notes, &selected);
         self.finish();
     }
     pub fn transpose(&mut self, amount: i32) {
@@ -90,20 +98,19 @@ impl Editor {
             .group_mut()
             .and_then(|g| g.notes.iter_mut().find(|n| n.id == id))
         {
-            if n.lyrics!=lyric {
-                n.lyrics = lyric;
-                n.phonemes.clear();
-                n.attributes.remove("phonemes");
-            }
+            super::lyrics::replace_lyric(n, lyric);
         }
         self.finish();
     }
-    pub fn set_phonemes(&mut self, id: EntityId, phonemes: String) {
+    pub fn set_phonemes(&mut self, id: EntityId, phonemes: String, donors: Vec<Option<DonorPhone>>) {
         self.begin("编辑音素");
         if let Some(note)=self.group_mut().and_then(|g|g.notes.iter_mut().find(|n|n.id==id)) {
-            if note.phonemes!=phonemes {
-                note.phonemes=phonemes;
-                note.attributes.remove("phonemes");
+            note.phonemes = phonemes;
+            if donors.iter().any(Option::is_some) && donors.len() == note.phonemes.split_whitespace().count() {
+                let value=serde_json::json!({"text":note.phonemes,"donors":donors});
+                note.attributes.insert("advancedDictionaryPhones".into(),value);
+            } else {
+                note.attributes.remove("advancedDictionaryPhones");
             }
         }
         self.finish();

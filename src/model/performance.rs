@@ -143,12 +143,12 @@ impl NotePerformance {
     }
 
     pub fn write_expression(note: &mut Note, x: f64, y: f64) {
-        write_number(&mut note.attributes, "expValueX", x, 0.0);
-        write_number(&mut note.attributes, "expValueY", y, 0.0);
+        write_optional(&mut note.attributes, "expValueX", Some(x as f32));
+        write_optional(&mut note.attributes, "expValueY", Some(y as f32));
     }
 
     pub fn write_vibrato(note: &mut Note, value: f64) {
-        write_number(&mut note.attributes, "dF0VbrMod", value, 1.0);
+        write_optional(&mut note.attributes, "dF0VbrMod", Some(value as f32));
     }
 
     pub fn write_choir_spread(note: &mut Note, key: &str, value: f32) {

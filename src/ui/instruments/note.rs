@@ -1,55 +1,53 @@
 use crate::{
     app::App,
     model::RetakeComponent,
-    ui::{retakes, theme::*},
+    ui::{retakes, theme},
 };
 use eframe::egui::*;
 
-fn cards(ui: &mut Ui, labels: [(&str, &'static [u8]); 3]) -> Option<usize> {
-    let w = (ui.available_width() - 8.0) / 3.0;
-    let mut click = None;
+fn cards(ui: &mut Ui, labels: [(&str, ImageSource<'static>); 3]) -> Option<usize> {
+    let width = ((ui.available_width() - 8.0) / 3.0).max(1.0);
+    let mut clicked = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        for (i, (label, svg)) in labels.into_iter().enumerate() {
-            let (r, response) = ui.allocate_exact_size(vec2(w, w * 56.0 / 68.0), Sense::click());
-            response.widget_info(|| {
-                WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), crate::i18n::t(label))
-            });
-            ui.painter().rect_filled(
-                r,
-                3,
-                if response.hovered() && ui.is_enabled() {
-                    BUTTON_HOVER()
-                } else {
-                    BORDER()
-                },
-            );
-            Image::from_bytes(format!("bytes://rinstx-retake-{label}.svg"), svg)
-                .tint(
-                    crate::ui::theme::accent(ui).gamma_multiply(if ui.is_enabled() {
-                        0.45
-                    } else {
-                        0.16
-                    }),
-                )
-                .fit_to_exact_size(r.size())
-                .paint_at(ui, r);
-            ui.painter().text(
-                r.center(),
-                Align2::CENTER_CENTER,
-                crate::i18n::t(label),
-                FontId::proportional(12.0),
-                if ui.is_enabled() { TEXT() } else { MUTED() },
-            );
+        for (index, (key, image)) in labels.into_iter().enumerate() {
+            let text = crate::i18n::t(key);
+            let (rect, response) = ui.allocate_exact_size(vec2(width, 56.0), Sense::click());
+            response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), text));
+            let left = if index == 0 { 4 } else { 0 };
+            let right = if index == 2 { 4 } else { 0 };
+            let corners = CornerRadius {
+                nw: left,
+                sw: left,
+                ne: right,
+                se: right,
+            };
+            retakes::card_surface(ui, &response, rect, corners, true);
+            Image::new(image)
+                .tint(theme::accent(ui).gamma_multiply(0.30))
+                .fit_to_exact_size(rect.size())
+                .maintain_aspect_ratio(false)
+                .corner_radius(corners)
+                .paint_at(ui, rect);
+            ui.painter()
+                .with_clip_rect(ui.clip_rect().intersect(rect))
+                .text(
+                    rect.center(),
+                    Align2::CENTER_CENTER,
+                    text,
+                    FontId::proportional(11.0),
+                    retakes::card_ink(true),
+                );
             if response.clicked() {
-                click = Some(i);
+                clicked = Some(index);
             }
         }
     });
-    click
+    clicked
 }
+
 pub fn show(app: &mut App, ui: &mut Ui) {
-    super::section(ui, crate::i18n::t("AI Retakes"), |ui| {
+    super::inspector::section(ui, crate::i18n::t("AI Retakes"), |ui| {
         let enabled = !app.editor.selected.is_empty()
             && app.editor.active_ref().is_some()
             && !app.editor.is_editing();
@@ -60,15 +58,15 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     [
                         (
                             "PITCH",
-                            include_bytes!("../../../assets/icons/rinstx/pitch.svg"),
+                            include_image!("../../../assets/icons/rinstx/pitch.svg"),
                         ),
                         (
                             "TIMBRE",
-                            include_bytes!("../../../assets/icons/rinstx/timbre.svg"),
+                            include_image!("../../../assets/icons/rinstx/timbre.svg"),
                         ),
                         (
                             "BOTH",
-                            include_bytes!("../../../assets/icons/rinstx/both.svg"),
+                            include_image!("../../../assets/icons/rinstx/both.svg"),
                         ),
                     ],
                 )
@@ -84,16 +82,14 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 ][i],
             );
         }
+        ui.add_space((20.0 - ui.spacing().item_spacing.y).max(0.0));
         if let Ok(Some(selection)) = app.editor.retake_selection() {
             retakes::selector(app, ui, &selection);
         } else {
-            ui.add_enabled(
-                false,
-                Button::new(crate::i18n::t("Default")).min_size(vec2(ui.available_width(), 28.0)),
-            );
+            retakes::empty_selector(ui, true);
         }
     });
-    super::section(ui, crate::i18n::t("AI Rewrites"), |ui| {
+    super::inspector::section(ui, crate::i18n::t("AI Rewrites"), |ui| {
         let choice = ui
             .add_enabled_ui(super::rewrite::enabled(app), |ui| {
                 cards(
@@ -101,15 +97,15 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     [
                         (
                             "ARTIC.",
-                            include_bytes!("../../../assets/icons/rinstx/arrange.svg"),
+                            include_image!("../../../assets/icons/rinstx/arrange.svg"),
                         ),
                         (
                             "DYNAMICS",
-                            include_bytes!("../../../assets/icons/rinstx/dynamics-pattern.svg"),
+                            include_image!("../../../assets/icons/rinstx/dynamics-pattern.svg"),
                         ),
                         (
                             "BOTH",
-                            include_bytes!("../../../assets/icons/rinstx/both.svg"),
+                            include_image!("../../../assets/icons/rinstx/both.svg"),
                         ),
                     ],
                 )
@@ -124,17 +120,18 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             );
         }
     });
-    let reference = app.editor.active_ref().unwrap_or(&app.editor.current_track().main_ref);
+    let reference = app
+        .editor
+        .active_ref()
+        .unwrap_or(&app.editor.current_track().main_ref);
     if crate::synthesis::instruments::players(reference).is_ok_and(|count| count > 1) {
-        super::section(ui, crate::i18n::t("Ensemble Spread"), |ui| {
+        super::inspector::section(ui, crate::i18n::t("Ensemble Spread"), |ui| {
             super::ensemble::spread(app, ui);
         });
     }
-    super::section(ui, crate::i18n::t("Vibrato"), |ui| {
+    super::inspector::section(ui, crate::i18n::t("Vibrato"), |ui| {
         super::controls::vibrato(app, ui);
     });
     super::articulation::techniques(app, ui);
-    super::section(ui, crate::i18n::t("Articulation"), |ui| {
-        super::articulation::panel(app, ui);
-    });
+    super::articulation::inspector(app, ui);
 }

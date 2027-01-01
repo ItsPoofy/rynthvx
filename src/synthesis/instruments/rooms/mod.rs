@@ -108,11 +108,6 @@ impl Pack {
     }
 }
 
-pub fn installed_path() -> Option<PathBuf> {
-    std::env::var_os("ProgramFiles").map(PathBuf::from)
-        .map(|p| p.join("Instrument X/rooms.drirpack")).filter(|p| p.is_file())
-}
-
 pub fn load(path: &Path) -> Result<Arc<Pack>, String> {
     type Identity = (PathBuf, u64, Option<std::time::SystemTime>);
     type Cached = Option<(Identity, Result<Arc<Pack>, String>)>;

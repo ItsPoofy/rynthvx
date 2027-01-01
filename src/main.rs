@@ -20,6 +20,10 @@ fn main() -> eframe::Result {
     {
         gpu.instance_descriptor.backends = wgpu::Backends::VULKAN | wgpu::Backends::GL;
     }
+    let preferences=ui::settings::Preferences::load();
+    let size=preferences.as_ref().ok().and_then(|p|p.window_size)
+        .filter(|[w,h]|w.is_finite() && h.is_finite() && *w>=640. && *h>=400.)
+        .unwrap_or([1080.,680.]);
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_icon(
@@ -28,7 +32,8 @@ fn main() -> eframe::Result {
                 ))
                 .expect("embedded app icon must be a valid PNG"),
             )
-            .with_inner_size([1360.0, 860.0])
+            .with_inner_size(size)
+            .with_maximized(!cfg!(windows) && preferences.as_ref().map_or(true, |p| p.maximized))
             .with_min_inner_size([820.0, 560.0]),
         renderer: eframe::Renderer::Wgpu,
         wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
@@ -40,6 +45,6 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "RynthV",
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, path)))),
+        Box::new(move |cc| Ok(Box::new(app::App::new(cc, path, preferences)))),
     )
 }

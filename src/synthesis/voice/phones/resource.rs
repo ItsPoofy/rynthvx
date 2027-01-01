@@ -10,6 +10,10 @@ fn spelling(token: &str) -> Option<(&str, &str)> {
         .then(|| value.split_at(length))
 }
 
+pub(in crate::synthesis::voice) fn native(token:&str) -> Option<&str> {
+    spelling(token).map(|(_,native)|native)
+}
+
 pub fn symbol(token: &str) -> Option<&str> {
     spelling(token).map(|(symbol, _)| symbol)
 }

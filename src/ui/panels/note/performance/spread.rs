@@ -6,9 +6,7 @@ pub(crate) fn available(app: &App) -> bool {
     app.voice_inventory().and_then(|v|v.configuration.as_ref()).is_some_and(|c|
         c.family==crate::synthesis::voice::VoiceFamily::Sv2 && !c.speakers.is_empty())
 }
-pub(crate) fn show(app: &mut App, ui: &mut Ui) {
-    let selection=app.editor.performance_selection();
-    let selected=selection.as_ref().ok().and_then(Option::as_ref);
+pub(crate) fn show(app:&mut App,ui:&mut Ui,selected:Option<&crate::editor::PerformanceSelection>) {
     let enabled=editable(app,ui)&&selected.is_some();
     for (index,label,parameter) in [
         (0,crate::i18n::t("音符开头"),PerformanceParameter::ChoirOnset),
@@ -26,5 +24,4 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui) {
         });
         ui.add_space(8.);
     }
-    if let Err(error)=selection {ui.weak(crate::i18n::message(&error));}
 }

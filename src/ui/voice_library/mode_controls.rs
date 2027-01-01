@@ -23,7 +23,7 @@ fn snap_enabled(ctx: &Context) -> bool {
 }
 
 pub(super) fn show(ui: &mut Ui, voice_key: &str, reference: EntityId, slot: usize,
-    name: &str, control: &PublicModeControl, unavailable: Option<&str>, independent: bool, hidden: bool)
+    name: &str, control: &PublicModeControl, unavailable: Option<&str>, independent: bool, hidden: bool, wheel: bool)
     -> Vec<(PublicModeComponent, f64)>
 {
     let mut changes = Vec::new();
@@ -65,13 +65,13 @@ pub(super) fn show(ui: &mut Ui, voice_key: &str, reference: EntityId, slot: usiz
             for (index, label) in [crate::i18n::t("音高"), crate::i18n::t("音色"), crate::i18n::t("发音")].into_iter().enumerate() {
                 let rect = Rect::from_min_size(card.min + vec2(7.0+index as f32*(width+3.0), 34.0), vec2(width,60.0));
                 if let Some(values) = mode_knob::show(ui, rect, ui.id().with(index), source,
-                    Some(index), label, snap, unavailable)
+                    Some(index), label, snap, unavailable, wheel)
                 { changes.push((components[index], values[index])); }
             }
         } else {
             let rect = Rect::from_min_size(pos2(card.center().x-32.0,card.top()+25.0),vec2(64.0,72.0));
             if let Some(values) = mode_knob::show(ui, rect, ui.id().with("linked"), source,
-                None, "", snap, unavailable)
+                None, "", snap, unavailable, wheel)
             { changes.extend(components.into_iter().zip(values)); }
         }
     });

@@ -10,7 +10,8 @@ pub(super) fn draw(app:&App,painter:&Painter,canvas:Rect,pitch:&PitchTrack,tempo
     let last=((seconds_at_x(app,tempo,canvas,clip.right())-pitch.start_seconds)/pitch.frame_seconds).ceil().max(0.0) as usize;
     let color=Color32::from_rgba_unmultiplied(213,210,213,if active{26}else{14});
     let mut mesh=Mesh::default();
-    for segment in &pitch.segments {
+    let index = pitch.segments.partition_point(|s| s.end <= first.saturating_sub(1));
+    for segment in pitch.segments[index..].iter().take_while(|s| s.start < last.saturating_add(2)) {
         let from=first.saturating_sub(1).max(segment.start);let to=last.saturating_add(2).min(segment.end);
         let mut previous=None;
         for index in from..to {

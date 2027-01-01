@@ -101,28 +101,37 @@ impl Editor {
             }))
     }
 
-    pub fn set_selected_pronunciation_adjustments(&mut self, setting: Option<bool>) {
-        let ids = if self.group_focus && !self.selected_groups.is_empty() {
-            self.pronunciation_selection().map(|(_, _, n)| n.id).collect::<BTreeSet<_>>()
-        } else {
-            self.selected.clone()
-        };
+    fn advanced_note_ids(&self) -> BTreeSet<u64> {
+        self.pronunciation_selection().filter_map(|(track, reference, note)| {
+            self.project.note_advanced_language(track, reference, note).map(|_| note.id)
+        }).collect()
+    }
+
+    pub fn set_pronunciation_auto(&mut self, enabled: bool) {
+        let ids = self.advanced_note_ids();
+        if ids.is_empty() {return;}
+        self.begin("RNNI Language Adjustments");
+        let groups = self.project.library.iter_mut().chain(self.project.tracks.iter_mut().map(|t| &mut t.main_group));
+        for note in groups.flat_map(|g| &mut g.notes).filter(|note| ids.contains(&note.id)) {
+            note.attributes.insert("advancedDictionaryAuto".into(), enabled.into());
+        }
+        self.finish();
+    }
+
+    pub fn set_selected_pronunciation_adjustments(&mut self, setting: bool) {
+        let ids = self.advanced_note_ids();
         if ids.is_empty() { return }
         let key = "advancedDictionarySinging";
         let old_key = "advancedDictionaryPronunciation";
-        let value = setting.map(serde_json::Value::Bool);
-        let changes = |note: &crate::model::Note| note.attributes.get(key) != value.as_ref()
+        let value = serde_json::Value::Bool(setting);
+        let changes = |note: &crate::model::Note| note.attributes.get(key) != Some(&value)
             || note.attributes.get(old_key).is_some_and(|v| v.get("singing").is_some());
         let groups = self.project.library.iter().chain(self.project.tracks.iter().map(|t| &t.main_group));
         if !groups.flat_map(|g| &g.notes).any(|n| ids.contains(&n.id) && changes(n)) { return }
         self.begin("Singing adjustments");
         for group in self.project.library.iter_mut().chain(self.project.tracks.iter_mut().map(|t| &mut t.main_group)) {
             for note in group.notes.iter_mut().filter(|n| ids.contains(&n.id) && changes(n)) {
-                if let Some(value) = &value {
-                    note.attributes.insert(key.into(), value.clone());
-                } else {
-                    note.attributes.remove(key);
-                }
+                note.attributes.insert(key.into(), value.clone());
                 if let Some(detail) = note.attributes.get_mut(old_key).and_then(|v| v.as_object_mut())
                     && detail.remove("singing").is_some()
                     && detail.keys().all(|key| matches!(key.as_str(), "word" | "model"))

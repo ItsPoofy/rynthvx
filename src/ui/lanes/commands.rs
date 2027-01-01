@@ -5,12 +5,13 @@ use eframe::egui::{Context, ViewportCommand};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn parameter_keyboard(app: &mut App, ctx: &Context) -> bool {
-    if parameter_active(app) && !capability_allowed(app) {
+    if parameter_active(app) && (!capability_allowed(app) || app.editor.current_track().is_instrument()) {
+        if app.editor.current_track().is_instrument() && app.parameter_lane.selected.is_empty() { return false; }
         use eframe::egui::{Key,Modifiers};
         for key in [Key::ArrowLeft,Key::ArrowRight,Key::ArrowDown,Key::ArrowUp] {
-            ctx.input_mut(|i|i.consume_key(Modifiers::NONE,key));
+            if ctx.input_mut(|i|i.consume_key(Modifiers::NONE,key)) { return true; }
         }
-        return true;
+        return false;
     }
     if !parameter_has_selection(app) || app.gesture.is_some() || app.editor.is_editing() {
         return false;
@@ -52,33 +53,44 @@ pub fn parameter_has_selection(app: &App) -> bool {
 }
 
 pub fn parameter_can_paste(app: &App) -> bool {
-    clipboard::can_paste() && parameter_active(app)
+    can_receive(app) && clipboard::can_paste()
+}
+
+fn can_receive(app:&App)->bool {
+    parameter_active(app)
         && editable(app)
         && app.editor.group().is_some()
         && !app.editor.is_editing()
         && app.gesture.is_none()
 }
 
-pub fn parameter_deactivate(app: &mut App) {
-    if matches!(
-        app.gesture,
-        Some(crate::ui::piano::Gesture::Parameter { .. })
-    ) {
+fn leave_lane(app: &mut App) {
+    if matches!(app.gesture, Some(crate::ui::piano::Gesture::Parameter { .. })) {
         super::selection::finish_drag(app, false);
     }
     app.parameter_lane.focused = false;
 }
 
+pub fn parameter_deactivate(app: &mut App) {
+    leave_lane(app);
+    if app.parameter_lane.related.is_some() { parameter_clear(app); }
+}
+
+pub(in crate::ui) fn switch_instrument_lane(app: &mut App) {
+    leave_lane(app);
+    if app.parameter_lane.related.is_none() { parameter_clear(app); }
+}
+
 pub fn parameter_clear(app: &mut App) {
+    app.parameter_lane.related = None;
     app.parameter_lane.selected.clear();
     app.parameter_lane.others.clear();
     app.parameter_lane.anchor = None;
 }
 
 pub fn parameter_select_all(app: &mut App) {
-    if !ready(app) {
-        return;
-    }
+    if !ready(app) { return; }
+    parameter_clear(app);
     let Some((begin, end)) = editable_bounds(app) else {
         return;
     };
@@ -144,17 +156,8 @@ pub fn parameter_paste(app: &mut App, ctx: &Context) {
     }
 }
 
-pub fn parameter_paste_text(app: &mut App, text: &str) {
-    if !ready(app) || !parameter_can_paste(app) {
-        return;
-    }
-    let mut data = match clipboard::read(text) {
-        Ok(data) => data,
-        Err(error) => {
-            app.error = Some(error);
-            return;
-        }
-    };
+pub fn parameter_paste_content(app: &mut App, mut data:Content, at:i64) {
+    if !ready(app) || !can_receive(app) {return;}
     if app.synthesis.library.settings.experiments.enabled
         && app.preferences.lane_note_automation_paste
         && !data.notes.is_empty()
@@ -169,7 +172,6 @@ pub fn parameter_paste_text(app: &mut App, text: &str) {
         let Some(curve) = data.parameters.remove(&key).filter(|curve| !curve.points.is_empty()) else {
             return;
         };
-        let at = app.editor.transport.position;
         let Some(reference) = app.editor.active_ref() else { return };
         let delta = i128::from(at) - i128::from(reference.blick_offset) - i128::from(origin);
         let Some((minimum, maximum)) = editable_bounds(app) else { return };
@@ -202,7 +204,6 @@ pub fn parameter_paste_text(app: &mut App, text: &str) {
         return;
     }
     if !data.notes.is_empty()||!data.groups.is_empty() {
-        let at=app.editor.transport.position;
         if let Err(error)=app.paste_content(data,at){app.error=Some(error);}
         return;
     }
@@ -218,7 +219,6 @@ pub fn parameter_paste_text(app: &mut App, text: &str) {
             for (_,value) in &mut curve.points {*value=(*value).clamp(low,high);}
         }
     }
-    let at=app.editor.transport.position;
     if let Err(error)=app.paste_content(data,at){app.error=Some(error);}
 }
 
@@ -366,7 +366,7 @@ fn clipboard_text(app: &App) -> Result<Option<(String, usize)>, String> {
     let offset=app.editor.active_ref().ok_or("请先选择音符组。")?.blick_offset;
     for (position,_) in &mut curve.points{*position=position.checked_add(offset).ok_or("粘贴位置超出可用范围。")?;}
     let key=if matches!(target,crate::model::Parameter::VocalMode(_)){format!("vocalMode_{}",target.label())}else{target.key().to_owned()};
-    let data=Content{parameters:BTreeMap::from([(key,curve)]),position_set:true,..Default::default()};
+    let data=Content{parameters:BTreeMap::from([(key,curve)]),position:crate::model::ticks(app.view.piano.start),position_set:true,..Default::default()};
     clipboard::write(&data).map(|text|Some((text,count)))
 }
 

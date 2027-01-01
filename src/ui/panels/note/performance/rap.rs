@@ -1,111 +1,197 @@
-use super::{interaction, widgets};
+use super::interaction;
 use crate::{
     app::App,
     editor::{PerformanceParameter, PerformanceSelection},
+    i18n::t,
     model::{Language, NotePerformance},
+    synthesis::{plan::OwnerId, rendered::RenderVisuals},
+    ui::slider::{Appearance, Slider},
 };
 use eframe::egui::*;
+use std::sync::{Arc, Weak};
+
+#[derive(Clone)]
+struct Prediction {
+    input: (u64, u64, u64, u64),
+    source: Weak<RenderVisuals>,
+    value: (f32, f32),
+}
+
+fn prediction(app: &App, ui: &Ui) -> Option<(f32, f32)> {
+    let editor = &app.editor;
+    if editor.selected.len() != 1 {
+        return None;
+    }
+    let id = *editor.selected.first()?;
+    let reference = editor.active_ref()?;
+    let input = (editor.instance, editor.revision, reference.id, id);
+    let cache = ui.id().with("rap-prediction");
+    let saved = ui.data(|d| d.get_temp::<Prediction>(cache)).filter(|p| p.input == input);
+    let note = editor.notes().iter().find(|note| note.id == id)?;
+    let (start, end) = reference.note_range(note)?;
+    for piece in app.synthesis.visuals(OwnerId::new(reference.id)).flat_map(|v| v.pieces()) {
+        if piece.range.end <= start || end <= piece.range.start {
+            continue;
+        }
+        let data = &piece.snapshot.data;
+        if let Some(p) = &saved
+            && p.source.as_ptr() == Arc::as_ptr(data)
+        {
+            return Some(p.value);
+        }
+        if let Some(control) = data.pitch.rap_controls.iter().find(|r| r.note_id == id)
+            && piece.snapshot.input.matches_project(
+                &editor.project,
+                editor.current_track(),
+                reference,
+                editor.group()?,
+            )
+        {
+            let value = (control.intonation, control.tone);
+            ui.data_mut(|d| {
+                d.insert_temp(cache, Prediction { input, source: Arc::downgrade(data), value })
+            });
+            return Some(value);
+        }
+    }
+    None
+}
 
 pub(super) fn show(app: &mut App, ui: &mut Ui, selection: &PerformanceSelection, enabled: bool) {
-    let accent_enabled = selected_mandarin(app);
+    let predicted = if selection.r_intonation == Some(None) || selection.r_tone == Some(None) {
+        prediction(app, ui)
+    } else {
+        None
+    };
     ui.add_enabled_ui(enabled, |ui| {
-        ui.weak(crate::i18n::t("说唱声调"));
-        let label = if accent_enabled {
-            match selection.accent.as_deref() {
-                None => crate::i18n::t("多个值"),
-                Some("") => crate::i18n::t("自动"),
-                Some(value) => value,
-            }
-        } else {
-            "N/A"
-        };
-        let mut clicked = None;
-        ui.add_enabled_ui(accent_enabled, |ui| {
-            ComboBox::from_id_salt("note-rap-accent")
+        if selected_mandarin(app) {
+            ui.weak(t("说唱声调"));
+            let accent = selected_accent(app, selection);
+            let active = match accent.as_deref() {
+                Some("") => Some(t("自动")),
+                other => other,
+            };
+            let accent_button = ComboBox::from_id_salt("note-rap-accent")
                 .width(ui.available_width())
-                .selected_text(label)
+                .icon(crate::ui::panels::controls::chevron)
+                .selected_text(active.unwrap_or(t("多个值")))
                 .show_ui(ui, |ui| {
-                    if ui
-                        .selectable_label(selection.accent.as_deref() == Some(""), crate::i18n::t("自动"))
-                        .clicked()
-                    {
-                        clicked = Some(None);
-                    }
                     for value in 1_u8..=5 {
                         let label = value.to_string();
-                        if ui
-                            .selectable_label(
-                                selection.accent.as_deref() == Some(label.as_str()),
-                                label,
-                            )
-                            .clicked()
-                        {
-                            clicked = Some(Some(value));
+                        if crate::ui::choice_row(ui, &label, active == Some(label.as_str())).clicked() {
+                            if active != Some(label.as_str()) {
+                                app.commit_lyric();
+                                app.editor.set_rap_accent(Some(value));
+                            }
+                            ui.close();
                         }
                     }
                 })
-                .response
-                .on_disabled_hover_text(
-                    crate::i18n::t("说唱声调仅用于汉语普通话，请选择语言均为汉语普通话的音符。"),
-                );
-        });
-        if let Some(value) = clicked {
-            app.commit_lyric();
-            app.editor.set_rap_accent(value);
+                .response;
+            Popup::context_menu(&accent_button).id(accent_button.id.with("auto-accent")).show(|ui| {
+                if ui.button(t("自动")).clicked() {
+                    app.editor.set_rap_accent(None);
+                    ui.close();
+                }
+            });
+            ui.add_space(4.);
         }
-        for (parameter, label, current, minimum, maximum) in [
+        ui.spacing_mut().item_spacing.y = 0.;
+        for (parameter, label, current, auto, min, max) in [
             (
                 PerformanceParameter::RapIntonation,
-                crate::i18n::t("语调"),
+                t("语调"),
                 selection.r_intonation,
-                NotePerformance::RAP_INTONATION_MIN,
-                NotePerformance::RAP_INTONATION_MAX,
+                predicted.map(|v| v.0),
+                -0.5,
+                0.5,
             ),
             (
                 PerformanceParameter::RapTone,
-                crate::i18n::t("音调"),
+                t("音调"),
                 selection.r_tone,
+                predicted.map(|v| v.1),
                 NotePerformance::RAP_TONE_MIN,
                 NotePerformance::RAP_TONE_MAX,
             ),
         ] {
-            ui.add_space(8.0);
-            let minimum = f64::from(minimum);
-            let span = f64::from(maximum) - minimum;
-            let mut value = (f64::from(current.flatten().unwrap_or(0.0)) - minimum) / span;
-            let text = match current {
-                None => crate::i18n::t("多个值").into(),
-                Some(None) => crate::i18n::t("自动").into(),
-                Some(Some(value)) => format!("{value:+.2}"),
+            let explicit = current.flatten();
+            let source = f64::from(explicit.or(auto).unwrap_or(0.));
+            let appearance = if explicit.is_some() { Appearance::Voice } else { Appearance::Predicted };
+            let step = if parameter == PerformanceParameter::RapTone { 0.05 } else { 0.01 };
+            let id = ui.id().with((label, app.editor.instance, app.editor.reference, &app.editor.selected));
+            let out = Slider::new(id, label, source, min.into(), max.into(), 0.)
+                .edit_revision(app.editor.revision)
+                .live()
+                .bipolar()
+                .step(step)
+                .appearance(appearance)
+                .format(&|v| {
+                    if current.is_none() && v == source {
+                        t("多个值").to_owned()
+                    } else if explicit.is_none() && auto.is_none() && v == source {
+                        t("自动").to_owned()
+                    } else {
+                        format!("{v:.3}")
+                    }
+                })
+                .show(ui);
+            let mut reset = false;
+            out.response.context_menu(|ui| {
+                if ui.button(t("自动")).clicked() {
+                    reset = true;
+                    ui.close();
+                }
+            });
+            let mut response = out.response;
+            let value = if reset {
+                response.mark_changed();
+                None
+            } else {
+                Some(out.change.map_or(source, |c| c.value) as f32)
             };
-            let response = widgets::labeled_slider(
-                ui,
-                label,
-                text,
-                &mut value,
-                current.flatten().is_none(),
-                -minimum / span,
-            );
-            let reset = response.double_clicked()
-                || response.has_focus() && ui.input(|input| input.key_pressed(Key::Home));
-            let value = (!reset).then_some((minimum + value * span) as f32);
-            interaction::apply(
-                app,
-                ui.ctx(),
-                &response,
-                parameter,
-                |editor| match parameter {
-                    PerformanceParameter::RapTone => {
-                        editor.update_performance_rap_tone(value);
-                    }
-                    PerformanceParameter::RapIntonation => {
-                        editor.update_performance_rap_intonation(value);
-                    }
-                    _ => unreachable!(),
-                },
-            );
+            interaction::apply(app, ui.ctx(), &response, parameter, |editor| {
+                if parameter == PerformanceParameter::RapTone {
+                    editor.update_performance_rap_tone(value);
+                } else {
+                    editor.update_performance_rap_intonation(value);
+                }
+            });
         }
     });
+}
+
+fn selected_accent(app: &App, selection: &PerformanceSelection) -> Option<String> {
+    if let Some(value) = &selection.accent
+        && !value.is_empty()
+    {
+        return Some(value.clone());
+    }
+    let Some(voice) = app.voice_inventory() else { return selection.accent.clone() };
+    let reference = app.editor.active_ref()?;
+    let track = app.editor.current_track();
+    let project = &app.editor.project;
+    let dictionary = project
+        .dictionary_for(track, reference)
+        .filter(|d| d.language == Language::Mandarin && d.target_model().is_none());
+    let mut tones = app
+        .editor
+        .notes()
+        .iter()
+        .filter(|n| app.editor.selected.contains(&n.id) && reference.note_range(n).is_some())
+        .map(|n| {
+            if let Some(tone) = NotePerformance::read_accent(&n.extra).ok().flatten() {
+                return Some(tone);
+            }
+            if project.note_advanced_language(track, reference, n).is_some() {
+                return None;
+            }
+            let word = n.lyrics.trim();
+            let reading = dictionary.and_then(|d| d.readings.get(word)).map_or(word, String::as_str);
+            voice.mandarin_tone(reading)
+        });
+    let first = tones.next()?;
+    tones.all(|v| v == first).then(|| first.map_or_else(String::new, |v| v.to_string()))
 }
 
 fn selected_mandarin(app: &App) -> bool {
@@ -119,9 +205,7 @@ fn selected_mandarin(app: &App) -> bool {
         .editor
         .notes()
         .iter()
-        .filter(|note| {
-            app.editor.selected.contains(&note.id) && reference.note_range(note).is_some()
-        })
+        .filter(|note| app.editor.selected.contains(&note.id) && reference.note_range(note).is_some())
         .peekable();
     notes.peek().is_some()
         && notes.all(|note| {
@@ -141,10 +225,7 @@ fn inherited_language(app: &App) -> Result<Option<Language>, ()> {
         .and_then(|voice| voice.configuration.as_ref())
         .and_then(|configuration| Language::parse(&configuration.default_language));
     let track = &app.editor.current_track().main_ref;
-    for database in [
-        &track.database,
-        &app.editor.active_ref().unwrap_or(track).database,
-    ] {
+    for database in [&track.database, &app.editor.active_ref().unwrap_or(track).database] {
         if !database.is_object() {
             return Err(());
         }

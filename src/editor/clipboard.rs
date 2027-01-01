@@ -11,25 +11,28 @@ use rynthv::clipboard::{self, Content};
 type NoteClipboard = Content;
 
 impl Editor {
-    pub fn copy(&self, parameters: bool) -> Result<Option<String>, String> {
-        let data = self.copy_content(parameters)?;
-        data.as_ref().map(clipboard::write).transpose()
+    pub(crate) fn selected_automation_ranges(&self) -> Vec<(i64, i64)> {
+        let Some(reference) = self.active_ref() else { return Vec::new() };
+        let offset = reference.blick_offset;
+        let notes = self.notes().iter().filter_map(|note| {
+            let (begin, end) = reference.note_range(note)?;
+            Some((begin.saturating_sub(offset), end.saturating_sub(offset), self.selected.contains(&note.id)))
+        }).collect();
+        regions::selected_bounds(notes)
     }
+
     pub fn copy_content(&self, parameters: bool) -> Result<Option<Content>, String> {
         if self.group_focus {
             self.capture_groups()
         } else {
-            self.capture_note_selection(parameters)
+            self.capture_note_selection(parameters, &self.selected)
         }
-    }
-    pub fn paste_content(&mut self, data: Content, at: i64) -> Result<usize, String> {
-        self.paste_content_checked(data,at,&|_,_,_|Ok(()))
     }
     pub(crate) fn paste_destination(&self, data:&Content, at:i64)->Option<&GroupRef> {
         if data.notes.is_empty() {self.active_ref()}
         else {Some(PastePlan::target_reference(self,at,false).unwrap_or(&self.current_track().main_ref))}
     }
-    pub(crate) fn paste_content_checked(&mut self, data:Content, at:i64,
+    pub(crate) fn paste_content_checked(&mut self, data:Content, at:i64, linked:bool,
         admit:&impl Fn(&Editor,&Content,i64)->Result<(),String>)->Result<usize,String> {
         data.validate()?;
         if !data.groups.is_empty()
@@ -54,7 +57,7 @@ impl Editor {
                         .ok_or("粘贴位置超出可用范围。")?,
                 )
                 .ok_or("粘贴位置超出可用范围。")?;
-            let mut count = next.paste_groups(&groups, group_at)?;
+            let mut count = next.paste_groups_linked(&groups, group_at, linked)?;
             next.restore_selection(selection);
             let mut inner = data;
             inner.groups.clear();
@@ -69,7 +72,7 @@ impl Editor {
                         .ok_or("粘贴位置超出可用范围。")?,
                 )
                 .ok_or("粘贴位置超出可用范围。")?;
-            count += next.paste_content_checked(inner, inner_at,admit)?;
+            count += next.paste_content_checked(inner, inner_at,linked,admit)?;
             let selected = next.selection();
             self.finish();
             self.begin("粘贴");
@@ -79,7 +82,7 @@ impl Editor {
             return Ok(count);
         }
         if !data.groups.is_empty() {
-            return self.paste_groups(&data, at);
+            return self.paste_groups_linked(&data, at, linked);
         }
         admit(self,&data,at)?;
         if data.notes.is_empty() {
@@ -108,28 +111,28 @@ impl Editor {
         Ok(count)
     }
     pub fn duplicate_selected(&mut self, parameters: bool) -> Result<usize, String> {
-        let Some(data) = self.capture_note_selection(parameters)? else {
+        let selection=self.history.repeat_selection(self.reference, &self.selected);
+        let Some(data) = self.capture_note_selection(parameters,selection)? else {
             return Ok(0);
         };
-        let reference = self.active_ref().ok_or("请先选择音符组。")?;
         let at = data
             .notes
             .iter()
-            .map(|n| {
-                n.onset
-                    .checked_add(n.duration)
-                    .and_then(|t| t.checked_add(reference.blick_offset))
-                    .ok_or("所选音符的时间跨度超出可用范围。")
+            .try_fold(i64::MIN, |latest, note| {
+                note.onset.checked_add(note.duration).map(|end| latest.max(end))
             })
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter()
-            .max()
-            .ok_or("请先选择音符。")?;
+            .ok_or("所选音符的时间跨度超出可用范围。")?;
         let plan = PastePlan::prepare(self, &data, at, true)?;
         self.finish();
         self.begin("重复音符");
         let count = plan.apply(self);
+        // A repeated phrase can straddle the clip edge. Other edits target visible notes only.
+        let copies = (count>1).then(|| self.selected.clone());
         self.finish();
+        if let (Some(reference), Some(all))=(self.reference,copies)
+            && !self.selected.is_empty() && self.selected.len()<all.len() {
+            self.history.mark_repeat(reference, &self.selected, all);
+        }
         Ok(count)
     }
 }

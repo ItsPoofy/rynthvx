@@ -1,5 +1,6 @@
 use super::LyricFrontend;
 mod advanced;
+pub(super) mod donors;
 mod xsampa;
 pub(in crate::synthesis) use xsampa::transcribe as dictionary_transcription;
 mod relaxed;
@@ -113,7 +114,7 @@ fn resolve_uncached(notes: &[&NoteInput], inherited: Language,
     let resolved_languages:Vec<_> = notes.iter().zip(&routes).map(|(note, route)| native_note_language(note, requested,
         frontend, native_dictionary.filter(|_| route.is_none()))).collect();
     let mut languages:Vec<_>=resolved_languages.iter().map(|language|language.as_ref().copied().unwrap_or(inherited)).collect();
-    let mut plan = advanced::plan(notes, &mut languages, &routes, input, frontend, tree, family, european);
+    let mut plan = advanced::plan(notes, &mut languages, &routes, input, frontend, tree, family);
     let mut joined = Vec::with_capacity(notes.len());
     let mut begin = 0;
     while begin < notes.len() {
@@ -125,17 +126,21 @@ fn resolve_uncached(notes: &[&NoteInput], inherited: Language,
         begin = end;
     }
     let notes=joined.iter().collect::<Vec<_>>();
+    let use_stock = |i: usize| {
+        plan[i].row.is_none() && !plan[i].manual && (routes[i].is_none()
+            || special::direct(&notes[i].lyrics).is_some() || special::marker(&notes[i].lyrics).is_some())
+    };
     let mut output = Vec::with_capacity(notes.len());
     let mut start = 0;
     while start < notes.len() {
         let language = languages[start];
-        if plan[start].row.is_some() {
+        if !use_stock(start) {
             output.push(ResolvedNote::new(language, Ok(Vec::new())));
             start += 1;
             continue;
         }
         let mut end = start + 1;
-        while end < notes.len() && languages[end] == language && routes[end] == routes[start] && plan[end].row.is_none()
+        while end < notes.len() && languages[end] == language && routes[end] == routes[start] && use_stock(end)
             && notes[end-1].onset.0.checked_add(notes[end-1].duration) == Some(notes[end].onset.0) {
             end += 1;
         }
@@ -197,18 +202,26 @@ fn resolve_uncached(notes: &[&NoteInput], inherited: Language,
         }
     }
     let mut output = output.into_iter().zip(&mut plan).map(|(row, p)| {
-        p.row.take().unwrap_or_else(|| {
-            let mut row = row.map(Phone::Stock);
-            row.dictionary_fallback = p.fallback;
-            row
-        })
+        p.row.take().unwrap_or_else(|| row.map(Phone::Stock))
     }).collect::<Vec<_>>();
     special::distribute(&notes, &mut output, tree, frontend, frontend.default_language())?;
+    let mut source_cache = std::collections::HashMap::new();
     for (((note, row),language), route) in notes.iter().zip(&mut output).zip(resolved_languages).zip(routes) {
 
         if !note.phonemes.trim().is_empty() {
             let xsampa=frontend.xsampa(note.attributes.get("phoneset").and_then(serde_json::Value::as_str)==Some("xsampa"));
-            *row=ResolvedNote::new(row.language,split_syllables(&note.phonemes,row.language,tree,frontend,xsampa)).map(Phone::Stock);
+            *row = if route.is_some() && let Some(choices) = crate::model::phone_donors(&note.attributes, &note.phonemes) {
+                match donors::manual(note, choices, row.language, xsampa, frontend, tree, &mut source_cache) {
+                    Ok(syllables) => {
+                        let mut selected = ResolvedNote::new(row.language, Ok(Vec::new())).map(Phone::Stock);
+                        selected.syllables = syllables;
+                        selected
+                    }
+                    Err(error) => ResolvedNote::new(row.language, Err(error)).map(Phone::Stock),
+                }
+            } else {
+                ResolvedNote::new(row.language,split_syllables(&note.phonemes,row.language,tree,frontend,xsampa)).map(Phone::Stock)
+            };
             row.xsampa=xsampa;
             special::validate(row,tree,frontend)?;
         }
@@ -228,12 +241,17 @@ fn split_syllables(
     let model_tokens=tokens.iter().map(|token|normalize(token)).collect::<Result<Vec<_>>>()?;
     let classes=model_tokens.iter().map(|token|frontend.phone_class(language,token,tree))
         .collect::<Result<Vec<_>>>()?;
+    let parts = partition(tokens,&classes,Some(language),xsampa);
+    parts.into_iter().map(|part|part.iter().map(|token|normalize(token)).collect()).collect()
+}
+
+fn partition(tokens:Vec<String>,classes:&[Option<&str>],language:Option<Language>,xsampa:bool)->Vec<Vec<String>> {
     // Partition in the user's alphabet. Model aliases can spell a different sound.
     let nuclei=classes.iter().enumerate().filter_map(|(i,class)|
         matches!(class,Some("vowel"|"diphthong")).then_some(i)).collect::<Vec<_>>();
-    let parts=if language==Language::English {
-        super::lyrics::english::split(tokens,&classes)
-    } else if !xsampa && matches!(language,Language::French|Language::German|Language::Portuguese|Language::Italian) {
+    let parts=if language==Some(Language::English) {
+        super::lyrics::english::split(tokens,classes)
+    } else if !xsampa && let Some(language @ (Language::French|Language::German|Language::Portuguese|Language::Italian)) = language {
         super::lyrics::european::split(tokens,&nuclei,language)
     } else {
         let mut parts=Vec::new();let mut start=0;
@@ -242,5 +260,5 @@ fn split_syllables(
         }
         parts.push(tokens[start..].to_vec());parts
     };
-    parts.into_iter().map(|part|part.iter().map(|token|normalize(token)).collect()).collect()
+    parts
 }

@@ -65,7 +65,7 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, Box<dyn std::error::Error>
     let bytes = fs::read(PathBuf::from(&args[2]))?;
     let data = Content::decode(&bytes)?;
     let original = editor.project.clone();
-    let count = editor.paste_content(data.clone(), at)?;
+    let count = editor.paste_content_checked(data.clone(), at, false, &|_, _, _| Ok(()))?;
     let result = editor.project.clone();
     editor.undo();
     let undo = editor.project == original;

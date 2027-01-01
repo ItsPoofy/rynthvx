@@ -109,10 +109,19 @@ fn frontend_node(tree: &PreparedTree, expected_type: [u8; 16]) -> Result<usize> 
         .children
         .first()
         .ok_or_else(|| VoiceError::new("Duration tree lacks its note frontend"))?;
-    if tree.node(index)?.type_id != expected_type {
-        return Err(VoiceError::new(
-            "Duration root child 0 is not its typed note frontend",
-        ));
+    let node = tree.node(index)?;
+    let descriptors = expected_type == FRONTEND_TYPE
+        && root.type_id != crate::synthesis::voice::DURATION_ROOT_TYPE_ID
+        && tree.descriptors()?.is_some();
+    if descriptors {
+        if node.children.len() != 3 || root.children.len() != 14
+            || node.type_id != [
+                0x13, 0x0b, 0x6b, 0xd9, 0x56, 0xde, 0xf9, 0xef, 0x0a, 0x26, 0xb6, 0xff, 0xb3, 0xdf, 0xd7, 0xea,
+            ] {
+            return Err(VoiceError::new("Invalid descriptor duration frontend"));
+        }
+    } else if node.type_id != expected_type || node.children.len() != 4 {
+        return Err(VoiceError::new("Invalid categorical duration frontend"));
     }
     Ok(index)
 }
@@ -131,9 +140,6 @@ pub(crate) fn prepare_explicit_typed(
 ) -> Result<Vec<PhoneFeatures>> {
     let frontend = frontend_node(tree, expected_type)?;
     let node = tree.node(frontend)?;
-    if node.children.len() != 4 {
-        return Err(VoiceError::new("Duration frontend requires four children"));
-    }
     let payload = tree.payload(frontend)?;
     if payload.len() != 8 {
         return Err(VoiceError::new(
@@ -158,7 +164,7 @@ pub(crate) fn prepare_explicit_typed(
         if !pitch.is_finite() {
             return Err(VoiceError::new("Non-finite duration frontend pitch"));
         }
-        let normalizer = tree.range_normalizer(node.children[2])?;
+        let normalizer = tree.range_normalizer(node.children[node.children.len()-2])?;
         if normalizer.channels() != 1 {
             return Err(VoiceError::new(
                 "Duration frontend normalizer must have one channel",
@@ -232,9 +238,6 @@ fn postprocess_biased(
     tree:&PreparedTree,records:&[DurationRecord],raw_scalar:&[f32],expected_type:[u8;16],biases:Option<&[f32]>,
 )->Result<Vec<PhoneDuration>> {
     let frontend = tree.node(frontend_node(tree, expected_type)?)?;
-    if frontend.children.len() != 4 {
-        return Err(VoiceError::new("Duration frontend requires four children"));
-    }
     let count = records
         .iter()
         .try_fold(0_usize, |sum, record| sum.checked_add(record.phones.len()))
@@ -247,7 +250,7 @@ fn postprocess_biased(
     if records.is_empty() {
         return Ok(Vec::new());
     }
-    let normalizer = tree.range_normalizer(frontend.children[3])?;
+    let normalizer = tree.range_normalizer(frontend.children[frontend.children.len()-1])?;
     if normalizer.channels() != 1 {
         return Err(VoiceError::new(
             "Duration output normalizer must have one channel",

@@ -29,14 +29,7 @@ pub(super) fn resolve(bank: &Discovered) -> Result<StdResources> {
         .ok_or_else(|| VoiceError::new("RynthV executable has no resource directory"))?
         .join("std-resources");
     let settings = crate::synthesis::settings::SynthesisSettings::load().map_err(VoiceError::new)?;
-    use crate::synthesis::settings::PhonemeVersion;
-    let version = if bank.family == VoiceFamily::R1Std {
-        PhonemeVersion::R1Std
-    } else {
-        PhonemeVersion::R2Std
-    };
-    let directory = settings
-        .require_phoneme_directory(version)
+    let (directory,_) = settings.require_voice_phonemes(&bank.id(), bank.family, bank.revision)
         .map_err(VoiceError::new)?;
     let pack = LanguagePack::load(directory, &bank.language, &bank.phoneset, bank.family)?;
     if let Some(expected) = bank.embedding_count {

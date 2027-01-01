@@ -47,7 +47,7 @@ fn equivalent(a:&StylePreset,b:&StylePreset)->bool {
         v.retain(|key,value|!(key.starts_with("param") || key.starts_with("consonant") || key.starts_with("transpose")) || value.as_f64()!=Some(0.0));
         v.insert("vocalModeParams".into(),serde_json::to_value(&p.modes).unwrap());v.into()
     }
-    canonical(a)==canonical(b)
+    canonical(a)==canonical(b) && a.experiments==b.experiments
 }
 pub(super) fn show(app:&mut App,ui:&mut Ui) {
     let Some(voice)=app.voice_selection() else {crate::ui::panels::controls::disabled_field(ui,crate::i18n::t("默认"),true,crate::i18n::t("先选择歌声"));return;};
@@ -66,29 +66,58 @@ pub(super) fn show(app:&mut App,ui:&mut Ui) {
         let mut action=None;
         ui.scope(|ui| {
             ui.spacing_mut().interact_size.y=28.0;
-            ui.visuals_mut().widgets.inactive.bg_fill=BORDER();
+            let fill=BUTTON().lerp_to_gamma(MUTED(),0.10);
+            ui.visuals_mut().widgets.inactive.bg_fill=fill;
+            ui.visuals_mut().widgets.inactive.weak_bg_fill=fill;
+            ui.visuals_mut().widgets.open.weak_bg_fill=fill;
             ui.visuals_mut().widgets.inactive.corner_radius=CornerRadius::same(4);
+            let opening=!ComboBox::is_open(ui.ctx(),ui.make_persistent_id(IdSalt::new("voice-preset")));
             ComboBox::from_id_salt("voice-preset")
+                .icon(|ui,rect,_,_| {
+                    let ink=MUTED().lerp_to_gamma(PANEL(),0.30);
+                    Icon::ComboDown.paint(ui,Rect::from_center_size(rect.center(),Vec2::splat(9.)),ink);
+                })
+                .popup_style(eframe::egui::style::StyleModifier::new(|style|{
+                    crate::ui::presets::popup_style().apply(style);
+                    style.visuals.window_fill=BUTTON().lerp_to_gamma(MUTED(),0.04);
+                    style.visuals.override_text_color=Some(TEXT().lerp_to_gamma(Color32::WHITE,0.12));
+                    style.visuals.widgets.noninteractive.bg_stroke=Stroke::new(1.,style.visuals.window_fill.lerp_to_gamma(MUTED(),0.18));
+                    style.spacing.interact_size.y=26.;
+                }))
                 .width(ui.available_width()).selected_text(label)
                 .close_behavior(PopupCloseBehavior::CloseOnClickOutside).show_ui(ui,|ui| {
                     ui.set_min_width(ui.available_width().max(180.0));
-                    for (id,label) in [(0,crate::i18n::t("重置")),(1,crate::i18n::t("保存")),(2,crate::i18n::t("保存为新的预设"))] {
-                        if ui.add_enabled(!app.editor.is_editing(),Button::new(label).frame(false).min_size(vec2(ui.available_width(),28.0))).clicked(){action=Some((id,selected.to_owned()));ui.close();}
-                        if id==0 {ui.separator();}
+                    ui.spacing_mut().item_spacing.y=0.;
+                    let width=ui.available_width();
+                    let editable=!app.editor.is_editing();
+                    let user_preset=store.get(&bank,selected).is_some();
+                    for (id,label,enabled) in [(1,"保存",user_preset),(2,"保存为新的预设",true)] {
+                        if crate::ui::presets::picker_row(ui,width,crate::i18n::t(label),editable&&enabled,None).clicked(){
+                            action=Some((id,selected.to_owned()));
+                            ui.close();
+                        }
                     }
                     ui.separator();
-                    let default_label=format!("{}{}",crate::i18n::t("默认"),if selected.is_empty()&&modified{"*"}else{""});
-                    if ui.add_enabled(!app.editor.is_editing(),Button::selectable(selected.is_empty(),default_label).min_size(vec2(ui.available_width(),28.0))).clicked(){action=Some((3,String::new()));ui.close();}
+                    let row=crate::ui::presets::picker_row(ui,width,crate::i18n::t("默认"),editable,Some(selected.is_empty()&&!modified));
+                    if opening && editable && selected.is_empty(){row.request_focus();}
+                    if row.clicked(){action=Some((3,String::new()));ui.close();}
                     for (label,preset) in store.list(&bank).filter(|(label,_)|!label.is_empty()) {
                         let compatible=preset.validate_for(&revision,&names);
                         ui.horizontal(|ui| {
                             let width=(ui.available_width()-24.0).max(20.0);
-                            let row_label=format!("{}{}",label,if selected==label&&modified{"*"}else{""});
-                            let response=ui.add_enabled(compatible.is_ok()&&!app.editor.is_editing(),Button::selectable(selected==label,row_label).min_size(vec2(width,28.0)));
+                            let response=crate::ui::presets::picker_row(ui,width,label,editable&&compatible.is_ok(),Some(selected==label&&!modified));
+                            if opening && editable && compatible.is_ok() && selected==label{response.request_focus();}
                             if response.clicked(){action=Some((3,label.clone()));ui.close();}
                             if let Err(reason)=compatible {response.on_disabled_hover_text(crate::i18n::message(&reason));}
                             if ui.add(IconButton::new(Icon::Close,crate::i18n::t("删除")).size(vec2(20.0,24.0)).icon_size(12.0)).clicked(){action=Some((4,label.clone()));}
                         });
+                    }
+                    if !selected.is_empty() || !equivalent(&current,&program) {
+                        ui.separator();
+                        if crate::ui::presets::picker_row(ui,width,crate::i18n::t("重置"),editable,None).clicked(){
+                            action=Some((0,String::new()));
+                            ui.close();
+                        }
                     }
                 });
         });

@@ -24,6 +24,7 @@ pub(super) fn materialize(
             let global=token.strip_prefix("xsampa:");
             let stored=global.unwrap_or(&token);
             phones.push(ScorePhone {
+                model_bound: false,
                 dictionary: None,
                 separator:false,
                 xsampa:global.is_some(),

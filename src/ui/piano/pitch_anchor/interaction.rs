@@ -46,7 +46,42 @@ pub(in crate::ui::piano) fn interaction(
         };
         ui.ctx().set_cursor_icon(cursor);
     }
-    if response.double_clicked()
+    let scope = response.id.with(("pitch-anchor", app.editor.instance, reference.id));
+    let press = scope.with("modifiers");
+    if response.contains_pointer()
+        && let Some(modifiers) = ui.input(|i| i.events.iter().rev().find_map(|event| match event {
+            Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers }
+                if clip.contains(*pos) => Some(*modifiers),
+            _ => None,
+        }))
+    {
+        ui.data_mut(|data| { data.insert_temp(press, modifiers); });
+    }
+    let modifiers = if response.clicked() || response.drag_started_by(PointerButton::Primary) {
+        ui.data(|data| data.get_temp::<Modifiers>(press)).unwrap_or_else(|| ui.input(|i| i.modifiers))
+    } else {
+        Modifiers::NONE
+    };
+    let additive = modifiers.ctrl || modifiers.command || modifiers.shift;
+    let double = if response.clicked() && !additive
+        && let Some(pos) = response.interact_pointer_pos().filter(|p| clip.contains(*p))
+    {
+        let now = ui.input(|i| i.time);
+        let (delay, distance) = ui.ctx().options(|o|
+            (o.input_options.max_double_click_delay, o.input_options.max_click_dist));
+        ui.data_mut(|data| {
+            let pair = data.remove_temp::<(Pos2, f64)>(scope).is_some_and(|(previous, at)|
+                pos.distance(previous) <= distance && now - at <= delay);
+            if !pair { data.insert_temp(scope, (pos, now)); }
+            pair
+        })
+    } else {
+        if response.clicked() || response.drag_started() || response.secondary_clicked() {
+            ui.data_mut(|data| { data.remove_temp::<(Pos2, f64)>(scope); });
+        }
+        false
+    };
+    if double
         && app.gesture.is_none()
         && let Some(pointer) = response.interact_pointer_pos()
         && clip.contains(pointer)
@@ -60,6 +95,7 @@ pub(in crate::ui::piano) fn interaction(
             .clamp(reference.blick_absolute_begin, reference.visible_end()).saturating_sub(reference.blick_offset);
         let point = PitchPoint::new(time, pitch);
         anchor_clear(app);
+        app.piano_anchor.ids.insert(point.id.clone());
         app.editor.begin(crate::i18n::t("创建音高控制点"));
         if let Some(group) = app.editor.group_mut() {
             group.pitch_controls.push(PitchControl::Point(point));
@@ -72,7 +108,6 @@ pub(in crate::ui::piano) fn interaction(
         && let Some(pointer) = response.interact_pointer_pos()
         && clip.contains(pointer)
     {
-        let additive = ui.input(|input| input.modifiers.ctrl || input.modifiers.shift);
         let hit = geometry::hit(app, canvas, &reference, pointer);
         if !additive {
             app.piano_anchor.ids.clear();
@@ -99,7 +134,7 @@ pub(in crate::ui::piano) fn interaction(
     }
     context_menu(app, response);
     if response.drag_started_by(PointerButton::Primary) {
-        gesture::start(app, ui, canvas);
+        gesture::start(app, ui, canvas, additive);
     }
     if matches!(app.gesture, Some(Gesture::Anchor(_))) {
         gesture::update(app, ui, canvas);
@@ -111,7 +146,7 @@ pub(in crate::ui::piano) fn interaction(
 }
 
 fn context_menu(app: &mut App, response: &Response) {
-    response.context_menu(|ui| {
+    crate::ui::chrome::context_menu(response, |ui| {
         if ui
             .add_enabled(
                 !app.piano_anchor.ids.is_empty(),

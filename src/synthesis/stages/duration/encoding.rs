@@ -16,14 +16,24 @@ pub(super) fn encode(
         .checked_mul(phones.len())
         .ok_or_else(|| VoiceError::new("Duration feature buffer size overflows"))?;
     let mut output = Vec::with_capacity(capacity);
+    let descriptors = tree.descriptors()?;
+    let phone_width = usize::from(configuration.phone_embedding_width);
+    if descriptors.is_some() {
+        use crate::synthesis::voice::PreparedModule;
+        let PreparedModule::Affine(projection) = &tree.node(children[3])?.module else {
+            return Err(VoiceError::new("Missing duration phone projection"));
+        };
+        if projection.input_features != 73 || projection.output_features != phone_width {
+            return Err(VoiceError::new("Duration phone projection dimensions disagree"));
+        }
+    }
     for phone in phones {
-        embedding(
-            tree,
-            children[3],
-            phone.unified_phone_index,
-            configuration.phone_embedding_width as usize,
-            &mut output,
-        )?;
+        if let Some(map) = descriptors {
+            let features = map.row(phone.unified_phone_index)?;
+            output.extend(tree.execute_node(children[3], &features)?);
+        } else {
+            embedding(tree, children[3], phone.unified_phone_index, phone_width, &mut output)?;
+        }
         embedding(
             tree,
             children[2],

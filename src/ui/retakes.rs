@@ -6,6 +6,10 @@ use crate::{
 };
 use eframe::egui::*;
 
+use super::theme::{TEXT, MUTED};
+mod controls;
+pub(super) use controls::{card_ink, card_surface};
+
 #[derive(Clone, Copy)]
 pub enum Target<'a> {
     Selection,
@@ -144,34 +148,9 @@ fn report(app: &mut App, result: Result<usize, String>) {
     }
 }
 
-pub fn commands(app: &mut App, ui: &mut Ui) {
-    let reason = unavailable(app, RetakeComponent::All);
-    let response = ui.add_enabled(
-        reason.is_none(),
-        Button::new(crate::i18n::t("重录新的采样")).shortcut_text("Alt+T"),
-    );
-    if response.clicked() {
-        create(app, RetakeComponent::All);
-        ui.close();
-    } else if let Some(reason) = reason {
-        response.on_disabled_hover_text(crate::i18n::message(&reason));
-    }
-    let can_prune = app
-        .editor
-        .retake_selection()
-        .ok()
-        .flatten()
-        .is_some_and(|s| s.can_prune);
-    if ui
-        .add_enabled(
-            can_prune,
-            Button::new(crate::i18n::t("裁剪保留使用采样")).shortcut_text("Shift+Alt+T"),
-        )
-        .clicked()
-    {
-        prune(app);
-        ui.close();
-    }
+pub fn commands(app:&mut App,ui:&mut Ui){
+    use crate::ui::shortcuts::Command::*;
+    crate::ui::chrome::commands(app,ui,&[NewTake,Prune]);
 }
 
 pub fn choices(app: &mut App, ui: &mut Ui, selection: &RetakeSelection) {
@@ -192,7 +171,7 @@ pub fn choices_at(app: &mut App, ui: &mut Ui, selection: &RetakeSelection, targe
     if ui
         .add_enabled(
             selection.can_prune,
-            Button::new(crate::i18n::t("裁剪保留使用采样")).shortcut_text("Shift+Alt+T"),
+            crate::ui::shortcuts::Command::Prune.button(app),
         )
         .clicked()
     {
@@ -201,10 +180,7 @@ pub fn choices_at(app: &mut App, ui: &mut Ui, selection: &RetakeSelection, targe
     }
     ui.separator();
     for take in &selection.takes {
-        if ui
-            .selectable_label(selection.active_take_id == Some(take.id), label(take.id))
-            .clicked()
-        {
+        if controls::take_item(ui, &label(take.id), selection.active_take_id == Some(take.id)).clicked() {
             select_at(app, take.id, target);
             ui.close();
         }
@@ -212,33 +188,34 @@ pub fn choices_at(app: &mut App, ui: &mut Ui, selection: &RetakeSelection, targe
 }
 
 pub fn selector(app: &mut App, ui: &mut Ui, selection: &RetakeSelection) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 3.0;
-        ComboBox::from_id_salt("retake-choice")
-            .width((ui.available_width() - 54.0).max(30.0))
-            .selected_text(
-                selection
-                    .active_take_id
-                    .map_or_else(|| crate::i18n::t("多个采样").into(), label),
-            )
-            .show_ui(ui, |ui| choices(app, ui, selection))
-            .response
-            .on_hover_text(crate::lformat!("切换所选 {} 个音符的采样", selection.note_count));
-        for (direction, text, tip) in [(-1, "‹", crate::i18n::t("上一个采样")), (1, "›", crate::i18n::t("下一个采样"))]
-        {
-            let adjacent = selection.adjacent_id(direction);
-            if ui
-                .add_enabled(
-                    adjacent.is_some(),
-                    Button::new(text).min_size(vec2(22.0, 28.0)),
-                )
-                .on_hover_text(tip)
-                .clicked()
-            {
-                app.commit_lyric();
-                let result = app.editor.step_retake(direction);
-                report(app, result);
-            }
-        }
-    });
+    let instrument = app.editor.current_track().is_instrument();
+    let (field, step) = controls::selection_row(ui, instrument, Some(selection));
+    Popup::menu(&field)
+        .style(crate::ui::chrome::menu_style)
+        .width(field.rect.width().max(180.0))
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            let command = crate::ui::shortcuts::Command::Prune;
+            let text = command.label(instrument);
+            let shortcut = command.shortcut(&app.preferences, instrument);
+            let font = TextStyle::Button.resolve(ui.style());
+            let caption = ui.painter().layout_no_wrap(text.to_owned(), font.clone(), TEXT()).size().x;
+            let hint = ui.painter().layout_no_wrap(shortcut, font, MUTED()).size().x;
+            ui.set_min_width((caption + hint + 48.).min((ui.ctx().content_rect().width() - 28.).max(100.)));
+            ui.spacing_mut().interact_size.y = 26.0;
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ScrollArea::vertical()
+                .max_height(ui.spacing().combo_height)
+                .show(ui, |ui| choices(app, ui, selection));
+        });
+    field.on_hover_text(crate::lformat!("切换所选 {} 个音符的采样", selection.note_count));
+    if let Some(direction) = step {
+        app.commit_lyric();
+        let result = app.editor.step_retake(direction);
+        report(app, result);
+    }
+}
+
+pub fn empty_selector(ui: &mut Ui, instrument: bool) {
+    ui.add_enabled_ui(false, |ui| controls::selection_row(ui, instrument, None));
 }

@@ -1,5 +1,5 @@
 use crate::model::{EntityId, Note, QUARTER};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 pub const MIN_OVERLAPLESS_DURATION: i64 = QUARTER / 16;
 
@@ -44,6 +44,8 @@ fn leave_room(
     let originals: BTreeMap<_, _> = neighbors.iter().map(|note| (note.id, *note)).collect();
     let mut order = edited.to_vec();
     order.sort_unstable_by_key(|note| (note.first, note.last));
+    let mut end=i64::MIN;
+    let ends=order.iter().map(|n| { end=end.max(n.last); end }).collect::<Vec<_>>();
     for note in notes {
         let Some(original) = originals.get(&note.id) else {
             continue;
@@ -57,7 +59,8 @@ fn leave_room(
                 best = (first, last);
             }
         };
-        for edit in &order {
+        let from=ends.partition_point(|&end| end<=original.first);
+        for edit in &order[from..] {
             if edit.first >= original.last {
                 break;
             }
@@ -86,81 +89,78 @@ fn leave_room(
     }
 }
 
-pub fn resolve_move(
-    notes: &mut [Note],
-    neighbors: &[Neighbor],
-    selected: &[Note],
-    delta: i64,
+#[derive(Default)]
+pub struct MoveLimits {
+    keys: BTreeMap<i32,Vec<(i64,i64)>>,
     independent_keys: bool,
-) {
-    let ids: BTreeSet<_> = selected.iter().map(|note| note.id).collect();
-    let mut edits: Vec<_> = notes
-        .iter()
-        .filter(|n| ids.contains(&n.id))
-        .map(Neighbor::from)
-        .collect();
-    if delta == 0
-        && edits.iter().all(|edit| {
-            selected
-                .iter()
-                .any(|n| n.id == edit.id && n.pitch == edit.pitch && n.onset == edit.first)
-        })
-    {
-        leave_room(notes, neighbors, &[], false, independent_keys);
-        return;
+}
+
+impl MoveLimits {
+    pub fn new(neighbors:&[Neighbor], independent_keys:bool) -> Self {
+        if !independent_keys {return Self::default();}
+        let mut keys=BTreeMap::<i32,Vec<_>>::new();
+        for n in neighbors {
+            let key=n.pitch;
+            let reserve=n.minimum();
+            keys.entry(key).or_default().push((n.last-reserve,n.first+reserve));
+        }
+        for spans in keys.values_mut() {
+            spans.sort_unstable_by_key(|&(left,right)|(left,std::cmp::Reverse(right)));
+            // Only the outermost constraints in each direction affect the drop.
+            let mut rightmost=i64::MIN;
+            spans.retain(|&(_,right)| {
+                if right<=rightmost {return false;}
+                rightmost=right;
+                true
+            });
+        }
+        Self {keys,independent_keys}
     }
-    // Moving across a note only affects it when the drop would cover its last playable piece.
-    let mut forbidden = Vec::new();
-    for edit in &edits {
-        for other in neighbors
-            .iter()
-            .filter(|n| n.meets(edit.pitch, independent_keys))
-        {
-            let reserve = other.minimum();
-            let begin = (other.last - reserve).saturating_sub(edit.last);
-            let end = (other.first + reserve).saturating_sub(edit.first);
-            if begin < end {
-                forbidden.push((begin, end));
+
+    fn boundary(&self, edits:&[Neighbor], left:bool) -> i64 {
+        let mut at=0;
+        loop {
+            let before=at;
+            for note in edits {
+                let pitch=note.pitch;
+                let Some(spans)=self.keys.get(&pitch) else {continue};
+                if left {
+                    let i=spans.partition_point(|&(_,end)| end.saturating_sub(note.first)<=at);
+                    if let Some(&(start,_))=spans.get(i) {
+                        at=at.min(start.saturating_sub(note.last));
+                    }
+                } else {
+                    let i=spans.partition_point(|&(start,_)| start.saturating_sub(note.last)<at);
+                    if let Some(&(_,end))=spans[..i].last() {
+                        at=at.max(end.saturating_sub(note.first));
+                    }
+                }
+            }
+            if before==at {return at;}
+        }
+    }
+
+    pub fn resolve(&self, notes:&mut [Note], neighbors:&[Neighbor], indices:&[usize], delta:i64, pitch:i32)->i64 {
+        if delta==0 && pitch==0 {
+            leave_room(notes,neighbors,&[],false,self.independent_keys);
+            return 0;
+        }
+        let mut edits=indices.iter().map(|&i|Neighbor::from(&notes[i])).collect::<Vec<_>>();
+        let correction = if !self.independent_keys {0} else if delta==0 {
+            let left=self.boundary(&edits,true);
+            let right=self.boundary(&edits,false);
+            if left.unsigned_abs()<=right.unsigned_abs() {left} else {right}
+        } else { self.boundary(&edits,delta>0) };
+        if correction!=0 {
+            for (&index,edit) in indices.iter().zip(&mut edits) {
+                let n=&mut notes[index];
+                n.onset=n.onset.saturating_add(correction);
+                *edit=Neighbor::from(&*n);
             }
         }
+        leave_room(notes,neighbors,&edits,delta>=0,self.independent_keys);
+        delta.saturating_add(correction)
     }
-    forbidden.sort_unstable();
-    let mut blocked: Option<(i64, i64)> = None;
-    let mut correction = 0;
-    for (start, end) in forbidden {
-        if let Some((a, b)) = blocked {
-            if start < b {
-                blocked = Some((a, b.max(end)));
-                continue;
-            }
-            if a < 0 && b > 0 {
-                break;
-            }
-        }
-        if start >= 0 {
-            break;
-        }
-        blocked = Some((start, end));
-    }
-    if let Some((a, b)) = blocked {
-        if a < 0 && b > 0 {
-            correction = if delta > 0 || (delta == 0 && a.unsigned_abs() <= b.unsigned_abs()) {
-                a
-            } else {
-                b
-            };
-        }
-    }
-    if correction != 0 {
-        for note in notes.iter_mut().filter(|n| ids.contains(&n.id)) {
-            note.onset = note.onset.saturating_add(correction);
-        }
-        for edit in &mut edits {
-            edit.first = edit.first.saturating_add(correction);
-            edit.last = edit.last.saturating_add(correction);
-        }
-    }
-    leave_room(notes, neighbors, &edits, delta >= 0, independent_keys);
 }
 
 pub fn resolve_resize(
@@ -221,6 +221,7 @@ pub fn resolve_create(
     id: EntityId,
     min_len: i64,
     independent_keys: bool,
+    drawn:bool,
 ) {
     let Some(note) = notes.iter_mut().find(|n| n.id == id) else {
         return;
@@ -242,8 +243,9 @@ pub fn resolve_create(
         .filter(|n| n.meets(note.pitch, independent_keys) && n.first >= requested.first)
         .min_by_key(|n| (n.first, n.last))
     {
-        let limit = if next.first == requested.first {
-            next.last - next.minimum()
+        let limit = if drawn || next.first == requested.first {
+            let reserve=if drawn {minimum.min(next.last-next.first)}else{next.minimum()};
+            next.last-reserve
         } else {
             next.first
         };
@@ -253,5 +255,5 @@ pub fn resolve_create(
     note.onset = first;
     note.duration = end.saturating_sub(first).max(minimum);
     let edit = Neighbor::from(&*note);
-    leave_room(notes, neighbors, &[edit], true, independent_keys);
+    leave_room(notes, neighbors, &[edit], false, independent_keys);
 }

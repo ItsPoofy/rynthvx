@@ -16,33 +16,27 @@ use crate::{
 };
 use eframe::egui::*;
 
-pub(super) fn mode(app: &mut App, ui: &mut Ui) {
-    let selection = app.editor.performance_selection();
-    let selected = selection.as_ref().ok().and_then(Option::as_ref);
+pub(super) fn mode(app:&mut App, ui:&mut Ui, selected:Option<&PerformanceSelection>) {
     let enabled = editable(app, ui) && selected.is_some();
     let native_voice = uses_native_voice(app);
     let manual_pitch = selected.map_or(Some(false), |selection| selection.manual_pitch);
     let mode = selected.map_or(Some(NoteMode::Singing), |selection| selection.mode);
-    let buttons = [(NoteMode::Singing, false, "歌唱"), (NoteMode::Rap, false, "说唱"), (NoteMode::Singing, true, "Manual")];
+    let alternate = if native_voice {(NoteMode::Singing, true, "Manual")}else{(NoteMode::Rap, false,"说唱")};
+    let buttons = [(NoteMode::Singing,false,"歌唱"),alternate];
     let states = buttons.map(|(value, manual, label)| {
-        let active = mode == Some(value) && (!native_voice || manual_pitch == Some(manual));
-        let disabled = (value == NoteMode::Rap && native_voice).then_some("此声库暂不支持说唱模式");
-        (crate::i18n::t(label), active, disabled)
+        let active=mode.is_none_or(|m|m==value) && (!native_voice || manual_pitch.is_none_or(|v|v==manual));
+        (crate::i18n::t(label),active,None)
     });
-    let count = if native_voice { 3 } else { 2 };
-    let clicked = ui.add_enabled_ui(enabled, |ui| segments(ui, "mode", &states[..count])).inner;
+    let clicked = ui.add_enabled_ui(enabled, |ui| segments(ui, "mode", &states)).inner;
     if let Some(index) = clicked {
         let (mode, manual, _) = buttons[index];
         app.commit_lyric();
         app.editor.set_note_mode(mode, native_voice.then_some(manual));
     }
-    if selected.is_some_and(|selection| selection.mode.is_none()) {
-        ui.weak(crate::i18n::t("多个模式"));
-    }
 }
 
 fn segments(ui: &mut Ui, id: &str, buttons: &[(&str, bool, Option<&str>)]) -> Option<usize> {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 27.0), Sense::hover());
     ui.painter().rect_filled(rect, 3, BACKGROUND());
     let width = rect.width() / buttons.len() as f32;
     let mut clicked = None;
@@ -63,10 +57,16 @@ fn segments(ui: &mut Ui, id: &str, buttons: &[(&str, bool, Option<&str>)]) -> Op
     clicked
 }
 
-pub(super) fn expression(app: &mut App, ui: &mut Ui) {
-    let selection = app.editor.performance_selection();
-    let selected = selection.as_ref().ok().and_then(Option::as_ref);
+pub(super) fn expression(app:&mut App, ui:&mut Ui, selected:Option<&PerformanceSelection>) {
     let enabled = editable(app, ui) && selected.is_some();
+    if uses_native_voice(app) {
+        if selected.is_some_and(|s|s.manual_pitch==Some(true)) {
+            manual_controls(app,ui,enabled);
+        } else {
+            vibrato(app,ui,selected,enabled && !crate::ui::phoneme_candidates::standard_voice(app));
+        }
+        return;
+    }
     let defaults = NotePerformance::default();
     let mut value = [
         normalize_expression(
@@ -81,12 +81,30 @@ pub(super) fn expression(app: &mut App, ui: &mut Ui) {
         ),
     ];
     let mixed = selected.is_some_and(|s| s.expression_x.is_none() || s.expression_y.is_none());
-    let native_voice = uses_native_voice(app);
-    let response = ui
-        .add_enabled_ui(enabled && !native_voice, |ui| {
-            widgets::expression(ui, &mut value, mixed)
-        })
-        .inner;
+    let mut response = ui.add_enabled_ui(enabled, |ui| widgets::expression(ui, &mut value, mixed)).inner;
+    if enabled && app.preferences.graph_coordinate_entry && !app.editor.is_editing() {
+        let rect = response.rect;
+        let dot = pos2(rect.left() + rect.width() * value[0] as f32, rect.bottom() - rect.height() * value[1] as f32);
+        let hover = ui.clip_rect().expand(0.5).contains(dot)
+            && ui.ctx().pointer_hover_pos().is_some_and(|p| dot.distance(p) <= 11.);
+        let scope = response.id.with((
+            app.editor.revision,
+            app.editor.track,
+            app.editor.reference,
+            &app.editor.selected,
+        ));
+        let hit = hover.then(|| (dot, value.map(denormalize_expression)));
+        crate::ui::graph_points::expression(ui, scope, hit, |old, input| {
+            if input.iter().any(|v| !(NotePerformance::EXPRESSION_MIN..=NotePerformance::EXPRESSION_MAX).contains(v)) {
+                return false;
+            }
+            if old != input || mixed {
+                value = input.map(normalize_expression);
+                response.mark_changed();
+            }
+            true
+        });
+    }
     interaction::apply(
         app,
         ui.ctx(),
@@ -99,26 +117,12 @@ pub(super) fn expression(app: &mut App, ui: &mut Ui) {
             );
         },
     );
-    if native_voice {
-        ui.weak(crate::i18n::t("此声库暂不支持演绎坐标"));
-    }
-    ui.add_space(8.0);
-    if native_voice && selected.is_some_and(|s| s.manual_pitch == Some(true)) {
-        manual_controls(app, ui, enabled);
-    } else if selected.is_none_or(|selection| selection.mode != Some(NoteMode::Rap)) {
-        vibrato(app, ui, selected, enabled && !crate::ui::phoneme_candidates::standard_voice(app));
-    }
-    if let Some(selection) = selected.filter(|selection| selection.mode != Some(NoteMode::Singing))
-    {
-        rap::show(app, ui, selection, enabled && !native_voice);
-        if native_voice {
-            ui.weak(crate::i18n::t("此声库暂不支持说唱模式"));
-        }
-    }
-    if let Err(error) = &selection {
-        ui.weak(crate::i18n::message(&error));
-    } else if selected.is_none() {
-        ui.weak(crate::i18n::t("在钢琴卷帘中选择音符"));
+    if let Some(selection)=selected.filter(|selection|selection.mode==Some(NoteMode::Rap)) {
+        ui.add_space(4.0);
+        rap::show(app,ui,selection,enabled);
+    } else {
+        ui.add_space(6.0);
+        vibrato(app,ui,selected,enabled && selected.is_some_and(|s|s.mode.is_some()));
     }
 }
 
@@ -137,7 +141,7 @@ fn manual_controls(app: &mut App, ui: &mut Ui, enabled: bool) {
             ui, crate::i18n::t(control.label), text, &mut position, current.is_none(),
             ((inherited - control.min) / span).clamp(0.0, 1.0),
         )).inner;
-        let reset = enabled && response.double_clicked();
+        let reset = enabled && crate::ui::double_click(&response);
         if reset { response.mark_changed(); }
         interaction::apply(app, ui.ctx(), &response, PerformanceParameter::Manual(control.key), |editor| {
             editor.update_manual_pitch(control.key, (!reset).then_some(control.min + position * span));
@@ -149,32 +153,23 @@ fn vibrato(app: &mut App, ui: &mut Ui, selection: Option<&PerformanceSelection>,
     let defaults = NotePerformance::default();
     let current = selection.and_then(|selection| selection.vibrato);
     let mixed = selection.is_some() && current.is_none();
-    let minimum = NotePerformance::VIBRATO_MIN;
-    let span = NotePerformance::VIBRATO_MAX - minimum;
-    let mut value = (current.unwrap_or(defaults.vibrato) - minimum) / span;
-    let response = ui
-        .add_enabled_ui(enabled, |ui| {
-            widgets::labeled_slider(
-                ui,
-                crate::i18n::t("颤音调制"),
-                if mixed {
-                    crate::i18n::t("多个值").into()
-                } else {
-                    format!("{:.0}%", current.unwrap_or(defaults.vibrato) * 100.0)
-                },
-                &mut value,
-                mixed,
-                (defaults.vibrato - minimum) / span,
-            )
-        })
-        .inner;
+    let source=current.unwrap_or(defaults.vibrato);
+    let change=ui.add_enabled_ui(enabled,|ui|{
+        crate::ui::slider::Slider::new(
+            ui.id().with(("vibrato",app.editor.reference)),crate::i18n::t("颤音调制"),
+            source,NotePerformance::VIBRATO_MIN,NotePerformance::VIBRATO_MAX,defaults.vibrato
+        ).live().step(0.01).format(&|v|if mixed && v==source{crate::i18n::t("多个值").into()}else{format!("{v:.2}")}).show(ui)
+    }).inner;
+    let mut response=change.response;
+    if enabled && response.clicked() {response.mark_changed();}
+    let value=change.change.map_or(source,|e|e.value);
     interaction::apply(
         app,
         ui.ctx(),
         &response,
         PerformanceParameter::Vibrato,
         |editor| {
-            editor.update_performance_vibrato(minimum + value * span);
+            editor.update_performance_vibrato(value);
         },
     );
 }

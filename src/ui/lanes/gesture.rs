@@ -31,11 +31,23 @@ pub(super) fn interaction(
     canvas: Rect,
     lane: &Lane,
     clip: Rect,
+    tool: CurveTool,
 ) {
-    if super::parameter_unavailable(app,&lane.foreground).is_some() || lane.tool == CurveTool::Point {
-        return;
+    if !app.view_pan.is_active() && !Popup::is_any_open(ui.ctx()) && !app.dialog_open()
+        && ui.input(|i| i.pointer.hover_pos().is_some_and(|p|clip.contains(p)))
+    {
+        let hover_tool = match &app.gesture {
+            Some(Gesture::Curve(curve)) if curve.lane == lane.id => Some(curve.tool),
+            None if response.hovered() => Some(tool),
+            _ => None,
+        };
+        match hover_tool {
+            Some(CurveTool::Pencil) => crate::ui::edit_cursor::Tool::Pencil.show(ui.ctx()),
+            Some(CurveTool::Line) => ui.ctx().set_cursor_icon(CursorIcon::Crosshair),
+            _ => {}
+        }
     }
-    if response.drag_started_by(PointerButton::Primary)
+    if tool != CurveTool::Point && response.drag_started_by(PointerButton::Primary)
         && app.gesture.is_none()
         && !app.editor.is_editing()
         && let Some(p) = ui
@@ -57,14 +69,14 @@ pub(super) fn interaction(
             reference,
             track: app.editor.track,
             parameter: lane.foreground.clone(),
-            tool: lane.tool,
+            tool,
             original,
             points: BTreeMap::from([first]),
             first,
             last: first,
             guard: if app.preferences.snap_graph_points {
                 ticks(app.view.step())
-            } else if lane.tool == CurveTool::Line {
+            } else if tool == CurveTool::Line {
                 QUARTER / 40
             } else {
                 QUARTER / 64

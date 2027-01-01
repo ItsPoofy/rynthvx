@@ -30,7 +30,7 @@ pub(in crate::ui::piano) fn draw(app: &App, ui: &Ui, canvas: Rect) {
             painter.rect_filled(handle, 1, Color32::WHITE);
         }
     }
-    for control in &controls(app) {
+    for control in controls(app).iter() {
         match control {
             PitchControl::Point(point) => {
                 let position = geometry::screen(app, canvas, reference, point.pos, point.pitch);

@@ -8,7 +8,7 @@ pub(super) mod coordinates;
 mod transform;
 pub(crate) use extract::trace_selection;
 
-pub use commands::{anchor_copy, anchor_cut, anchor_duplicate, anchor_paste_text, anchor_shift_octave};
+pub use commands::{anchor_copy, anchor_cut, anchor_duplicate, anchor_paste_content, anchor_shift_octave};
 pub(super) use draw::draw;
 pub use gesture::AnchorGesture;
 pub(super) use interaction::interaction;
@@ -42,19 +42,15 @@ pub fn anchor_clear(app: &mut App) {
     app.piano_anchor.candidates.clear();
 }
 
-fn controls(app: &App) -> Vec<PitchControl> {
-    app.editor
-        .group()
-        .map_or_else(Vec::new, |group| group.pitch_controls.clone())
-        .into_iter()
-        .chain(
-            app.piano_anchor
-                .candidates
-                .iter()
-                .cloned()
-                .map(PitchControl::Point),
-        )
-        .collect()
+fn controls(app: &App) -> std::borrow::Cow<'_, [PitchControl]> {
+    let saved = app.editor.group().map_or(&[][..], |group| group.pitch_controls.as_slice());
+    if app.piano_anchor.candidates.is_empty() {
+        return std::borrow::Cow::Borrowed(saved);
+    }
+    let mut combined = Vec::with_capacity(saved.len() + app.piano_anchor.candidates.len());
+    combined.extend_from_slice(saved);
+    combined.extend(app.piano_anchor.candidates.iter().cloned().map(PitchControl::Point));
+    std::borrow::Cow::Owned(combined)
 }
 
 fn id(control: &PitchControl) -> Option<&str> {
@@ -98,6 +94,7 @@ fn reconcile(app: &mut App) {
         app.piano_anchor.candidates.clear();
         app.piano_anchor.revision = app.editor.revision;
     }
+    if app.piano_anchor.ids.is_empty() { return; }
     let controls = controls(app);
     let valid: BTreeSet<_> = app
         .editor
@@ -111,6 +108,7 @@ fn reconcile(app: &mut App) {
         })
         .map(str::to_owned)
         .collect();
+    drop(controls);
     app.piano_anchor.ids.retain(|id| valid.contains(id));
 }
 
@@ -119,11 +117,11 @@ fn blocked(app: &App, ctx: &Context) -> bool {
         || app.pending.is_some()
         || app.error.is_some()
         || app.settings
-        || app.voice_manager
+        || app.resources.is_open()
         || app.about
         || app.rename.is_some()
         || app.time_edit.is_some()
-        || app.fill_lyrics.is_some()
+        || app.text_dialog()
         || app.midi_import.is_some()
         || app.synthesis.context_import.dialog.is_some()
         || Popup::is_any_open(ctx)
@@ -149,7 +147,7 @@ fn can_add_points(app: &mut App) -> bool {
 pub fn anchor_select_all(app: &mut App) {
     reconcile(app);
     let controls = controls(app);
-    app.piano_anchor.ids = app
+    let selected = app
         .editor
         .active_ref()
         .into_iter()
@@ -161,6 +159,8 @@ pub fn anchor_select_all(app: &mut App) {
         })
         .map(str::to_owned)
         .collect();
+    drop(controls);
+    app.piano_anchor.ids = selected;
 }
 
 pub fn anchor_delete(app: &mut App) {
@@ -195,39 +195,16 @@ pub fn anchor_keyboard(app: &mut App, ctx: &Context) -> bool {
         }
         return true;
     }
-    if app.gesture.is_some() || blocked(app, ctx) {
-        return false;
-    }
-    if ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::A)) {
-        anchor_select_all(app);
-        return true;
-    }
-    if ctx.input_mut(|input|input.consume_key(Modifiers::COMMAND,Key::D)) {
-        anchor_duplicate(app);
-        return true;
-    }
-    for (key, up) in [(Key::ArrowUp, true), (Key::ArrowDown, false)] {
-        if ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, key)) {
-            anchor_shift_octave(app, up);
-            return true;
-        }
-    }
-    if ctx.input_mut(|input| {
-        input.consume_key(Modifiers::NONE, Key::Delete)
-            || input.consume_key(Modifiers::NONE, Key::Backspace)
-    }) {
-        anchor_delete(app);
-        return true;
-    }
     false
 }
 
 pub fn end_anchor_frame(app: &mut App, ctx: &Context) {
+    if app.piano_tool != Tool::PitchAnchor && !matches!(app.gesture, Some(Gesture::Anchor(_))) {
+        anchor_clear(app);
+        return;
+    }
     reconcile(app);
     let Some(Gesture::Anchor(gesture)) = &app.gesture else {
-        if app.piano_tool != Tool::PitchAnchor {
-            anchor_clear(app);
-        }
         return;
     };
     let cancel = !gesture.owns(app)

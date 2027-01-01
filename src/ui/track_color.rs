@@ -45,46 +45,5 @@ pub fn foreground(color: Color32) -> Color32 {
     }
 }
 
-pub fn picker(ui: &mut Ui, current: TrackColor) -> Option<TrackColor> {
-    let mut picked = None;
-    ui.scope(|ui| {
-        ui.label(RichText::new(crate::i18n::t("音轨颜色")).size(11.0).color(TEXT()));
-        ui.add_space(5.0);
-        ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
-        for row in TrackColor::PALETTE.chunks(6) {
-            ui.horizontal(|ui| {
-                for &(name, color) in row {
-                    let selected = current == color;
-                    let (rect, response) =
-                        ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
-                    response.widget_info(|| {
-                        WidgetInfo::selected(
-                            WidgetType::SelectableLabel,
-                            ui.is_enabled(),
-                            selected,
-                            crate::i18n::t(name),
-                        )
-                    });
-                    ui.painter()
-                        .rect_filled(rect.shrink(2.0), 2, color32(color));
-                    if selected || response.hovered() || response.has_focus() {
-                        ui.painter().rect_stroke(
-                            rect,
-                            3,
-                            Stroke::new(1.0, if selected { Color32::WHITE } else { TEXT() }),
-                            StrokeKind::Inside,
-                        );
-                    }
-                    if response
-                        .on_hover_cursor(CursorIcon::Default)
-                        .on_hover_text(crate::i18n::t(name))
-                        .clicked()
-                    {
-                        picked = Some(color);
-                    }
-                }
-            });
-        }
-    });
-    picked
-}
+mod picker;
+pub(super) use picker::picker;

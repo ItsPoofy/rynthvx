@@ -1,30 +1,23 @@
-use super::{App, FileAction, MidiImportMode};
-use eframe::egui::*;
+use super::{App, MidiImportMode};
+use eframe::egui::Context;
 
 impl App {
-    pub(super) fn dropped_project_dialog(&mut self, ctx: &Context) {
-        let Some(path) = self.dropped_project.clone() else {
+    pub(super) fn project_import_choice_dialog(&mut self, ctx: &Context) {
+        if self.project_import_choice.is_none() {
+            return;
+        }
+        let Some(choice) = crate::ui::prompt::project_import(ctx) else {
             return;
         };
-        let choice = crate::ui::prompt::choices(
-            ctx,
-            "dropped-project",
-            crate::i18n::t("打开或导入工程"),
-            &path.file_name().unwrap_or_default().to_string_lossy(),
-            [
-                crate::i18n::t("取消"),
-                crate::i18n::t("导入当前工程"),
-                crate::i18n::t("在新工程中打开"),
-            ],
-            false,
-        );
-        if let Some(choice) = choice {
-            self.dropped_project = None;
-            if choice == 2 {
-                self.request_file(FileAction::OpenPath(path), ctx);
-            } else if choice == 1 {
-                self.commit_lyric();
-                self.editor.finish();
+        let Some(path) = self.project_import_choice.take() else {
+            return;
+        };
+        match choice {
+            crate::ui::prompt::ImportChoice::Cancel => {}
+            crate::ui::prompt::ImportChoice::NewProject => {
+                self.import_project_path(path, MidiImportMode::NewProject, ctx);
+            }
+            crate::ui::prompt::ImportChoice::NewTracks => {
                 self.import_project_path(path, MidiImportMode::Tracks, ctx);
             }
         }

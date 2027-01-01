@@ -1,4 +1,4 @@
-use super::{VoiceAvailability, VoiceCatalog, VoiceCatalogEntry, VoiceRevision};
+use super::{VoiceCatalog, VoiceCatalogEntry, VoiceRevision};
 use crate::{model::effective_singer_database, synthesis::settings::VoiceSelection};
 use serde_json::Value;
 
@@ -30,6 +30,17 @@ impl VoiceCatalog {
         track: &Value,
         instance: &Value,
     ) -> Result<Option<VoiceSelection>, String> {
+        let Some(entry) = self.assigned_entry(track, instance)? else { return Ok(None) };
+        if let Some(reason) = entry.availability.reason() {
+            return Err(format!(
+                "歌声 {}（版本 {}）不可用：{reason}",
+                entry.display_name, entry.revision,
+            ));
+        }
+        Ok(Some(entry.selection()))
+    }
+
+    pub fn assigned_entry(&self, track: &Value, instance: &Value) -> Result<Option<&VoiceCatalogEntry>, String> {
         let selected = effective_singer_database(track, instance);
         let database = selected
             .as_object()
@@ -57,10 +68,20 @@ impl VoiceCatalog {
             )
         };
         let r3 = id.is_empty() && database.get("backendType").and_then(Value::as_str) == Some("SVR3");
+        let family_matches = |entry: &VoiceCatalogEntry| !r3 || entry.family.is_none_or(|family| family.requires_identity());
+        let known_id = if !id.is_empty() {
+            Some(id)
+        } else if revision.is_some() {
+            let mut ids = self.entries.iter().filter(|e| e.display_name == name && family_matches(e))
+                .map(|e| e.database_id.as_str());
+            ids.next().filter(|first| ids.all(|other| other == *first))
+        } else { None };
         let entry = self.entries.iter().rev()
             .filter(|e| id.is_empty() || e.database_id == id)
-            .filter(|e| name.is_empty() || e.display_name == name)
-            .filter(|e| !r3 || e.family.is_none_or(|family| family.requires_identity()))
+            .filter(|e| name.is_empty() || e.display_name == name
+                || (Some(e.database_id.as_str()) == known_id && e.display_name == e.database_id
+                    && Some(e.revision) == revision && e.incompatible_model().is_some()))
+            .filter(|e| family_matches(e))
             .max_by_key(|e| (Some(e.revision) == revision, e.availability.is_loadable(), e.revision))
             .ok_or_else(|| {
                 format!(
@@ -73,12 +94,6 @@ impl VoiceCatalog {
                     }
                 )
             })?;
-        if let VoiceAvailability::Unsupported(reason) = &entry.availability {
-            return Err(format!(
-                "歌声 {}（版本 {}）不可用：{reason}",
-                entry.display_name, entry.revision,
-            ));
-        }
-        Ok(Some(entry.selection()))
+        Ok(Some(entry))
     }
 }

@@ -142,6 +142,8 @@ impl Adjustment {
         if self.span_ms.is_some() && !exact_cv { self.duration_gain = 0.0; }
     }
 
+    pub(super) fn scale_timing(&mut self, gain: f32) { self.duration_gain *= gain; }
+
     pub(crate) fn timing_active(&self) -> bool { self.boundaries.is_some() && self.duration_gain > 0.0 }
     pub(crate) fn pitch_active(&self) -> bool { self.f0_cents.is_some() && self.f0_gain > 0.0 }
 

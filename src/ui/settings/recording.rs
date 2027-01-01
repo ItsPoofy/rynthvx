@@ -3,10 +3,16 @@ use crate::{app::App, midi::recording::Quantization, synthesis::runtime::Runtime
 use eframe::egui::*;
 
 pub(super) fn show(app: &mut App, ui: &mut Ui) {
-    midi_input(app, ui);
+    toggle(
+        ui,
+        crate::i18n::t("Overwrite Existing Notes"),
+        &mut app.preferences.recording_overwrite,
+    );
     row(ui, crate::i18n::t("Quantize Recorded Notes"), |ui| {
         let policy = &mut app.preferences.recording_quantization;
         ComboBox::from_id_salt("recording-timing")
+            .width(ui.available_width())
+            .icon(crate::ui::panels::controls::chevron)
             .selected_text(crate::i18n::t(policy.label()))
             .show_ui(ui, |ui| {
                 for value in Quantization::ALL {
@@ -14,11 +20,6 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
                 }
             });
     });
-    toggle(
-        ui,
-        crate::i18n::t("Overwrite Existing Notes"),
-        &mut app.preferences.recording_overwrite,
-    );
 }
 
 pub(super) fn midi_input(app: &mut App, ui: &mut Ui) {
@@ -34,6 +35,8 @@ pub(super) fn midi_input(app: &mut App, ui: &mut Ui) {
                 current.as_str()
             };
             ComboBox::from_id_salt("recording-midi-port")
+                .width(ui.available_width())
+                .icon(crate::ui::panels::controls::chevron)
                 .selected_text(label)
                 .show_ui(ui, |ui| {
                     let ports = ui.data_mut(|d| {

@@ -36,6 +36,20 @@ pub(super) fn action_button(
     }).inner
 }
 
+pub(super) fn confirm_row(ui:&mut Ui,enabled:bool,stretch:bool)->(bool,bool) {
+    let width=((ui.available_width()-8.)/2.).max(40.);
+    let size=vec2(if stretch{width}else{width.min(100.)},32.);
+    ui.horizontal(|ui|{
+        ui.spacing_mut().item_spacing.x=8.;
+        ui.add_space((ui.available_width()-size.x*2.-8.).max(0.));
+        let cancel=ui.add_sized(size,Button::new(crate::i18n::t("取消")).corner_radius(4)).clicked();
+        let ink=accent(ui);
+        let ok=Button::new(RichText::new(crate::i18n::t("确定")).color(CANVAS())).corner_radius(4);
+        let apply=action_button(ui,ok,size,enabled,ink).clicked();
+        (apply,cancel)
+    }).inner
+}
+
 pub fn preset_name(ctx:&Context,id:&str,text:&mut String,focus:&mut bool)->Option<bool> {
     let mut answer=None;
     let response=Modal::new(Id::new(id))
@@ -44,7 +58,7 @@ pub fn preset_name(ctx:&Context,id:&str,text:&mut String,focus:&mut bool)->Optio
             ui.set_width(340.);ui.spacing_mut().item_spacing.y=12.;
             ui.label(RichText::new(crate::i18n::t("保存为新的预设")).font(section_title_font()));
             ui.label(crate::i18n::t("预设名称"));
-            let input=ui.add_sized(vec2(ui.available_width(),28.),TextEdit::singleline(text));
+            let input=ui.add_sized(vec2(ui.available_width(),28.),crate::ui::text_field(text));
             if *focus {
                 input.request_focus();
                 if let Some(mut state)=TextEdit::load_state(ctx,input.id){
@@ -72,91 +86,97 @@ pub fn unsaved(ctx: &Context, title: &str) -> Option<Choice> {
         ctx,
         "unsaved",
         title,
-        crate::i18n::t("是否放弃未保存的更改？"),
+        crate::i18n::t("Unsaved Project Prompt"),
         [
-            crate::i18n::t("取消"),
-            crate::i18n::t("放弃更改"),
-            crate::i18n::t("保存"),
+            crate::i18n::t("Unsaved Project Cancel"),
+            crate::i18n::t("Unsaved Project Discard"),
+            crate::i18n::t("Unsaved Project Save"),
         ],
-        true,
+        false,
     )
     .map(|i| [Choice::Cancel, Choice::Discard, Choice::Save][i])
 }
 
-pub fn choices(
+#[derive(Clone, Copy)]
+pub enum ImportChoice {
+    Cancel,
+    NewProject,
+    NewTracks,
+}
+
+pub fn project_import(ctx: &Context) -> Option<ImportChoice> {
+    use crate::i18n::t;
+    let labels = if palette::tokens().instrument {
+        ["Project Import Cancel", "Instrument Import New Project", "Instrument Import New Tracks"]
+    } else {
+        ["Project Import Cancel", "Project Import New Project", "Project Import New Tracks"]
+    };
+    let labels = labels.map(|label| t(label).to_uppercase());
+    choices(
+        ctx,
+        "project-import",
+        t("Project Import Title"),
+        t(if palette::tokens().instrument { "Instrument Import Prompt" } else { "Project Import Prompt" }),
+        labels.each_ref().map(String::as_str),
+        true,
+    )
+    .map(|i| [ImportChoice::Cancel, ImportChoice::NewProject, ImportChoice::NewTracks][i])
+}
+
+fn choices(
     ctx: &Context,
     id: &str,
     title: &str,
     message: &str,
     labels: [&str; 3],
-    destructive_middle: bool,
+    import: bool,
 ) -> Option<usize> {
+    let instrument = palette::tokens().instrument;
     let mut choice = None;
     let response = Modal::new(Id::new(id))
-        .frame(
-            Frame::NONE
-                .fill(Color32::from_rgb(61, 59, 64))
-                .corner_radius(4)
-                .stroke(Stroke::new(0.5, MUTED())),
-        )
+        .frame(modal_frame(instrument))
         .show(ctx, |ui| {
-            let font = FontId::new(14.0, FontFamily::Name("SectionTitle".into()));
-            let widths = labels.map(|s| {
-                (ui.painter()
-                    .layout_no_wrap(s.to_owned(), font.clone(), TEXT())
-                    .size()
-                    .x
-                    + 24.0)
-                    .max(100.0)
-            });
-            let width = (widths.iter().sum::<f32>() + 120.0).max(420.0);
-            let (r, _) = ui.allocate_exact_size(vec2(width, 172.0), Sense::hover());
+            let font = FontId::new(13.0, FontFamily::Name("SectionTitle".into()));
+            let japanese_import = import && crate::i18n::language() == crate::i18n::Language::Japanese;
+            let widths = if import && (instrument || japanese_import) { [75., 150., 100.] } else { [100.; 3] };
+            let width = 420.;
+            let left = if instrument { 24.0 } else { 64.0 };
+            let text = ui.painter().layout(message.into(), FontId::proportional(12.0), MUTED(), width - left - 24.0);
+            let minimum = if instrument && crate::i18n::language() == crate::i18n::Language::English {169.} else {172.};
+            let height = if import {
+                (minimum + 18. * text.rows.len().saturating_sub(1) as f32)
+                    .max(if japanese_import { 190. } else { minimum })
+            } else {
+                (text.size().y + 130.).max(minimum)
+            };
+            let (r, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+            if !instrument {
+                paint_rail(ui, r, "?", Color32::from_rgb(49, 70, 72), Color32::from_rgb(44, 157, 166));
+            }
             let p = ui.painter();
-            p.rect_filled(
-                Rect::from_min_size(r.min, vec2(40.0, 172.0)),
-                CornerRadius {
-                    nw: 4,
-                    ne: 0,
-                    sw: 4,
-                    se: 0,
-                },
-                Color32::from_rgb(48, 70, 72),
-            );
-            p.text(
-                r.min + vec2(20.0, 86.0),
-                Align2::CENTER_CENTER,
-                "?",
-                FontId::proportional(29.0),
-                Color32::from_rgb(44, 157, 166),
-            );
-            p.text(
-                r.min + vec2(64.0, 35.0),
-                Align2::LEFT_CENTER,
-                title,
-                FontId::new(16.0, FontFamily::Name("SectionTitle".into())),
-                TEXT(),
-            );
-            let body = Rect::from_min_max(r.min + vec2(64.0, 52.0), r.max - vec2(24.0, 64.0));
-            let mut text = super::child(ui, body, (id, "message"));
-            text.add(Label::new(RichText::new(message).size(12.0).color(MUTED())).wrap());
+            p.text(r.min + vec2(left, 35.0), Align2::LEFT_CENTER, title, FontId::new(17.0, section_title_font().family), TEXT());
+            p.galley(r.min + vec2(left, 62.0), text, MUTED());
             let mut x = r.right() - 24.0 - widths.iter().sum::<f32>() - 16.0;
             for (i, label) in labels.into_iter().enumerate() {
-                let rect = Rect::from_min_size(pos2(x, r.top() + 116.0), vec2(widths[i], 32.0));
+                let rect = Rect::from_min_size(pos2(x, r.bottom() - 56.0), vec2(widths[i], 32.0));
                 x += widths[i] + 8.0;
                 let mut button = super::child(ui, rect, (id, "choice", i));
-                let color = if i == 2 {
-                    Color32::from_rgb(30, 30, 30)
-                } else if i == 1 && destructive_middle {
-                    Color32::from_rgb(255, 91, 38)
-                } else {
-                    TEXT()
-                };
-                let fill = if i == 2 {
-                    accent(&button)
-                } else {
-                    BUTTON()
-                };
-                let action = Button::new(RichText::new(label).font(font.clone()).color(color)).corner_radius(4);
+                button.spacing_mut().button_padding.x = 4.;
+                let accent = i == 2 || import && i == 1;
+                let color = if accent && !instrument { Color32::from_rgb(30, 30, 30) }
+                    else if !import && (i == 1 || i == 0 && matches!(crate::i18n::language(),
+                        crate::i18n::Language::Spanish | crate::i18n::Language::Portuguese)) { Color32::from_rgb(255, 91, 38) }
+                    else { TEXT() };
+                let fill = if accent { modal_accent(&button, instrument) } else { modal_button(instrument) };
+                let available = rect.width() - 2.0 * button.spacing().button_padding.x;
+                let painter = button.painter();
+                let mut face = font.clone();
+                let mut text = painter.layout_no_wrap(label.into(), face.clone(), color);
+                while text.size().x > available {
+                    face.size *= (available - 0.5) / text.size().x;
+                    text = painter.layout_no_wrap(label.into(), face.clone(), color);
+                }
+                let action = Button::new(WidgetText::Galley(text)).corner_radius(4);
                 if action_button(&mut button, action, rect.size(), true, fill).clicked() {
                     choice = Some(i);
                 }
@@ -167,62 +187,74 @@ pub fn choices(
     }
     choice
 }
+pub(super) fn modal_frame(instrument: bool) -> Frame {
+    Frame::NONE
+        .fill(if instrument { Color32::from_rgb(57, 57, 61) } else { Color32::from_rgb(63, 60, 64) })
+        .corner_radius(4)
+        .stroke(Stroke::new(0.5, if instrument { Color32::from_rgb(86, 86, 89) } else { Color32::from_rgb(91, 89, 92) }))
+}
+
+pub(super) fn modal_button(instrument: bool) -> Color32 {
+    if instrument { Color32::from_rgb(67, 67, 70) } else { Color32::from_rgb(73, 73, 77) }
+}
+
+pub(super) fn modal_accent(ui: &Ui, instrument: bool) -> Color32 {
+    let color = accent(ui);
+    if instrument && color == Color32::from_rgb(72, 156, 229) {
+        Color32::from_rgb(0, 165, 242)
+    } else if !instrument && color == Color32::from_rgb(125, 178, 53) {
+        Color32::from_rgb(114, 209, 30)
+    } else { color }
+}
+
+fn paint_rail(ui: &Ui, rect: Rect, glyph: &str, background: Color32, ink: Color32) {
+    let strip = Rect::from_min_size(rect.min, vec2(40.0, rect.height()));
+    ui.painter().rect_filled(strip, CornerRadius { nw: 4, ne: 0, sw: 4, se: 0 }, background);
+    ui.painter().text(strip.center(), Align2::CENTER_CENTER, glyph, FontId::proportional(29.0), ink);
+}
+
 pub fn error(ctx: &Context, message: &str) -> bool {
-    notice(ctx, crate::i18n::t("操作未完成"), message)
+    alert(ctx, crate::i18n::t("操作未完成"), message, true)
 }
 
 pub fn notice(ctx: &Context, title: &str, message: &str) -> bool {
+    alert(ctx, title, message, false)
+}
+
+fn alert(ctx: &Context, title: &str, message: &str, error: bool) -> bool {
     let message = crate::i18n::message(message);
+    let instrument = palette::tokens().instrument;
     let mut accepted = false;
     let response = Modal::new(Id::new("error"))
-        .frame(
-            Frame::NONE
-                .fill(Color32::from_rgb(61, 59, 64))
-                .corner_radius(4)
-                .stroke(Stroke::new(0.5, MUTED())),
-        )
+        .frame(modal_frame(instrument))
         .show(ctx, |ui| {
-            let text =
-                ui.painter()
-                    .layout(message.into(), FontId::proportional(12.0), MUTED(), 336.0);
-            let height = (text.size().y + 130.0).max(172.0);
-            let (r, _) = ui.allocate_exact_size(vec2(420.0, height), Sense::hover());
-            let p = ui.painter();
-            p.rect_filled(
-                Rect::from_min_size(r.min, vec2(40.0, height)),
-                CornerRadius {
-                    nw: 4,
-                    ne: 0,
-                    sw: 4,
-                    se: 0,
-                },
-                Color32::from_rgb(115, 66, 49),
-            );
-            p.text(
-                pos2(r.left() + 20.0, r.center().y),
-                Align2::CENTER_CENTER,
-                "!",
-                FontId::proportional(29.0),
-                Color32::from_rgb(255, 91, 38),
-            );
-            p.text(
-                r.min + vec2(64.0, 35.0),
-                Align2::LEFT_CENTER,
-                title,
-                FontId::new(16.0, FontFamily::Name("SectionTitle".into())),
-                TEXT(),
-            );
-            p.galley(r.min + vec2(64.0, 62.0), text, MUTED());
-            let rect =
-                Rect::from_min_size(pos2(r.left() + 296.0, r.bottom() - 56.0), vec2(100.0, 32.0));
+            let left = if error { 64. } else { 24. };
+            let mut layout = text::LayoutJob::default();
+            layout.wrap.max_width = 420. - left - 24.;
+            layout.append(&message, 0., TextFormat {
+                font_id: FontId::proportional(12.),
+                color: MUTED(),
+                line_height: Some(18.),
+                ..Default::default()
+            });
+            let body = ui.painter().layout_job(layout);
+            let height = 154. + (body.rows.len().max(1) as f32) * 18.;
+            let (r, _) = ui.allocate_exact_size(vec2(420., height), Sense::hover());
+            if error {
+                paint_rail(ui, r, "!", Color32::from_rgb(115, 66, 49), Color32::from_rgb(255, 91, 38));
+            }
+            ui.painter().text(r.min + vec2(left, 35.), Align2::LEFT_CENTER, title,
+                FontId::new(17., section_title_font().family), TEXT());
+            ui.painter().galley(r.min + vec2(left, 62.), body, MUTED());
+            let rect = Rect::from_min_size(pos2(r.right() - 124., r.bottom() - 56.), vec2(100., 32.));
             let mut button = super::child(ui, rect, "error-acknowledgement");
-            let fill = accent(&button);
-            let action = Button::new(
-                RichText::new(crate::i18n::t("确定"))
-                    .font(FontId::new(14.0, FontFamily::Name("SectionTitle".into())))
-                    .color(CANVAS()),
-            ).corner_radius(4);
+            let ink = if instrument { TEXT() } else { CANVAS() };
+            let action = Button::new(RichText::new(crate::i18n::t("确定").to_uppercase())
+                .font(FontId::new(13., section_title_font().family)).color(ink)).corner_radius(4);
+            let fill = modal_accent(&button, instrument);
             accepted = action_button(&mut button, action, rect.size(), true, fill).clicked();
         });
-    accepted || (response.is_top_modal && !response.any_popup_open && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)))
+    accepted || (response.is_top_modal && !response.any_popup_open && ctx.input_mut(|i| {
+        i.consume_key(Modifiers::NONE, Key::Escape) || i.consume_key(Modifiers::NONE, Key::Enter)
+    }))
 }

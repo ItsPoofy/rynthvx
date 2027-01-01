@@ -181,13 +181,14 @@ impl<'a> F0Stage<'a> {
             .iter()
             .enumerate()
             .map(|(index, note)| {
+                let rap = note.performance.mode == crate::model::NoteMode::Rap;
                 let mut modulation = NoteModulation {
                     frames: frontend::frame_count(note)?,
                     kind: note.kind,
                     flag: note.flag,
                     pitch_seed: pitch_seeds.and_then(|seeds| seeds[index]),
-                    pitch_center: note.performance.r_intonation,
-                    pitch_motion: note.performance.r_tone,
+                    pitch_center: note.performance.r_intonation.filter(|_| rap),
+                    pitch_motion: note.performance.r_tone.filter(|_| rap),
                     ..NoteModulation::default()
                 };
                 if let Some(controls) = expression::expression_controls(

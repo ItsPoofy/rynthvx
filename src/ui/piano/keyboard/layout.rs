@@ -28,18 +28,20 @@ pub(super) struct Key {
 
 pub(super) struct KeyboardLayout {
     pub rect: Rect,
+    chromatic: bool,
     white: Vec<Key>,
     black: Vec<Key>,
 }
 
 impl KeyboardLayout {
-    pub fn new(all: Rect, canvas: Rect, top_pitch: f32, row_height: f32) -> Self {
+    pub fn new(all: Rect, canvas: Rect, top_pitch: f32, row_height: f32, chromatic: bool) -> Self {
         let rect = Rect::from_min_max(
             pos2(all.left(), canvas.top()),
             pos2(canvas.left(), canvas.bottom()),
         );
         let mut keyboard = Self {
             rect,
+            chromatic,
             white: Vec::new(),
             black: Vec::new(),
         };
@@ -49,7 +51,9 @@ impl KeyboardLayout {
             let pitch = top_pitch.floor() as i32 - row;
             let y = canvas.top() + (top_pitch - pitch as f32) * row_height;
             let index = white_index(pitch);
-            let key = if let Some(index) = index {
+            let key = if chromatic {
+                Rect::from_min_size(pos2(all.left(), y), vec2(rect.width(), row_height))
+            } else if let Some(index) = index {
 
                 let octave_c = pitch.div_euclid(12) * 12;
                 let bottom = canvas.top() + (top_pitch - octave_c as f32 + 1.0) * row_height
@@ -59,7 +63,7 @@ impl KeyboardLayout {
                     pos2(canvas.left(), bottom),
                 )
             } else {
-                Rect::from_min_size(pos2(all.left(), y + 0.5), vec2(22.0, row_height - 1.0))
+                Rect::from_min_size(pos2(all.left(), y + 0.5), vec2(25.0, row_height - 1.0))
             };
             let key = Key {
                 pitch,
@@ -102,6 +106,18 @@ impl KeyboardLayout {
                 normal
             }
         };
+        if self.chromatic {
+            for (keys, normal, black) in [(&self.white, tokens().white_key, false), (&self.black, tokens().black_key, true)] {
+                for key in keys {
+                    painter.rect_filled(key.rect, 0, fill(key, normal));
+                    if !black && white_index(key.pitch - 1).is_some() {
+                        painter.hline(key.rect.x_range(), key.rect.bottom(), Stroke::new(1.0, tokens().white_key_edge));
+                    }
+                    decoration.draw(&painter, key, black, CornerRadius::ZERO);
+                }
+            }
+            return;
+        }
         for key in &self.white {
             painter.rect_filled(key.rect, 2, fill(key, tokens().white_key));
             decoration.draw(&painter, key, false, CornerRadius::same(2));

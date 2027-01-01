@@ -20,13 +20,10 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, canvas: Rect, groups: &[SceneGrou
     let colors = TrackColors::new(app.editor.current_track());
     let idle_color = colors.accent.lerp_to_gamma(CANVAS(), 0.30);
     for group in groups {
-        for note in &group.notes {
-            let Ok(takes) = TakeSet::from_extra(&note.extra) else {
+        for index in group.indices(app, canvas, canvas.left(), canvas.right()) {
+            let Some(note) = group.model(&app.editor.project).and_then(|g| g.notes.get(index)) else {
                 continue;
             };
-            if takes.takes.len() < 2 {
-                continue;
-            }
             let Some(note_rect) = visible_note_rect(
                 note,
                 &group.reference,
@@ -37,6 +34,9 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, canvas: Rect, groups: &[SceneGrou
             ) else {
                 continue;
             };
+            let Ok(takes) = TakeSet::from_extra(&note.extra) else { continue; };
+            if takes.takes.len() < 2 { continue; }
+            let note_id = note.id;
             let text = if takes.active_take_id == 0 {
                 String::new()
             } else {
@@ -58,7 +58,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, canvas: Rect, groups: &[SceneGrou
             }
             let response = ui.interact(
                 clipped,
-                Id::new(("note-retake", group.reference.id, note.id)),
+                Id::new(("note-retake", group.reference.id, note_id)),
                 Sense::click_and_drag(),
             );
             let color = if response.hovered() || response.is_pointer_button_down_on() {
@@ -70,7 +70,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, canvas: Rect, groups: &[SceneGrou
             let mut child = crate::ui::child(
                 ui,
                 clipped,
-                ("note-retake-icon", group.reference.id, note.id),
+                ("note-retake-icon", group.reference.id, note_id),
             );
             child.set_clip_rect(clipped);
             Icon::Retake.paint(
@@ -84,14 +84,14 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, canvas: Rect, groups: &[SceneGrou
                 color,
             );
             let selection = RetakeSelection::from_set(&takes);
-            Popup::menu(&response).width(220.0).show(|ui| {
+            Popup::menu(&response).style(crate::ui::chrome::menu_style).width(260.0).show(|ui| {
                 retakes::choices_at(
                     app,
                     ui,
                     &selection,
                     Target::Note {
                         reference: &group.reference,
-                        id: note.id,
+                        id: note_id,
                     },
                 );
             });

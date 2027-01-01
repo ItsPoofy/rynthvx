@@ -1,15 +1,12 @@
 use super::App;
 use crate::{model::PitchControl,synthesis::voice::VoiceFamily};
-use rynthv::clipboard::{self,Content};
+use rynthv::clipboard::Content;
 
 impl App {
-    pub(crate) fn paste_text(&mut self,text:&str,at:i64)->Result<usize,String> {
-        self.paste_content(clipboard::read(text)?,at)
-    }
-
     pub(crate) fn paste_content(&mut self,data:Content,at:i64)->Result<usize,String> {
         let runtime=&self.synthesis;
-        self.editor.paste_content_checked(data,at,&|editor,data,at| {
+        let linked=self.preferences.paste_options(self.editor.current_track().is_instrument()).linked();
+        self.editor.paste_content_checked(data,at,linked,&|editor,data,at| {
             let point=data.pitch_controls.iter().any(|control|matches!(control,PitchControl::Point(_)));
             let has=|key:&str|data.parameters.get(key).is_some_and(|curve|!curve.points.is_empty());
             if !point&&!has("toneShift")&&!has("voicing") {return Ok(());}

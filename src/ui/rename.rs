@@ -42,7 +42,7 @@ pub fn show(app: &mut App, ctx: &Context) {
     let mut close = false;
     Modal::new(Id::new("rename")).show(ctx, |ui| {
         ui.heading(crate::i18n::t("重命名音符组"));
-        let response = ui.add(TextEdit::singleline(&mut rename.text).desired_width(260.0));
+        let response = ui.add(crate::ui::text_field(&mut rename.text).desired_width(260.0));
         if rename.focus {
             response.request_focus();
             rename.focus = false;

@@ -80,12 +80,15 @@ impl StdVoice {
             _=>return Err(VoiceError::new("Unknown STD generation")),
         };
         let settings=crate::synthesis::settings::SynthesisSettings::load().map_err(VoiceError::new)?;
+        let database_id=format!("{}-std:{}",profile.generation,profile.id);
+        let (path_root,_)=settings.require_voice_phonemes(&database_id,resources.family(),VoiceRevision::release(profile.revision))
+            .map_err(VoiceError::new)?;
         match &mut resources {
-            StdResources::R1{language_directory,..}=>*language_directory=settings.require_phoneme_directory(crate::synthesis::settings::PhonemeVersion::R1Std).map_err(VoiceError::new)?.to_owned(),
-            StdResources::R2{classifier_directory,..}=>*classifier_directory=settings.require_phoneme_directory(crate::synthesis::settings::PhonemeVersion::R2Std).map_err(VoiceError::new)?.to_owned(),
+            StdResources::R1{language_directory,..}=>*language_directory=path_root.to_owned(),
+            StdResources::R2{classifier_directory,..}=>*classifier_directory=path_root.to_owned(),
         }
         let family=resources.family();
-        Ok(Self {profile:path,database_id:format!("{}-std:{}",profile.generation,profile.id),
+        Ok(Self {profile:path,database_id,
             configuration:VoiceConfiguration::standard(family,profile.name,profile.revision.to_string(),profile.vendor,profile.language),resources})
     }
 

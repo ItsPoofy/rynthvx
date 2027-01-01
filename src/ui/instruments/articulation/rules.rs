@@ -24,14 +24,14 @@ pub(super) const BUTTONS: &[Toggle] = &[
     toggle!(Accent, "Strong attack"),
     toggle!(Slur, "Smooth, connected"),
     toggle!(Portamento, ""),
-    toggle!(Tremolo, "Rapid repeats"),
-    toggle!(Breath, "Long rest before note"),
-    toggle!(Harmonics, "Harmonic overtone"),
+    toggle!(Tremolo, "Repeat the note rapidly"),
+    toggle!(Breath, "Pause briefly before the note"),
+    toggle!(Harmonics, "Sound only the overtones"),
     toggle!(Scoop, ""),
     toggle!(Doit, ""),
-    toggle!(Fall, ""),
+    toggle!(Fall, "Lower pitch at the end of the note"),
     toggle!(Stopped, ""),
-    toggle!(Trill, ""),
+    toggle!(Trill, "Rapidly alternate between two notes"),
 ];
 
 pub(super) struct Technique {

@@ -8,7 +8,8 @@ use eframe::egui::{
 #[derive(Clone)]
 struct Entry {
     text: String,
-    source: u64,
+    version: u64,
+    changed: bool,
     focus: bool,
     frame: u64,
 }
@@ -17,24 +18,40 @@ pub(super) fn show(
     ui: &mut Ui,
     id: Id,
     rect: Rect,
-    source: f64,
+    label: &str,
+    version: u64,
     value: f64,
     range: Range,
     format: &dyn Fn(f64) -> String,
-    suffix: &str,
+    mixed: bool,
     visible: bool,
+    hover: bool,
 ) -> Option<f64> {
     let response = ui.interact(rect, id.with("value"), Sense::click());
+    response.widget_info(|| {
+        let text = if mixed { crate::i18n::t("多个值").to_owned() } else { format(value) };
+        let name = if label.is_empty() { text } else { format!("{label} {text}") };
+        WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), name)
+    });
     let input = id.with("input");
     let frame = ui.ctx().cumulative_frame_nr();
     let mut entry = ui
         .ctx()
         .data(|d| d.get_temp::<Entry>(input))
-        .filter(|e| ui.is_enabled() && e.source == source.to_bits() && e.frame + 1 >= frame);
-    if ui.is_enabled() && response.double_clicked() {
+        .filter(|e| ui.is_enabled() && e.version == version && e.frame + 1 >= frame);
+    let activate = crate::ui::double_click(&response)
+        || response.clicked() && !response.clicked_by(PointerButton::Primary);
+    if entry.is_none()
+        && hover
+        && !Popup::is_any_open(ui.ctx())
+        && let Some(text) = crate::ui::typed_number(ui)
+    {
+        entry = Some(Entry { text, version, changed: true, focus: true, frame });
+    } else if ui.is_enabled() && activate && entry.is_none() {
         entry = Some(Entry {
-            text: value.to_string(),
-            source: source.to_bits(),
+            text: if mixed { String::new() } else { range.text(value) },
+            changed: false,
+            version,
             focus: true,
             frame,
         });
@@ -42,37 +59,49 @@ pub(super) fn show(
     let mut result = None;
     if let Some(mut entry) = entry {
         let mut child = crate::ui::child(ui, rect, id.with("entry-area"));
-        let edit = child.add_sized(
-            rect.size(),
-            TextEdit::singleline(&mut entry.text)
-                .id(input)
-                .font(FontId::proportional(12.))
-                .horizontal_align(Align::RIGHT)
-                .vertical_align(Align::Center)
-                .margin(vec2(2., 0.))
-                .char_limit(24),
-        );
-        if entry.focus {
+        let edit = child
+            .add_sized(
+                rect.size(),
+                crate::ui::number_editor(&mut entry.text)
+                    .id(input)
+                    .font(FontId::proportional(12.))
+                    .horizontal_align(Align::RIGHT)
+                    .vertical_align(Align::Center)
+                    .margin(vec2(2., 0.))
+                    .char_limit(24),
+            )
+            .labelled_by(response.id);
+        let opened = entry.focus;
+        if opened {
             edit.request_focus();
             if let Some(mut state) = TextEdit::load_state(ui.ctx(), input) {
-                state.cursor.set_char_range(Some(CCursorRange::two(
-                    CCursor::new(0),
-                    CCursor::new(entry.text.chars().count()),
-                )));
+                let end = CCursor::new(entry.text.chars().count());
+                state.cursor.set_char_range(Some(if entry.changed {
+                    CCursorRange::one(end)
+                } else {
+                    CCursorRange::two(CCursor::new(0), end)
+                }));
                 state.store(ui.ctx(), input);
             }
             entry.focus = false;
             ui.ctx().request_repaint();
         }
-        let escape = ui.input(|i| i.key_pressed(Key::Escape));
-        if escape || ui.input(|i| i.key_pressed(Key::Enter)) || edit.lost_focus() {
+        entry.changed |= edit.changed();
+        let escape = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+        let tab = ui.input(|i| {
+            i.key_pressed(Key::Tab) && !i.modifiers.ctrl && !i.modifiers.command && !i.modifiers.alt
+        });
+        if !opened && (escape || tab || ui.input(|i| i.key_pressed(Key::Enter)) || edit.lost_focus()) {
             if !escape
-                && let Ok(number) = entry.text.trim().parse::<f64>()
+                && entry.changed
+                && let Ok(number) = entry.text.trim().replace(',', ".").parse::<f64>()
                 && number.is_finite()
             {
                 result = Some(range.quantize(number));
             }
-            edit.surrender_focus();
+            if !tab {
+                edit.surrender_focus();
+            }
             ui.ctx().data_mut(|d| d.remove::<Entry>(input));
         } else {
             entry.frame = frame;
@@ -80,11 +109,11 @@ pub(super) fn show(
         }
     } else {
         ui.ctx().data_mut(|d| d.remove::<Entry>(input));
-        if visible || response.hovered() {
+        if !mixed && (visible || response.hovered()) {
             ui.painter().text(
                 rect.right_center(),
                 Align2::RIGHT_CENTER,
-                format!("{}{suffix}", format(value)),
+                format(value),
                 FontId::proportional(12.),
                 MUTED(),
             );

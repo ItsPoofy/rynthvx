@@ -31,12 +31,9 @@ pub fn shortcuts(app: &mut App, ctx: &Context) -> bool {
         chosen
     });
     if let Some((_, _, name)) = chosen {
-        let selection = Selection::read(app);
-        if name=="Clear" && selection.editable {
-            super::super::controls::edit_notes(app,crate::i18n::t("Articulation"),|note| {
-                note.attributes.remove("articulations");
-                note.attributes.insert("articulationsFixed".into(),true.into());
-            });
+        let selection = Selection::read(app,ctx);
+        if name=="Clear" {
+            selection.clear(app);
         } else if selection.shown(name) {selection.toggle(app,name);}
         true
     } else {

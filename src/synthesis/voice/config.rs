@@ -82,7 +82,7 @@ impl VoiceConfiguration {
         let model_version = match fields.remove("model-version").as_deref() {
             None | Some("1") => 1,
             Some("2") => 2,
-            _ => return Err(VoiceError::new("Unsupported voice model-version")),
+            Some(version) => return Err(VoiceError::incompatible_model(format!("Unsupported voice model-version: {version}"))),
         };
         let name = take(&mut fields, "name")?;
         let version = take(&mut fields, "version")?;
@@ -160,7 +160,7 @@ impl VoiceConfiguration {
             ));
         }
         if take(&mut fields, "f0model-configs")? != "_ _ _ _ _ _ _ _" {
-            return Err(VoiceError::new("暂不支持该 SV1 声库的自定义 F0 模型配置"));
+            return Err(VoiceError::incompatible_model("暂不支持该 SV1 声库的自定义 F0 模型配置"));
         }
         let name = take(&mut fields, ".name")?;
         let version = take(&mut fields, ".version")?;

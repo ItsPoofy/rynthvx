@@ -43,7 +43,7 @@ impl AnchorGesture {
     }
 }
 
-pub(super) fn start(app: &mut App, ui: &Ui, canvas: Rect) {
+pub(super) fn start(app: &mut App, ui: &Ui, canvas: Rect, additive: bool) {
     if app.gesture.is_some() || app.editor.is_editing() {
         return;
     }
@@ -66,7 +66,6 @@ pub(super) fn start(app: &mut App, ui: &Ui, canvas: Rect) {
             .map(|(handle, _)| handle)
     });
     let hit = geometry::hit(app, canvas, &reference, origin);
-    let additive = ui.input(|input| input.modifiers.ctrl || input.modifiers.shift);
     let move_selection = handle.is_some()
         || hit.is_some()
         || (!additive && bounds.is_some_and(|rect| rect.contains(origin)));
@@ -147,7 +146,7 @@ pub(super) fn update(app: &mut App, ui: &Ui, canvas: Rect) {
             ));
             let mut selected = gesture.selected.clone();
             if app.editor.group().is_some() {
-                for control in &super::controls(app) {
+                for control in super::controls(app).iter() {
                     if geometry::intersects(app, canvas, &gesture.reference, control, rect)
                         && let Some(id) = id(control)
                     {
@@ -241,10 +240,12 @@ pub(super) fn extract_selection(app: &mut App, ui: &Ui, canvas: Rect) {
     if points.is_empty() || !super::can_add_points(app) {
         return;
     }
-    let ids = points
-        .iter()
-        .map(|point| point.id.clone())
-        .collect::<Vec<_>>();
-    app.piano_anchor.candidates.extend(points);
-    app.piano_anchor.ids.extend(ids);
+    app.piano_anchor.ids.extend(points.iter().map(|p| p.id.clone()));
+    if app.editor.current_track().is_instrument() {
+        app.piano_anchor.candidates.extend(points);
+    } else {
+        app.editor.begin(crate::i18n::t("创建音高控制点"));
+        app.editor.group_mut().unwrap().pitch_controls.extend(points.into_iter().map(PitchControl::Point));
+        app.editor.finish();
+    }
 }

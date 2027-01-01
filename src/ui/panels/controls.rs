@@ -1,37 +1,69 @@
 use crate::ui::{icons::Icon, theme::*};
 use eframe::egui::*;
 
+pub(crate) fn constrain(ui: &mut Ui) {
+    let mut clip = ui.clip_rect();
+    clip.min.x = clip.left().max(ui.max_rect().left());
+    clip.max.x = clip.right().min(ui.max_rect().right());
+    let width = ui.available_width().min(clip.width()).max(1.);
+    ui.set_clip_rect(clip);
+    ui.set_width(width);
+    ui.style_mut().wrap_mode = Some(TextWrapMode::Wrap);
+    ui.spacing_mut().combo_width = width;
+    ui.spacing_mut().text_edit_width = width;
+}
+
 pub(crate) fn padded(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     Frame::new().inner_margin(16).show(ui, |ui| {
-        ui.set_width(ui.available_width());
+        constrain(ui);
         ui.spacing_mut().item_spacing.y = 12.0;
         content(ui);
     });
 }
 
 pub(crate) fn section(ui: &mut Ui, title: &str, content: impl FnOnce(&mut Ui)) {
-    ui.painter().hline(
-        ui.available_rect_before_wrap().x_range(),
-        ui.next_widget_position().y,
-        Stroke::new(1.0, EDGE()),
-    );
-    padded(ui, |ui| {
-        CollapsingHeader::new(RichText::new(title).font(section_title_font()))
-            .id_salt(("property-section", title))
-            .default_open(true)
-            .show_unindented(ui, |ui| {
-                ui.set_width(ui.available_width());
-                content(ui);
-            });
+    section_with_action(ui,title,None,content)
+}
+
+pub(crate) fn section_with_action(ui:&mut Ui,title:&str,action:Option<fn(&mut Ui)>,content:impl FnOnce(&mut Ui)) {
+    section_body(ui,title,action,23,content)
+}
+
+pub(super) fn section_body(ui:&mut Ui,title:&str,action:Option<fn(&mut Ui)>,bottom:i8,content:impl FnOnce(&mut Ui)) {
+    let id=ui.make_persistent_id(("section",title));
+    let mut state=collapsing_header::CollapsingState::load_with_default_open(ui.ctx(),id,true);
+    let width = ui.available_width().min(ui.clip_rect().width());
+    let padding = if action.is_some() { 96. } else { 56. };
+    let text = ui.painter().layout(title.into(), section_title_font(), TEXT(), (width - padding).max(1.));
+    let (rect, _) = ui.allocate_exact_size(vec2(width, (text.size().y + 12.).max(39.)), Sense::hover());
+    ui.painter().hline(rect.x_range(),rect.top()+0.5,Stroke::new(1.,EDGE()));
+    let mut button=rect;
+    if let Some(action)=action {
+        let menu=Rect::from_center_size(rect.right_center()-vec2(34.,0.),vec2(32.,24.));
+        button.max.x=menu.left()-3.;
+        action(&mut crate::ui::child(ui,menu,id.with("action")));
+    }
+    let response=ui.interact(button,id.with("toggle"),Sense::click());
+    response.widget_info(||WidgetInfo::selected(WidgetType::Button,ui.is_enabled(),state.is_open(),title));
+    if response.clicked(){ state.toggle(ui); }
+    let label=button.left_center()+vec2(38.,0.);
+    let arrow=if state.is_open(){Icon::ComboDown}else{Icon::ChevronRight};
+    arrow.paint(ui,Rect::from_center_size(button.left_center()+vec2(24.,0.),Vec2::splat(11.)),
+        if response.hovered(){TEXT()}else{MUTED()});
+    ui.painter().galley(label - vec2(0., text.size().y * 0.5), text, TEXT());
+    state.show_body_unindented(ui,|ui| {
+        Frame::new().inner_margin(Margin{left:18,right:18,top:0,bottom}).show(ui,|ui|{
+            constrain(ui);
+            ui.spacing_mut().item_spacing.y=8.;
+            content(ui);
+        });
     });
 }
 
 pub(crate) fn field(ui: &mut Ui, text: &mut String) -> Response {
     ui.add_sized(
         vec2(ui.available_width(), 28.0),
-        TextEdit::singleline(text)
-            .vertical_align(Align::Center)
-            .margin(vec2(7.0, 5.0))
+        crate::ui::text_field(text)
             .background_color(BORDER()),
     )
 }
@@ -58,7 +90,7 @@ pub(super) fn combo<T: PartialEq + Clone>(
         .iter()
         .find(|(v, _)| v == value)
         .map_or(crate::i18n::t("未支持的值"), |(_, label)| *label);
-    ComboBox::from_id_salt(id)
+    ComboBox::from_id_salt(id).icon(chevron)
         .width(ui.available_width())
         .selected_text(label)
         .show_ui(ui, |ui| {
@@ -93,7 +125,7 @@ pub(crate) fn disabled_field(ui: &mut Ui, value: &str, dropdown: bool, reason: &
             TEXT(),
         );
     if dropdown {
-        Icon::ChevronDown.paint(
+        Icon::ComboDown.paint(
             ui,
             Rect::from_center_size(rect.right_center() - vec2(17.0, 0.0), Vec2::splat(12.0)),
             MUTED(),
@@ -103,4 +135,10 @@ pub(crate) fn disabled_field(ui: &mut Ui, value: &str, dropdown: bool, reason: &
     response
         .on_hover_cursor(CursorIcon::NotAllowed)
         .on_hover_text(crate::i18n::message(reason));
+}
+
+pub(crate) fn chevron(ui:&eframe::egui::Ui, rect:eframe::egui::Rect,
+    visuals:&eframe::egui::style::WidgetVisuals, _open:bool)
+{
+    crate::ui::icons::Icon::ComboDown.paint(ui,rect,visuals.fg_stroke.color);
 }

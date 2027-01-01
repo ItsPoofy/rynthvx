@@ -25,7 +25,7 @@ impl Column {
     pub fn label(self) -> &'static str {
         match self {
             Self::Editor => crate::i18n::t("编辑器"),
-            Self::Voice => crate::i18n::t("Voice"),
+            Self::Voice => crate::i18n::t("歌声"),
             Self::Note => crate::i18n::t("音符"),
             Self::Dictionary => crate::i18n::t("词典"),
             Self::Render => crate::i18n::t("Render"),
@@ -87,11 +87,19 @@ pub struct Viewport {
 pub struct ViewState {
     #[serde(skip)]
     timeline_revision: Option<(crate::model::EntityId, u64)>,
+    #[serde(skip)]
+    pub center_pitch: Option<i32>,
+    #[serde(skip)]
+    pub piano_span: Option<f32>,
+    #[serde(skip)]
+    pub opening_note: Option<f64>,
     pub columns: Vec<Column>,
     #[serde(skip)]
     pub auto_hidden: std::collections::HashSet<Column>,
     #[serde(skip)]
     pub focused_panel: Option<Column>,
+    #[serde(skip)]
+    pub sidebar_focus: bool,
     #[serde(default="panel_order")]
     pub panel_order: Vec<Column>,
     pub panel_width: f32,
@@ -103,6 +111,12 @@ pub struct ViewState {
     pub top_pitch: f32,
     pub row_height: f32,
     pub grid: i32,
+    #[serde(default)]
+    pub auto_grid: bool,
+    #[serde(default="quarter")]
+    pub arrangement_grid: i32,
+    #[serde(default)]
+    pub arrangement_triplet: bool,
     pub triplet: bool,
     pub snap: bool,
     pub scale: ScaleDisplay,
@@ -113,22 +127,28 @@ pub struct ViewState {
     #[serde(default="dock_position")]
     pub instrument_dock: [f32; 2],
 }
+fn quarter()->i32 {4}
+
 impl Default for ViewState {
     fn default() -> Self {
         Self {
             timeline_revision: None,
-            columns: vec![Column::Editor],
+            center_pitch: Some(60),
+            piano_span: None,
+            opening_note: None,
+            columns: vec![Column::Voice, Column::Editor, Column::Render],
             auto_hidden: Default::default(),
             focused_panel: None,
+            sidebar_focus: false,
             panel_order: panel_order(),
-            panel_width: 234.0,
+            panel_width: 236.0,
             arrangement_first: true,
-            arrangement_height: 264.0,
+            arrangement_height: 255.0,
             arrangement_collapsed: false,
             piano: Viewport {
                 min_start: 0.0,
                 start: 0.0,
-                beat_width: 160.0,
+                beat_width: 80.0,
             },
             arrangement: Viewport {
                 min_start: 0.0,
@@ -137,7 +157,10 @@ impl Default for ViewState {
             },
             top_pitch: 74.0,
             row_height: 24.0,
-            grid: 16,
+            grid: 32,
+            auto_grid: false,
+            arrangement_grid: quarter(),
+            arrangement_triplet: false,
             triplet: false,
             snap: true,
             scale: ScaleDisplay::default(),
@@ -145,13 +168,24 @@ impl Default for ViewState {
                 visible: false,
                 ..Lane::new()
             }],
-            phonemes: false,
+            phonemes: true,
             instrument_lanes: Default::default(),
             instrument_dock: dock_position(),
         }
     }
 }
 impl ViewState {
+    pub fn initial(instrument: bool) -> Self {
+        let mut view = Self::default();
+        if instrument {
+            view.panel_width = 244.;
+            view.arrangement_height = 259.5;
+            view.piano.beat_width = 100.;
+            view.row_height = 16.;
+        }
+        view
+    }
+
     pub fn sync_timeline_bounds(&mut self, editor: &crate::editor::Editor) {
         let revision = (editor.instance, editor.revision);
         if self.timeline_revision == Some(revision) {
@@ -195,7 +229,19 @@ impl ViewState {
         }
     }
     pub fn step(&self) -> f64 {
-        4.0 / self.grid as f64 * if self.triplet { 2.0 / 3.0 } else { 1.0 }
+        if self.auto_grid {
+            let levels=(f64::from(self.piano.beat_width)/8.).log2().floor().clamp(0.,5.) as i32;
+            2f64.powi(-levels)
+        } else {
+            4. / self.grid as f64 * if self.triplet { 2. / 3. } else { 1. }
+        }
+    }
+    pub fn arrangement_step(&self)->Option<f64> {
+        (self.arrangement_grid!=0).then(||4./self.arrangement_grid as f64 *
+            if self.arrangement_triplet {2./3.}else{1.})
+    }
+    pub fn snap_arrangement(&self,beat:f64)->f64 {
+        self.arrangement_step().map_or(beat,|step|(beat/step).round()*step)
     }
     pub fn snap_beat(&self, beat: f64) -> f64 {
         if self.snap {
@@ -235,6 +281,7 @@ impl ViewState {
             && self.row_height.is_finite()
             && (8.0..=48.0).contains(&self.row_height)
             && [4, 8, 16, 32, 64, 128].contains(&self.grid)
+            && [0, 4, 8, 16, 32, 64, 128].contains(&self.arrangement_grid)
             && self.lanes.len() <= 16
             && self.instrument_lanes.valid()
             && self.instrument_dock.iter().all(|v|v.is_finite() && (0.0..=1.0).contains(v))
@@ -247,9 +294,9 @@ impl ViewState {
     }
 }
 fn panel_order()->Vec<Column> {
-    vec![Column::Editor,Column::Voice,Column::Note,Column::Dictionary,Column::Effects,Column::Render,Column::Script]
+    vec![Column::Voice, Column::Editor, Column::Note, Column::Dictionary, Column::Effects, Column::Render, Column::Script]
 }
-fn dock_position()->[f32;2] {[0.5,0.94]}
+pub(super) fn dock_position()->[f32;2] {[0.5,0.94]}
 #[derive(Clone, Copy)]
 pub enum DragPayload {
     Column(Column),

@@ -134,6 +134,14 @@ pub struct Entry {
     pub name: String,
     #[serde(default)]
     pub vendor: String,
+    #[serde(skip)]
+    pub category: Option<String>,
+    #[serde(skip)]
+    pub recommended_range: Option<String>,
+    #[serde(skip)]
+    localized_names: std::collections::BTreeMap<String,String>,
+    #[serde(skip)]
+    localized_vendors: std::collections::BTreeMap<String,String>,
     pub main: PathBuf,
     pub auxiliary: Option<PathBuf>,
     pub pitch_range: Option<[i32; 2]>,
@@ -155,10 +163,34 @@ pub struct Entry {
     pub auxiliary_articulations: Vec<String>,
 }
 
+impl Entry {
+    pub fn localized_name(&self) -> &str {
+        self.localized_names.get(crate::i18n::language().key())
+            .map_or_else(||crate::i18n::t(&self.name),String::as_str)
+    }
+
+    pub fn localized_vendor(&self) -> &str {
+        self.localized_vendors.get(crate::i18n::language().key())
+            .map_or(self.vendor.as_str(),String::as_str)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct UnavailableRevision {
     pub selection: InstrumentSelection,
+    #[serde(skip)]
+    pub directory: PathBuf,
     pub errors: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    model_error: Option<usize>,
+}
+
+impl UnavailableRevision {
+    pub fn incompatible_model(&self) -> Option<&str> {
+        self.model_error.and_then(|index| self.errors.get(index)).map(String::as_str)
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -166,6 +198,13 @@ pub struct Catalog {
     pub entries: Vec<Entry>,
     pub warnings: Vec<String>,
     pub unavailable: Vec<UnavailableRevision>,
+}
+
+impl Catalog {
+    pub fn incompatible_model(&self, selection: &InstrumentSelection) -> Option<&str> {
+        self.unavailable.iter().filter(|e| e.selection == *selection)
+            .find_map(UnavailableRevision::incompatible_model)
+    }
 }
 pub mod articulation;
 mod vibrato;

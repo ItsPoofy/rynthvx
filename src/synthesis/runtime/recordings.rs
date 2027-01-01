@@ -3,6 +3,37 @@ use crate::{model::Project, synthesis::audio::PlaybackSource};
 use std::sync::Arc;
 
 impl Runtime {
+    pub fn track_meter(&self, track: u64, position: f64) -> [f32; 2] {
+        if !self.desired_playing || self.recording_error.is_some() || !position.is_finite() || position <= 0.0 {
+            return [0.0; 2];
+        }
+        const WINDOW: usize = 512;
+        let end = (position * 48_000.0).round() as usize;
+        let start = end.saturating_sub(WINDOW);
+        let mut buffer = [[0.0; 2]; WINDOW];
+        let window = &mut buffer[..end-start];
+        if let Some(layer) = self.morph_meter_layer(track).or_else(|| self.effects.meter_layer(track)) {
+            layer.add_to_meter(start, window);
+        } else if self.instruments.mixer.tracks.contains_key(&track) {
+            let layers = &self.recordings.layers;
+            let first = layers.partition_point(|layer| !self.instruments.mixer.tracks.contains_key(&layer.track_id)
+                || layer.track_id < track || layer.track_id == track && layer.end_frame() <= start);
+            for layer in layers[first..].iter().take_while(|l| l.track_id == track && l.start_frame < end as i64) {
+                layer.add_to_meter(start, window);
+            }
+        } else {
+            for source in self.voices.values().filter_map(|v| v.live.as_deref()) {
+                source.add_to_meter(track, start, window);
+            }
+            for layer in self.recordings.layers.iter()
+                .take_while(|l| !self.instruments.mixer.tracks.contains_key(&l.track_id))
+                .filter(|l| l.track_id == track) {
+                layer.add_to_meter(start, window);
+            }
+        }
+        window.iter().fold([0.0_f32; 2], |p, v| [p[0].max(v[0].abs()), p[1].max(v[1].abs())])
+    }
+
     pub(super) fn prepare_recordings(&mut self, project: &Project) {
         match mixer::recordings(project, &self.instrumentals, &self.solo_tracks) {
             Ok(mut mix) => {

@@ -218,7 +218,9 @@ impl OwnerInput {
         let mut track_options = synthesis_extensions(&track.extra);
 
         track_options.remove("renderEnabled");
-        let mut notes=group.notes.iter().map(NoteInput::from).collect::<Vec<_>>();
+        let mut notes = group.notes.iter()
+            .filter(|note| reference.note_range(note).is_some())
+            .map(NoteInput::from).collect::<Vec<_>>();
         if project.extra.get("instantModeEnabled").and_then(Value::as_bool) == Some(false) {
             for note in &mut notes {
                 note.extensions.entry("instantMode".into()).or_insert(Value::Bool(false));
@@ -261,28 +263,20 @@ impl OwnerInput {
     }
 
     pub fn coverage(&self) -> Option<Coverage> {
-        let issues=super::note_issues::for_input(self);
-        if !self.notes.iter().any(|note|!issues.contains_key(&note.id)
-            && note.attributes.get("muted").and_then(Value::as_bool)!=Some(true)) {return None;}
-        if self.sample_rate == 0 {
-            return None;
+        if self.sample_rate == 0 { return None; }
+        let issues = super::note_issues::for_input(self);
+        let mut span = None::<(i64, i64)>;
+        for note in &self.notes {
+            if issues.contains_key(&note.id) || note.attributes.get("muted").and_then(Value::as_bool) == Some(true) {
+                continue;
+            }
+            let Some(start) = note.onset.0.checked_add(self.content_offset.0) else { continue };
+            let Some(end) = start.checked_add(note.duration) else { continue };
+            if start.max(self.visible_begin.0) >= end.min(self.visible_end.map_or(i64::MAX, |v| v.0)) { continue; }
+            span = Some(span.map_or((start,end), |(a,b)| (a.min(start), b.max(end))));
         }
-        let note_ends: Vec<_> = self
-            .notes
-            .iter()
-            .filter(|note| note.attributes.get("muted").and_then(Value::as_bool) != Some(true))
-            .filter_map(|note| {
-                let start = note.onset.0.checked_add(self.content_offset.0)?;
-                let end = start.checked_add(note.duration)?;
-                (end > self.visible_begin.0 && self.visible_end.is_none_or(|limit| start < limit.0))
-                    .then_some(end)
-            })
-            .collect();
-        let last_note = *note_ends.iter().max()?;
+        let (first_note, last_note) = span?;
         let (publication_begin, publication_end) = self.publication_bounds();
-        let first_note = self.notes.iter().filter(|n| n.attributes.get("muted").and_then(Value::as_bool)!=Some(true))
-            .filter_map(|n|n.onset.0.checked_add(self.content_offset.0)).min()?;
-
         let first_seconds = self.tempo.seconds_at(GlobalBlick(first_note));
         let context_start = ((first_seconds-0.5)/0.005/8.0).floor()*0.005*8.0;
         let start = if publication_begin.0 == 0 {

@@ -50,9 +50,12 @@ pub(super) fn database_id(path: &Path) -> Result<String> {
 }
 
 pub(super) fn describe(archive: &mut NofsArchive) -> Result<Description> {
+    Ok(Description { configuration: configuration(archive)?, models: models(archive)? })
+}
+
+pub(super) fn configuration(archive: &mut NofsArchive) -> Result<VoiceConfiguration> {
     let mut metadata = BTreeMap::new();
     let mut metadata_bytes = 0usize;
-    let mut models = BTreeMap::new();
     for index in 0..archive.records.len() {
         let key = archive.records[index].key.clone();
         if key.starts_with(b".") || key == b"f0model-configs" {
@@ -65,16 +68,26 @@ pub(super) fn describe(archive: &mut NofsArchive) -> Result<Description> {
                 String::from_utf8(value)
                     .map_err(|_| VoiceError::new("SV1 public metadata value is not UTF-8"))?,
             );
-        } else if key == b"f0model-dds" || model_key(&key) {
+        }
+    }
+    VoiceConfiguration::from_nofs(metadata)
+}
+
+pub(super) fn models(archive: &mut NofsArchive) -> Result<Vec<(usize, &'static str)>> {
+    let mut models = BTreeMap::new();
+    for index in 0..archive.records.len() {
+        let key = &archive.records[index].key;
+        let is_f0 = key.as_slice() == b"f0model-dds";
+        if is_f0 || model_key(key) {
             let header = archive.prefix(index, 28)?;
-            let role = match embedded::root_type(&header)? {
+            let role = match embedded::root_type(&header).map_err(|error| VoiceError::incompatible_model(error.message))? {
                 types::DURATION_TYPE_ID => "duration",
                 types::F0_WRAPPER_TYPE_ID => "f0",
                 types::TIMBRE_TYPE_ID => "timbre",
                 types::VOCODER_TYPE_ID => "vocoder",
-                _ => return Err(VoiceError::new("不支持的 SV1 模型类型")),
+                _ => return Err(VoiceError::incompatible_model("不支持的 SV1 模型类型")),
             };
-            if (key == b"f0model-dds") != (role == "f0") || models.insert(role, index).is_some() {
+            if is_f0 != (role == "f0") || models.insert(role, index).is_some() {
                 return Err(VoiceError::new(
                     "SV1 model resources have ambiguous stage roles",
                 ));
@@ -91,13 +104,7 @@ pub(super) fn describe(archive: &mut NofsArchive) -> Result<Description> {
             missing.join("、")
         )));
     }
-    Ok(Description {
-        configuration: VoiceConfiguration::from_nofs(metadata)?,
-        models: models
-            .into_iter()
-            .map(|(role, index)| (index, role))
-            .collect(),
-    })
+    Ok(models.into_iter().map(|(role, index)| (index, role)).collect())
 }
 
 fn model_key(key: &[u8]) -> bool {

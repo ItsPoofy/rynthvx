@@ -1,12 +1,20 @@
 use super::theme::*;
 use eframe::egui::*;
+mod native;
+mod instrument;
+mod vocal;
+mod details;
+pub(crate) use native::with_instrument_icons;
 
 #[derive(Clone, Copy)]
 pub enum Icon {
+    Detail(details::Detail),
     ChevronDown,
     ChevronRight,
     ChevronLeft,
     Plus,
+    ArrangementAdd,
+    TrackGain,
     Close,
     Link,
     Play,
@@ -18,7 +26,16 @@ pub enum Icon {
     Loop,
     Metronome,
     Return,
+    Undo,
+    Redo,
+    Pointer,
+    Pencil,
+    Eraser,
+    Visibility,
+    Magnifier,
+    MoreVertical,
     Microphone,
+    TrackVoice,
     Warning,
     Notes,
     Dictionary,
@@ -38,8 +55,8 @@ pub enum Icon {
     TempoTracks,
     Pan,
     Curve,
-    Swap,
     Phonemes,
+    LanePhonemes,
     Brand,
     Instrument,
     MicMixer,
@@ -47,11 +64,24 @@ pub enum Icon {
     Dynamics,
     InstrumentAutomation,
     Staccato, Tenuto, Accent, Slur, Portamento, Tremolo, Breath, Harmonics, Scoop, Doit, Fall, Stopped, Trill,
-    Reset, SmartArticulation,
+    Reset,
 }
 impl Icon {
     pub fn image(self) -> Image<'static> {
         match self {
+            Self::Detail(mark) => mark.glyph().0,
+            Self::ArrangementAdd => Self::Plus.image(),
+            Self::TrackGain => Image::new(include_image!("../../assets/icons/shared/track-gain.svg")),
+            Self::TrackVoice => Self::Microphone.image(),
+            Self::LanePhonemes => Self::Phonemes.image(),
+            Self::Undo => Image::new(include_image!("../../assets/icons/shared/undo.svg")),
+            Self::Redo => Image::new(include_image!("../../assets/icons/shared/redo.svg")),
+            Self::Pointer => Image::new(include_image!("../../assets/icons/shared/pointer.svg")),
+            Self::Pencil => Image::new(include_image!("../../assets/icons/shared/pencil.svg")),
+            Self::Eraser => Image::new(include_image!("../../assets/icons/shared/eraser.svg")),
+            Self::Visibility => Image::new(include_image!("../../assets/icons/shared/visibility.svg")),
+            Self::Magnifier => Image::new(include_image!("../../assets/icons/shared/magnifier.png")),
+            Self::MoreVertical => Image::new(include_image!("../../assets/icons/shared/more-vertical.png")),
             Self::Staccato => Image::new(include_image!("../../assets/icons/rinstx/staccato.svg")),
             Self::Tenuto => Image::new(include_image!("../../assets/icons/rinstx/tenuto.svg")),
             Self::Accent => Image::new(include_image!("../../assets/icons/rinstx/accent.svg")),
@@ -66,62 +96,69 @@ impl Icon {
             Self::Fall => Image::new(include_image!("../../assets/icons/rinstx/fall.svg")),
             Self::Trill => Image::new(include_image!("../../assets/icons/rinstx/trill.svg")),
             Self::Reset => Image::new(include_image!("../../assets/icons/rinstx/reset.svg")),
-            Self::SmartArticulation => Image::new(include_image!("../../assets/icons/rinstx/auto.svg")),
             Self::Instrument => Image::new(include_image!("../../assets/icons/rinstx/instrument.svg")),
             Self::MicMixer => Image::new(include_image!("../../assets/icons/rinstx/mixer.svg")),
             Self::Effects => Image::new(include_image!("../../assets/icons/rinstx/effects.svg")),
             Self::Dynamics => Image::new(include_image!("../../assets/icons/rinstx/dynamics.svg")),
             Self::InstrumentAutomation => Image::new(include_image!("../../assets/icons/rinstx/automation.svg")),
-            Self::ChevronDown => Image::new(include_image!("../../assets/icons/chevron-down.svg")),
+            Self::ChevronDown => Image::new(include_image!("../../assets/icons/shared/chevron-down.svg")),
             Self::ChevronRight => {
-                Image::new(include_image!("../../assets/icons/chevron-right.svg"))
+                Image::new(include_image!("../../assets/icons/shared/chevron-right.svg"))
             }
-            Self::ChevronLeft => Image::new(include_image!("../../assets/icons/chevron-right.svg")).rotate(std::f32::consts::PI,vec2(0.5,0.5)),
-            Self::Plus => Image::new(include_image!("../../assets/icons/plus.svg")),
-            Self::Close => Image::new(include_image!("../../assets/icons/close.svg")),
-            Self::Link => Image::new(include_image!("../../assets/icons/link.svg")),
-            Self::Play => Image::new(include_image!("../../assets/icons/play.svg")),
-            Self::Pause => Image::new(include_image!("../../assets/icons/pause.svg")),
-            Self::Stop => Image::new(include_image!("../../assets/icons/stop.svg")),
-            Self::Record => Image::new(include_image!("../../assets/icons/record.svg")),
-            Self::Rewind => Image::new(include_image!("../../assets/icons/rewind.svg")),
-            Self::Forward => Image::new(include_image!("../../assets/icons/forward.svg")),
-            Self::Loop => Image::new(include_image!("../../assets/icons/loop.svg")),
-            Self::Metronome => Image::new(include_image!("../../assets/icons/metronome.svg")),
-            Self::Return => Image::new(include_image!("../../assets/icons/return.svg")),
-            Self::Microphone => Image::new(include_image!("../../assets/icons/microphone.svg")),
-            Self::Warning => Image::new(include_image!("../../assets/icons/warning.svg")),
-            Self::Notes => Image::new(include_image!("../../assets/icons/notes.svg")),
-            Self::Dictionary => Image::new(include_image!("../../assets/icons/dictionary.svg")),
-            Self::Render => Image::new(include_image!("../../assets/icons/render.svg")),
-            Self::Script => Image::new(include_image!("../../assets/icons/script.svg")),
-            Self::Cloud => Image::new(include_image!("../../assets/icons/cloud.svg")),
-            Self::Settings => Image::new(include_image!("../../assets/icons/settings.svg")),
-            Self::NoteSelect => Image::new(include_image!("../../assets/icons/note-select.svg")),
-            Self::NoteDraw => Image::new(include_image!("../../assets/icons/note-draw.svg")),
-            Self::PitchAnchor => Image::new(include_image!("../../assets/icons/pitch-anchor.svg")),
-            Self::PitchDraw => Image::new(include_image!("../../assets/icons/pitch-draw.svg")),
-            Self::Pitch => Image::new(include_image!("../../assets/icons/pitch.svg")),
-            Self::Waveform => Image::new(include_image!("../../assets/icons/waveform.svg")),
-            Self::Retake => Image::new(include_image!("../../assets/icons/retake.svg")),
-            Self::Scale => Image::new(include_image!("../../assets/icons/scale.svg")),
-            Self::Magnet => Image::new(include_image!("../../assets/icons/magnet.svg")),
-            Self::TempoTracks => Image::new(include_image!("../../assets/icons/tempo-tracks.svg")),
-            Self::Pan => Image::new(include_image!("../../assets/icons/pan.svg")),
-            Self::Curve => Image::new(include_image!("../../assets/icons/curve.svg")),
-            Self::Swap => Image::new(include_image!("../../assets/icons/swap.svg")),
-            Self::Phonemes => Image::new(include_image!("../../assets/icons/phonemes.svg")),
-            Self::Brand => Image::new(include_image!("../../assets/icons/brand.svg")),
+            Self::ChevronLeft => Image::new(include_image!("../../assets/icons/shared/chevron-right.svg")).rotate(std::f32::consts::PI,vec2(0.5,0.5)),
+            Self::Plus => Image::new(include_image!("../../assets/icons/shared/plus.svg")),
+            Self::Close => Image::new(include_image!("../../assets/icons/shared/close.svg")),
+            Self::Link => Image::new(include_image!("../../assets/icons/shared/link.svg")),
+            Self::Play => Image::new(include_image!("../../assets/icons/shared/play.svg")),
+            Self::Pause => Image::new(include_image!("../../assets/icons/shared/pause.svg")),
+            Self::Stop => Image::new(include_image!("../../assets/icons/shared/stop.svg")),
+            Self::Record => Image::new(include_image!("../../assets/icons/shared/record.svg")),
+            Self::Rewind => Image::new(include_image!("../../assets/icons/shared/rewind.svg")),
+            Self::Forward => Image::new(include_image!("../../assets/icons/shared/forward.svg")),
+            Self::Loop => Image::new(include_image!("../../assets/icons/shared/loop.svg")),
+            Self::Metronome => Image::new(include_image!("../../assets/icons/shared/metronome.svg")),
+            Self::Return => Image::new(include_image!("../../assets/icons/shared/return.svg")),
+            Self::Microphone => Image::new(include_image!("../../assets/icons/shared/microphone.svg")),
+            Self::Warning => Image::new(include_image!("../../assets/icons/shared/warning.svg")),
+            Self::Notes => Image::new(include_image!("../../assets/icons/shared/notes.svg")),
+            Self::Dictionary => Image::new(include_image!("../../assets/icons/shared/dictionary.svg")),
+            Self::Render => Image::new(include_image!("../../assets/icons/shared/render.svg")),
+            Self::Script => Image::new(include_image!("../../assets/icons/shared/script.svg")),
+            Self::Cloud => Image::new(include_image!("../../assets/icons/shared/cloud.svg")),
+            Self::Settings => Image::new(include_image!("../../assets/icons/shared/settings.svg")),
+            Self::NoteSelect => Image::new(include_image!("../../assets/icons/shared/note-select.svg")),
+            Self::NoteDraw => Image::new(include_image!("../../assets/icons/shared/note-draw.svg")),
+            Self::PitchAnchor => Image::new(include_image!("../../assets/icons/shared/pitch-anchor.svg")),
+            Self::PitchDraw => Image::new(include_image!("../../assets/icons/shared/pitch-draw.svg")),
+            Self::Pitch => Image::new(include_image!("../../assets/icons/shared/pitch.svg")),
+            Self::Waveform => Image::new(include_image!("../../assets/icons/shared/waveform.svg")),
+            Self::Retake => Image::new(include_image!("../../assets/icons/shared/retake.svg")),
+            Self::Scale => Image::new(include_image!("../../assets/icons/shared/scale.svg")),
+            Self::Magnet => Image::new(include_image!("../../assets/icons/shared/magnet.svg")),
+            Self::TempoTracks => Image::new(include_image!("../../assets/icons/shared/tempo-tracks-basic.svg")),
+            Self::Pan => Image::new(include_image!("../../assets/icons/shared/pan.svg")),
+            Self::Curve => Image::new(include_image!("../../assets/icons/shared/curve.svg")),
+            Self::Phonemes => Image::new(include_image!("../../assets/icons/shared/phonemes.svg")),
+            Self::Brand => Image::new(include_image!("../../assets/icons/rynthv/brand.svg")),
         }
     }
     pub fn paint(self, ui: &Ui, rect: Rect, tint: Color32) {
+        self.paint_selected(ui, rect, tint, false);
+    }
+    pub fn paint_selected(self, ui: &Ui, rect: Rect, tint: Color32, selected: bool) {
+        if let Some((image, ratio)) = native::glyph(self, selected) {
+            let size = ratio * rect.width().min(rect.height());
+            image.tint(tint).paint_at(ui, Rect::from_center_size(rect.center(), size));
+            return;
+        }
         let image = self.image().tint(tint).fit_to_exact_size(rect.size());
         let size = image.load_and_calc_size(ui, rect.size()).unwrap_or(rect.size());
         image.paint_at(ui, Rect::from_center_size(rect.center(), size));
     }
 }
 
-pub struct IconButton {
+pub struct IconButton<'a> {
+    command: Option<(super::shortcuts::Command,&'a super::settings::Preferences,bool)>,
     icon: Icon,
     label: &'static str,
     size: Vec2,
@@ -132,9 +169,14 @@ pub struct IconButton {
     background: Option<Color32>,
     tint: Option<Color32>,
 }
-impl IconButton {
+impl<'a> IconButton<'a> {
+    pub fn command(icon:Icon, command:super::shortcuts::Command, app:&'a crate::app::App) -> Self {
+        let ix=app.editor.current_track().is_instrument();
+        Self {command:Some((command,&app.preferences,ix)), ..Self::new(icon,command.label(ix))}
+    }
     pub fn new(icon: Icon, label: &'static str) -> Self {
         Self {
+            command: None,
             icon,
             label,
             size: vec2(28.0, 24.0),
@@ -175,9 +217,18 @@ impl IconButton {
         self.tint = Some(color);
         self
     }
-}
-impl Widget for IconButton {
-    fn ui(self, ui: &mut Ui) -> Response {
+    pub fn shortcut(self, binding: impl Fn() -> Option<String>) -> impl Widget {
+        move |ui: &mut Ui| {
+            let label = self.label;
+            let hint = |ui: &mut Ui| {
+                if let Some(key) = binding() { ui.label(format!("{label} ({key})")); }
+                else { ui.label(label); }
+            };
+            let response = self.draw(ui);
+            response.on_hover_ui(&hint).on_disabled_hover_ui(hint)
+        }
+    }
+    fn draw(self, ui: &mut Ui) -> Response {
         let enabled = ui.is_enabled();
         let (rect, response) = ui.allocate_exact_size(
             self.size,
@@ -214,13 +265,23 @@ impl Widget for IconButton {
         } else {
             tint.gamma_multiply(0.85)
         };
-        self.icon.paint(
+        self.icon.paint_selected(
             ui,
             Rect::from_center_size(rect.center(), Vec2::splat(self.icon_size)),
             tint,
+            self.selected,
         );
         response
-            .on_hover_text(self.label)
-            .on_disabled_hover_text(self.label)
+    }
+}
+impl Widget for IconButton<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let label = self.label;
+        let command = self.command;
+        let response = self.draw(ui);
+        let response=if let Some((command,prefs,ix))=command {
+            command.hint(response,prefs,ix)
+        }else{response.on_hover_text(label)};
+        response.on_disabled_hover_text(label)
     }
 }

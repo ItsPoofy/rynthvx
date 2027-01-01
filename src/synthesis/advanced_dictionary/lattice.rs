@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 #[derive(Clone)]
 pub(crate) struct Sound {
     pub language: String,
+    pub scoped: bool,
     pub symbol: String,
     pub ipa: Vec<String>,
     pub token: String,
@@ -18,7 +19,9 @@ struct Edge {
 }
 #[derive(Clone, Default)]
 struct Path {
+    exact: usize,
     score: f32,
+    scoped: usize,
     edges: Vec<(usize, usize, Vec<usize>)>,
 }
 
@@ -143,9 +146,13 @@ impl DictionaryModel {
             for p in &prior {
                 for (edge, score) in edges.iter().zip(&scores) {
                     let stop = pos + edge.consumed;
+                    let exact = p.exact + if edge.x[4] == 1. { edge.consumed } else { 0 };
                     let value = p.score + score;
+                    let scoped = p.scoped + edge.tokens.iter().filter(|&&i| inventory[i].scoped).count();
                     let bucket = &mut paths[stop];
-                    let index = bucket.partition_point(|p| p.score >= value);
+                    let index = bucket.partition_point(|p| {
+                        p.exact.cmp(&exact).then_with(|| p.score.total_cmp(&value)).then_with(|| p.scoped.cmp(&scoped)).is_ge()
+                    });
                     if index >= 8 {
                         continue;
                     }
@@ -154,7 +161,9 @@ impl DictionaryModel {
                     bucket.insert(
                         index,
                         Path {
+                            exact,
                             score: value,
+                            scoped,
                             edges: steps,
                         },
                     );

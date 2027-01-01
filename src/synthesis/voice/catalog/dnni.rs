@@ -1,7 +1,7 @@
 use super::{
     VoiceAvailability, VoiceCatalog, VoiceCatalogEntry, metadata::MetadataIndex, resource,
 };
-use crate::synthesis::voice::{Result, VoiceFamily, VoiceRevision, format::FormatContext};
+use crate::synthesis::voice::{Result, VoiceRevision, format::FormatContext};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -70,24 +70,27 @@ pub(super) fn revision(
     };
     match resource::configuration(&entry.directory, &FormatContext::dnni_v3()) {
         Ok(configuration) => {
-            entry.configuration = Some(configuration.metadata);
-            entry.model_version = Some(configuration.model_version);
-            let family = if configuration.model_version == 1 {
-                VoiceFamily::Sv2Compatible
-            } else {
-                VoiceFamily::Sv2
+            match configuration.metadata {
+                Ok(metadata) => {
+                    let generation = metadata.model_version;
+                    entry.model_version = Some(generation);
+                    entry.family = Some(metadata.family);
+                    entry.configuration = Some(metadata);
+                    let missing = configuration.models.missing(generation);
+                    if configuration.models.has_conflicting_generation(generation) {
+                        entry.availability = VoiceAvailability::IncompatibleModel(format!(
+                            "Voice model generation {generation} disagrees with the installed pitch or timbre model"
+                        ));
+                    } else if configuration.version != version.to_string() {
+                        entry.availability = VoiceAvailability::Unsupported("声库配置版本与目录版本不一致".to_owned());
+                    } else if !missing.is_empty() {
+                        entry.availability = VoiceAvailability::Unsupported(format!(
+                            "缺少本地{}模型，当前安装内容无法在本机合成", missing.join("、")
+                        ));
+                    }
+                }
+                Err(error) => entry.availability = error.into(),
             };
-            entry.family = Some(family);
-            let missing = configuration.models.missing(configuration.model_version);
-            if configuration.version != version.to_string() {
-                entry.availability =
-                    VoiceAvailability::Unsupported("声库配置版本与目录版本不一致".to_owned());
-            } else if !missing.is_empty() {
-                entry.availability = VoiceAvailability::Unsupported(format!(
-                    "缺少本地{}模型，当前安装内容无法在本机合成",
-                    missing.join("、")
-                ));
-            }
             entry.display_name = configuration.name;
             entry.vendor = configuration.vendor;
             entry.languages = configuration.languages;
@@ -109,7 +112,7 @@ pub(super) fn revision(
             }
         }
         Err(error) => {
-            entry.availability = VoiceAvailability::Unsupported(error.to_string());
+            entry.availability = error.into();
         }
     }
     entry

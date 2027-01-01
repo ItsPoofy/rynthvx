@@ -19,7 +19,7 @@ pub(super) fn show(app:&mut App,ui:&mut Ui) {
     visual.count=slider::preview(ui,id.with("count"),settings.count as f64) as usize;
     visual.spacing=slider::preview(ui,id.with("spacing"),f64::from(settings.spacing)) as f32;
     let Ok(plan)=visual.seating(&speakers) else{return};
-    ui.spacing_mut().item_spacing.y=12.0;
+    ui.spacing_mut().item_spacing.y=8.0;
     if !speakers.is_empty() {
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y=4.0;
@@ -40,10 +40,12 @@ pub(super) fn show(app:&mut App,ui:&mut Ui) {
     if diagram::show(ui,&visual,&plan,&speakers,accent) {
         loop {let seed=uuid::Uuid::new_v4().as_u128() as u32;if seed!=settings.seed {next.seed=seed;break}}
     }
+    ui.add_space(4.);
+    ui.spacing_mut().item_spacing.y=0.;
     if let Some(change)=Slider::new(id.with("count"),crate::i18n::t("成员数量"),settings.count as f64,1.0,16.0,1.0).step(1.).show(ui).change {
         next.count=change.value as usize;
     }
-    ui.add_space(-1.0);
+    ui.add_space(1.0);
     if let Some(change)=Slider::new(id.with("spacing"),crate::i18n::t("间距"),f64::from(settings.spacing),0.5,2.0,f64::from(crate::synthesis::unison::UnisonSettings::default().spacing)).step(0.05).show(ui).change {
         next.spacing=change.value as f32;
     }

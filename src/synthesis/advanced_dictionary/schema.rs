@@ -11,6 +11,10 @@ pub(super) struct Header {
     #[serde(default)]
     pub id_aliases: Vec<String>,
     pub variety: String,
+    #[serde(default)]
+    pub display_name: Option<String>,
+    #[serde(default)]
+    pub resource_files: BTreeMap<String, String>,
     pub lexicon: Lexicon,
     #[serde(default)]
     pub profiles: Vec<Profile>,

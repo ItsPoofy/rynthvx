@@ -6,6 +6,10 @@ pub const DURATION_ROOT_TYPE_ID: [u8; 16] = [
     0xa0, 0xeb, 0x6b, 0x03, 0xbb, 0xf1, 0x14, 0xa8, 0xbd, 0xcb, 0x9b, 0xe3, 0x75, 0x87, 0xce, 0xe8,
 ];
 
+pub(crate) const DESCRIPTOR_ROOT: [u8; 16] = [
+    0x33, 0xc6, 0x0b, 0x60, 0xae, 0x59, 0x4b, 0x86, 0x87, 0x00, 0xc4, 0x52, 0x3c, 0xba, 0xdb, 0x5a,
+];
+
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct DurationConfiguration {
     pub language_embedding_width: u16,
@@ -18,9 +22,13 @@ pub struct DurationConfiguration {
 }
 
 impl DurationConfiguration {
+    pub(crate) fn is_root(ty:[u8;16]) -> bool {
+        matches!(ty, DURATION_ROOT_TYPE_ID | DESCRIPTOR_ROOT)
+    }
+
 
     pub fn parse(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() != 32 || array::<16>(bytes, 0)? != DURATION_ROOT_TYPE_ID {
+        if bytes.len() != 32 || !Self::is_root(array::<16>(bytes, 0)?) {
             return Err(VoiceError::new(
                 "Invalid duration-root type or configuration size",
             ));

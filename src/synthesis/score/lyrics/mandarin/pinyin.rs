@@ -44,14 +44,14 @@ impl Pinyin {
         })
     }
 
-    pub fn syllable(&self, text: &str) -> Result<Vec<String>> {
+    pub fn syllable(&self, text: &str) -> Result<&[String]> {
         let mut key = normalize(text).ok_or_else(|| super::unknown(text))?;
         if key.ends_with(['0', '1', '2', '3', '4', '5']) {
             key.pop();
         }
         self.entries
             .get(&key)
-            .cloned()
+            .map(Vec::as_slice)
             .ok_or_else(|| super::unknown(text))
     }
 

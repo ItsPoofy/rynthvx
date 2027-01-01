@@ -1,5 +1,3 @@
-//! Optional exact voice/vendor translations, cached during catalogue discovery.
-//! Raw configuration identities never depend on the current display language.
 use std::{collections::{BTreeMap, BTreeSet}, fs::File, io::Read, path::{Path, PathBuf}};
 use super::VoiceCatalog;
 
@@ -33,8 +31,6 @@ pub(super) fn localize(selected: &Path, catalog: &mut VoiceCatalog) {
     for entry in &mut catalog.entries {
         let bank = if entry.directory.is_dir() { entry.directory.as_path() }
             else { entry.directory.parent().unwrap_or(&entry.directory) };
-        // Most-specific exact mapping wins. At most bank, parent, install,
-        // plus the explicitly selected source root; never a recursive search.
         let mut roots = Vec::new();
         for path in bank.ancestors().take(3).chain(std::iter::once(selected)) {
             let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
@@ -48,7 +44,7 @@ pub(super) fn localize(selected: &Path, catalog: &mut VoiceCatalog) {
                     diagnostics.push(&root, "source-directory scan limit reached");
                     continue;
                 }
-                let translations = load(&root, &targets, &mut remaining, &mut diagnostics);
+                let translations = from_root(&root, &targets, &mut remaining, &mut diagnostics);
                 cache.insert(root.clone(), translations);
             }
             for (culture, values) in &cache[&root] {
@@ -63,16 +59,31 @@ pub(super) fn localize(selected: &Path, catalog: &mut VoiceCatalog) {
     }
 }
 
-fn load(root: &Path, targets: &BTreeSet<String>, remaining: &mut u64,
+pub(crate) fn installed<'a>(root:&Path,names:impl Iterator<Item=&'a str>, warnings:&mut Vec<String>) -> Translations {
+    let targets=names.filter(|name|!name.is_empty()).map(str::to_owned).collect::<BTreeSet<_>>();
+    if targets.is_empty() {return Translations::new();}
+    let mut remaining=SCAN_BYTES;
+    from_root(root,&targets,&mut remaining,&mut Diagnostics{warnings,count:0})
+}
+
+fn from_root(root:&Path, targets:&BTreeSet<String>, remaining:&mut u64, diagnostics:&mut Diagnostics<'_>) -> Translations {
+    let mut values=load(&root.join("translations"),targets,remaining,diagnostics);
+    if root.file_name().is_some_and(|s|s.eq_ignore_ascii_case("databases"))
+        && let Some(parent)=root.parent() {
+        for (culture,rows) in load(&parent.join("server-translations"),targets,remaining,diagnostics) {
+            let entries=values.entry(culture).or_default();
+            for (name,translation) in rows {entries.entry(name).or_insert(translation);}
+        }
+    }
+    values
+}
+
+fn load(directory: &Path, targets: &BTreeSet<String>, remaining: &mut u64,
     diagnostics: &mut Diagnostics<'_>) -> Translations {
     let mut result = Translations::new();
-    let directory = root.join("translations");
     if !directory.is_dir() {
         return result;
     }
-    // These are the app's eleven canonical cultures. Language keys already
-    // use the reference convention: lower case, '-' rather than '_'. No
-    // translated proper name or substitute culture is synthesized here.
     for language in crate::i18n::Language::ALL {
         let culture = language.key();
         let path = directory.join(format!("{culture}.txt"));
@@ -106,9 +117,6 @@ fn load(root: &Path, targets: &BTreeSet<String>, remaining: &mut u64,
             let Some((key, value)) = pair(line) else { malformed = true; continue; };
             if key.trim().is_empty() || value.trim().is_empty() { continue; }
             if key.len() > TEXT_BYTES || value.len() > TEXT_BYTES { malformed = true; continue; }
-            // Match ordinal keys; a later declaration in the same source file
-            // wins, as in the existing VoiceNames reader. Retain relevant names
-            // only, not the editor's complete interface translation catalogue.
             if targets.contains(&key) { values.insert(key, value); }
         }
         if malformed { diagnostics.push(&path, "malformed or over-limit entries were ignored"); }

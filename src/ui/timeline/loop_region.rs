@@ -31,15 +31,10 @@ fn position(beat: f64, step: Option<f64>) -> i64 {
 }
 
 fn marker_rect(ruler: Rect, view: &Viewport, transport: &Transport) -> Rect {
+    let top = (ruler.bottom() - 32.0).max(ruler.top() + 2.0);
     Rect::from_min_max(
-        pos2(
-            x_at(ruler, view, beats(transport.loop_region.start())),
-            ruler.bottom() - 32.0,
-        ),
-        pos2(
-            x_at(ruler, view, beats(transport.loop_region.end())),
-            ruler.bottom() - 16.0,
-        ),
+        pos2(x_at(ruler, view, beats(transport.loop_region.start())), top),
+        pos2(x_at(ruler, view, beats(transport.loop_region.end())), ruler.bottom().min(top + 16.0)),
     )
 }
 
@@ -47,7 +42,7 @@ fn hit(marker: Rect, ruler: Rect, pointer: Pos2) -> Option<Part> {
     if !ruler.contains(pointer) || !marker.contains(pointer) {
         return None;
     }
-    let edge = 4.0_f32.min(marker.width() / 3.0);
+    let edge = 10.0_f32.min(marker.width() / 3.0);
     if pointer.x - marker.left() <= edge {
         Some(Part::Start)
     } else if marker.right() - pointer.x <= edge {
@@ -68,13 +63,12 @@ pub fn show(
     let response = ui.interact(ruler, id, Sense::click_and_drag());
     let drag_id = id.with("loop-drag");
     let menu_id = id.with("loop-menu-position");
-    let (primary_pressed, primary_down, focused, pointer, alt) = ui.input(|input| {
+    let (primary_pressed, primary_down, focused, pointer) = ui.input(|input| {
         (
             input.pointer.button_pressed(PointerButton::Primary),
             input.pointer.button_down(PointerButton::Primary),
             input.focused,
             input.pointer.interact_pos(),
-            input.modifiers.alt,
         )
     });
     let mut drag = ui.ctx().data(|data| data.get_temp::<Drag>(drag_id));
@@ -102,35 +96,41 @@ pub fn show(
                 && let Some(pointer) = pointer
             {
                 let delta = beat_at(ruler, view, pointer.x) - drag.pointer_beat;
-                let step = if alt { None } else { options.marker_step };
+                let step = options.marker_step;
+                if let Some(initial)=crate::editor::LoopRegion::from_saved(drag.start,drag.end) {
+                    transport.loop_region=initial;
+                }
                 match drag.part {
                     Part::Start => transport
                         .loop_region
-                        .set_start(position(beats(drag.start) + delta, step)),
+                        .place_start(position(beats(drag.start) + delta, step)),
                     Part::End => transport
                         .loop_region
-                        .set_end(position(beats(drag.end) + delta, step)),
+                        .place_end(position(beats(drag.end) + delta, step).max(drag.start.saturating_add(crate::model::QUARTER))),
                     Part::Body => transport
                         .loop_region
                         .move_to(position(beats(drag.start) + delta, step)),
                 }
             }
-        } else if (response.clicked() || response.dragged_by(PointerButton::Primary))
+        } else if (response.clicked() || response.dragged_by(PointerButton::Primary)
+            || response.drag_stopped_by(PointerButton::Primary))
             && let Some(pointer) = response.interact_pointer_pos()
         {
             transport.position = position(beat_at(ruler, view, pointer.x), options.seek_step);
         }
 
-        if response.secondary_clicked()
+        let in_region=transport.looping && response.interact_pointer_pos()
+            .is_some_and(|p|hit(marker_rect(ruler,view,transport),ruler,p).is_some());
+        if response.secondary_clicked() && !in_region
             && let Some(pointer) = response.interact_pointer_pos()
         {
             let at = position(
                 beat_at(ruler, view, pointer.x),
-                if alt { None } else { options.marker_step },
+                options.marker_step,
             );
             ui.ctx().data_mut(|data| data.insert_temp(menu_id, at));
         }
-        response.context_menu(|ui| {
+        if !response.secondary_clicked() || !in_region { crate::ui::chrome::context_menu(&response, |ui| {
             let Some(at) = ui.ctx().data(|data| data.get_temp::<i64>(menu_id)) else {
                 return;
             };
@@ -144,7 +144,7 @@ pub fn show(
                 transport.looping = true;
                 ui.close();
             }
-        });
+        }); }
     }
 
     if transport.looping {
@@ -166,11 +166,12 @@ pub fn show(
             });
         }
         let painter = ui.painter().with_clip_rect(ruler.intersect(ui.clip_rect()));
-        painter.rect_filled(marker, 0, Color32::from_rgb(67, 65, 70));
+        let highlight=crate::ui::theme::PANEL().lerp_to_gamma(Color32::WHITE,0.1);
+        painter.rect_filled(marker, 0, highlight);
         painter.rect_stroke(
             marker,
             0,
-            Stroke::new(1.0, Color32::from_rgb(85, 82, 89)),
+            Stroke::new(1.0, highlight.lerp_to_gamma(Color32::WHITE,0.1)),
             StrokeKind::Inside,
         );
     }

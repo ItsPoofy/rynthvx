@@ -61,7 +61,9 @@ fn requires_rvp(project: &Project) -> bool {
         || project.library.iter().chain(project.tracks.iter().map(|track| &track.main_group))
             .flat_map(|group| &group.notes).any(|note| note.attributes.contains_key("advancedDictionary")
                 || note.attributes.contains_key("advancedDictionaryPronunciation")
-                || note.attributes.contains_key("advancedDictionarySinging"))
+                || note.attributes.contains_key("advancedDictionarySinging")
+                || note.attributes.contains_key("advancedDictionaryAuto")
+                || note.attributes.contains_key("advancedDictionaryPhones"))
         || project.dictionaries.values().any(|dictionary| dictionary.target_model().is_some())
 }
 
@@ -107,8 +109,11 @@ fn decode_project(bytes: &[u8], path: &Path, format: ProjectFormat) -> Result<(P
         ProjectFormat::Ixp|ProjectFormat::Tlp|ProjectFormat::Tlpx => {}
     }
     let sv1 = (format == ProjectFormat::Svp && project.version <= sv1_migration::SV1_VERSION_MAX).then_some(project.version);
-    if sv1.is_some_and(|version| version < 120) {
-        project.extra.insert("instantModeEnabled".into(), serde_json::Value::Bool(false));
+    if let Some(version) = sv1 {
+        sv1_migration::normalize_database_alphabets(&mut project);
+        if version < 120 {
+            project.extra.insert("instantModeEnabled".into(), serde_json::Value::Bool(false));
+        }
     }
     project.version = RVP_VERSION;
     audio::load(&mut project)?;
@@ -121,7 +126,7 @@ fn decode_project(bytes: &[u8], path: &Path, format: ProjectFormat) -> Result<(P
             clip.path = base.parent().unwrap().join(&clip.path);
         }
     }
-    project.tracks.sort_by_key(|t| t.disp_order);
+    project.arrange_loaded_tracks();
     for group in project
         .library
         .iter_mut()
@@ -170,6 +175,7 @@ pub fn save(path: &Path, project: &Project) -> Result<(), String> {
     let bytes = if matches!(format, ProjectFormat::Tlp | ProjectFormat::Tlpx) {
         tunelab::encode(&ordered, format == ProjectFormat::Tlpx)?
     } else {
+        project.order_track_rows(&mut ordered.tracks, |t| t.id);
         serde_json::to_vec_pretty(&ordered).map_err(|e| e.to_string())?
     };
     if bytes.len() > 64 * 1024 * 1024 {
@@ -270,7 +276,7 @@ pub(crate) fn validate(p: &Project) -> Result<(), String> {
                     return bad("音高控制点的音高或标识无效");
                 }
                 PitchControl::Curve(curve) if !curve.valid() => {
-                    return bad("手绘音高曲线必须包含至少两个按时间递增的有效控制点");
+                    return bad("Invalid pitch control value");
                 }
                 _ => {}
             }

@@ -60,7 +60,8 @@ pub(super) fn validate_note(note: &NoteInput, family: VoiceFamily) -> Result<()>
 
             "phoneset" | "advancedDictionary" => value.is_string(),
             "advancedDictionaryPronunciation" => value.is_object(),
-            "advancedDictionarySinging" => value.is_boolean(),
+            "advancedDictionarySinging" | "advancedDictionaryAuto" => value.is_boolean(),
+            "advancedDictionaryPhones" => value.is_object(),
 
             name if crate::model::manual_pitch_default(name).is_some() =>
                 value.is_null() || value.as_f64().is_some_and(|v| (v as f32).is_finite()),
@@ -134,7 +135,7 @@ fn validate_phone_set(value: Option<&Value>, language: Language) -> Result<()> {
         Some(Value::String(id)) if id.is_empty() || id == "system" || id == "xsampa" || id == language.phoneme_alphabet() => Ok(()),
         Some(value) => Err(VoiceError::new(format!(
             "{}的音素集应为 {}，当前为 {value}",
-            language.label(),
+            crate::i18n::t(language.label()),
             language.phoneme_alphabet()
         ))),
     }

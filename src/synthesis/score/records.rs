@@ -29,7 +29,7 @@ pub(super) fn redistribute_onsets(
     }
 
     let mut prefixes = Vec::with_capacity(records.len());
-    for record in records.iter() {
+    for (record, note) in records.iter().zip(notes.iter()) {
         let mut first_core = None;
         for (index, phone) in record.phones.iter().enumerate() {
             if phone.separator {continue;}
@@ -53,7 +53,10 @@ pub(super) fn redistribute_onsets(
                 first_core = Some(index);
             }
         }
-        prefixes.push(first_core.unwrap_or(0));
+        prefixes.push(first_core.unwrap_or_else(|| {
+            usize::from(note.leading_gap_seconds > 0.0
+                && record.phones.first().is_some_and(|phone| phone.separator))
+        }));
     }
 
     let mut previous: Option<usize> = None;

@@ -1,6 +1,7 @@
 mod archive;
 mod catalog;
 pub(crate) use catalog::metadata::MetadataIndex;
+pub(crate) use catalog::names::installed as installed_names;
 mod config;
 mod duration_frontend;
 pub(crate) mod embedded;
@@ -56,20 +57,31 @@ use std::{fmt, ops::Range};
 #[derive(Clone, Debug)]
 pub struct VoiceError {
     message: String,
-    session_decryption_exhausted: bool,
+    kind: ErrorKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ErrorKind {
+    Other,
+    IncompatibleModel,
+    SessionDecryptionExhausted,
 }
 
 impl VoiceError {
     pub(crate) fn new(message: impl Into<String>) -> Self {
-        Self { message: message.into(), session_decryption_exhausted: false }
+        Self { message: message.into(), kind: ErrorKind::Other }
+    }
+
+    fn incompatible_model(message: impl Into<String>) -> Self {
+        Self { message: message.into(), kind: ErrorKind::IncompatibleModel }
     }
 
     pub fn is_session_decryption_exhausted(&self) -> bool {
-        self.session_decryption_exhausted
+        self.kind == ErrorKind::SessionDecryptionExhausted
     }
 
     pub(crate) fn decryption_exhausted() -> Self {
-        Self { message: "无法解密所选 session：自动解密方式均未成功。".into(), session_decryption_exhausted: true }
+        Self { message: "无法解密所选 session：自动解密方式均未成功。".into(), kind: ErrorKind::SessionDecryptionExhausted }
     }
 
     pub(crate) fn with_context(mut self, context: &str) -> Self {

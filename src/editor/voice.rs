@@ -1,6 +1,14 @@
 use super::Editor;
-use crate::model::Language;
+use crate::model::{EntityId, GroupRef, Language, Track};
 use crate::synthesis::voice::{VoiceFamily, VoiceRevision};
+use std::collections::HashSet;
+
+type Singer<'a> = (&'a str, &'a str, VoiceRevision, VoiceFamily);
+
+pub(crate) struct GroupVoiceTargets<'a> {
+    pub references: Vec<(&'a Track, &'a GroupRef)>,
+    pub editable: bool,
+}
 
 impl Editor {
     pub fn pronunciation_option(&self, key: &str, default: bool) -> Result<(crate::model::EntityId, bool), String> {
@@ -76,7 +84,7 @@ impl Editor {
 
     pub fn set_track_voice(
         &mut self,
-        singer: Option<(&str, &str, VoiceRevision, VoiceFamily)>,
+        singer: Option<Singer<'_>>,
     ) -> Result<(), String> {
         if self.current_track().is_instrumental() {
             return Err("伴奏轨不能设置歌手".into());
@@ -96,29 +104,45 @@ impl Editor {
             .find(|t| t.id == self.track)
             .expect("selected track exists");
         for reference in std::iter::once(&mut track.main_ref).chain(&mut track.groups) {
-            let database = reference
-                .database
-                .as_object_mut()
-                .expect("validated database");
-            database.remove("id");
-            let (name, version, backend) = match singer {
-                Some((id, name, version, family)) => {
-                    database.insert("id".into(), id.into());
-                    (name, version.to_string(), match family {
-                        VoiceFamily::Sv2 | VoiceFamily::Sv2Compatible => "SVR3",
-                        VoiceFamily::Sv1 | VoiceFamily::R1Std | VoiceFamily::R2Std => "",
-                    })
+            assign_singer(reference, singer);
+        }
+        self.finish();
+        Ok(())
+    }
+
+    pub(crate) fn group_voice_targets(&self, ids: &[EntityId]) -> Option<GroupVoiceTargets<'_>> {
+        let selected: HashSet<_> = ids.iter().copied().collect();
+        if selected.is_empty() || selected.len() != ids.len() { return None; }
+        let mut references = Vec::with_capacity(selected.len());
+        let mut editable = true;
+        for track in &self.project.tracks {
+            for reference in track.visible_references().filter(|r| selected.contains(&r.id)) {
+                if track.is_instrument() || track.is_instrumental() { return None; }
+                editable &= reference.database.is_object();
+                if reference.id == track.main_ref.id {
+                    editable &= track.groups.iter().all(|other| selected.contains(&other.id)
+                        || independent_singer(&reference.database, &other.database));
                 }
-                None => ("", "-2".to_owned(), ""),
-            };
-            database.insert("name".into(), name.into());
-            database.insert("version".into(), version.into());
-
-            for key in ["language", "phoneset"] {
-                database.insert(key.into(), "".into());
+                references.push((track, reference));
+                if references.len() == selected.len() {
+                    return Some(GroupVoiceTargets { references, editable });
+                }
             }
+        }
+        None
+    }
 
-            database.insert("backendType".into(), backend.into());
+    pub(crate) fn set_group_voice(&mut self, ids: &[EntityId], singer: Singer<'_>) -> Result<(), String> {
+        if self.is_editing() { return Err("请先完成当前编辑".into()); }
+        if !self.group_voice_targets(ids).is_some_and(|targets| targets.editable) {
+            return Err("选中的音符组已经改变".into());
+        }
+        let selected: HashSet<_> = ids.iter().copied().collect();
+        self.begin("选择歌声");
+        for track in &mut self.project.tracks {
+            for reference in std::iter::once(&mut track.main_ref).chain(&mut track.groups) {
+                if selected.contains(&reference.id) { assign_singer(reference, Some(singer)); }
+            }
         }
         self.finish();
         Ok(())
@@ -178,6 +202,41 @@ impl Editor {
         self.finish();
         Ok(())
     }
+}
+
+fn independent_singer(main: &serde_json::Value, group: &serde_json::Value) -> bool {
+    if !std::ptr::eq(crate::model::singer_database(main, group), group) { return false; }
+    let Some(language) = main.get("language") else { return true };
+    let Some(language) = language.as_str() else { return false };
+    if language.is_empty() { return true; }
+    let explicit = |database: &serde_json::Value, key: &str|
+        database.get(key).and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty());
+    if Language::parse(language).is_none() { return false; }
+    if explicit(main, "languageOverride") { return true; }
+    let fixed_alphabet = main.get("phonesetOverride")
+        .is_some_and(|v| !matches!(v.as_str(), Some("" | "system" | "xsampa")));
+    !fixed_alphabet && (explicit(group, "language") || explicit(group, "languageOverride"))
+}
+
+fn assign_singer(reference: &mut GroupRef, singer: Option<Singer<'_>>) {
+    let database = reference.database.as_object_mut().expect("validated database");
+    let (name, version, backend) = match singer {
+        Some((id, name, version, family)) => {
+            database.insert("id".into(), id.into());
+            (name, version.to_string(), match family {
+                VoiceFamily::Sv2 | VoiceFamily::Sv2Compatible => "SVR3",
+                VoiceFamily::Sv1 | VoiceFamily::R1Std | VoiceFamily::R2Std => "",
+            })
+        }
+        None => {
+            database.remove("id");
+            ("", "-2".to_owned(), "")
+        }
+    };
+    database.insert("name".into(), name.into());
+    database.insert("version".into(), version.into());
+    database.insert("backendType".into(), backend.into());
+    for key in ["language", "phoneset"] { database.insert(key.into(), "".into()); }
 }
 
 fn pronunciation_label(key: &str) -> Result<&'static str,String> {

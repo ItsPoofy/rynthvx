@@ -105,6 +105,6 @@ fn frame(block: &LiveBlock, frame: usize) -> Option<[f32; 2]> {
     match block {
         LiveBlock::Pending => None,
         LiveBlock::Silence => Some([0.0; 2]),
-        LiveBlock::Pcm(samples) => Some([samples[frame * 2], samples[frame * 2 + 1]]),
+        LiveBlock::Pcm(samples, _) => Some([samples[frame * 2], samples[frame * 2 + 1]]),
     }
 }

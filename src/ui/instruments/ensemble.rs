@@ -13,7 +13,7 @@ pub(super) fn players(app:&mut App,ui:&mut Ui) {
     let frame=ui.ctx().cumulative_frame_nr();
     let id=ui.make_persistent_id(("instrument-players",reference_id));
     let mut drag=ui.ctx().data(|d|d.get_temp::<Drag>(id)).filter(|d|d.frame+1>=frame);
-    let (rect,response)=ui.allocate_exact_size(vec2(ui.available_width(),80.),Sense::click_and_drag());
+    let (rect,response)=ui.allocate_exact_size(vec2(ui.available_width(),64.),Sense::click_and_drag());
     if response.drag_started()&&!app.editor.is_editing()
         &&let Some(origin)=ui.input(|i|i.pointer.press_origin()) {
         drag=Some(Drag {value:original,origin,initial:original,frame});
@@ -25,16 +25,19 @@ pub(super) fn players(app:&mut App,ui:&mut Ui) {
         }
     }
     if response.clicked()||response.drag_started() {response.request_focus();}
-    let reset=ui.is_enabled()&&(response.double_clicked()||response.has_focus()&&ui.input(|i|i.key_pressed(Key::Home)));
+    let reset=ui.is_enabled()&&(crate::ui::double_click(&response)||response.has_focus()&&ui.input(|i|i.key_pressed(Key::Home)));
     let delta=if ui.is_enabled()&&response.has_focus(){ui.input(|i|i32::from(i.key_pressed(Key::ArrowUp))-i32::from(i.key_pressed(Key::ArrowDown)))}else{0};
     let value=if reset{1}else if delta!=0{(original as i32+delta).clamp(1,16) as usize}else{drag.as_ref().map_or(original,|d|d.value)};
-    ui.painter().rect_filled(rect,4,if response.hovered(){BUTTON_HOVER()}else{BORDER()});
-    ui.painter().text(rect.left_center()+vec2(24.,-10.),Align2::LEFT_CENTER,value.to_string(),FontId::proportional(28.),color);
-    ui.painter().text(rect.left_center()+vec2(24.,18.),Align2::LEFT_CENTER,
+    let surface=palette::tokens().inspector.lerp_to_gamma(BUTTON(),0.25);
+    ui.painter().rect(rect,4,if response.hovered() || response.has_focus(){BUTTON_HOVER()}else{surface},
+        Stroke::new(0.5,BORDER()),StrokeKind::Inside);
+    let caption=(rect.width()*0.20).min(42.0);
+    ui.painter().text(rect.left_center()+vec2(caption,-10.),Align2::CENTER_CENTER,value.to_string(),FontId::proportional(24.),color);
+    ui.painter().text(rect.left_center()+vec2(caption,14.),Align2::CENTER_CENTER,
         crate::i18n::t(if value==1{"Player"}else{"Players"}),FontId::proportional(12.),TEXT());
-    let area=Rect::from_min_max(rect.min+vec2(90.,12.),rect.max-vec2(12.,12.));
+    let area=Rect::from_min_max(rect.min+vec2(caption*1.72,7.),rect.max-vec2(10.,7.));
     let seats=if value<=8{8}else{18};let columns=if seats==8{8}else{6};
-    let rows=seats/columns;let spacing=(area.width()/columns as f32).min(18.);
+    let rows=seats/columns;let spacing=(area.width()/columns as f32).clamp(1.,16.);
     let first=(seats-value.min(seats))/2;
     for seat in 0..seats {
         let point=area.center()+vec2((seat%columns) as f32-(columns-1) as f32/2.,

@@ -26,7 +26,11 @@ impl Language {
     }}
 }
 #[derive(Deserialize)]
-struct Catalogue {keys:BTreeMap<String,String>,locales:BTreeMap<String,BTreeMap<String,String>>}
+struct Catalogue {
+    keys:BTreeMap<String,String>,
+    locales:BTreeMap<String,BTreeMap<String,String>>,
+    control_hints:BTreeMap<String,BTreeMap<String,String>>,
+}
 static CATALOGUE:OnceLock<Catalogue>=OnceLock::new();
 static LANGUAGE:AtomicUsize=AtomicUsize::new(1);
 fn catalogue()->&'static Catalogue {CATALOGUE.get_or_init(||serde_json::from_str(include_str!("../../assets/locales/catalogue.json")).expect("validated embedded editor translations"))}
@@ -34,9 +38,19 @@ pub fn set_language(value:Language) {LANGUAGE.store(value as usize,Ordering::Rel
 pub fn language()->Language {Language::ALL[LANGUAGE.load(Ordering::Relaxed)]}
 pub fn t(text:&str)->&str {
     let data=catalogue();let key=data.keys.get(text).map_or(text,String::as_str);
-    if let Some(value)=data.locales.get(language().key()).and_then(|m|m.get(key).or_else(||m.get(text))) {return value;}
-    if language()==Language::SimplifiedChinese && data.keys.contains_key(text) {return text;}
-    key
+    [language(), Language::English]
+        .into_iter()
+        .filter_map(|language| data.locales.get(language.key()))
+        .find_map(|locale| locale.get(key).or_else(|| locale.get(text)).filter(|value| !value.is_empty()))
+        .map_or(key, String::as_str)
+}
+pub fn control_hint(text:&str)->&str {
+    let tables = &catalogue().control_hints;
+    [language(), Language::English]
+        .into_iter()
+        .filter_map(|language| tables.get(language.key()).and_then(|table| table.get(text)))
+        .find(|value| !value.is_empty())
+        .map_or(text, String::as_str)
 }
 pub fn format(source:&str,rendered:String)->String {
     let exact=t(&rendered);

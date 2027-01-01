@@ -59,7 +59,11 @@ pub fn poll(app:&mut App,ctx:&Context) {
                 for edit in edits {
                     if let Some(note)=group.notes.iter_mut().find(|n|n.id==edit.id) {
                         if let Some(names)=edit.articulations {
-                            note.attributes.insert("articulations".into(),serde_json::json!(names));
+                            if names.is_empty() {
+                                note.attributes.remove("articulations");
+                            } else {
+                                note.attributes.insert("articulations".into(),serde_json::json!(names));
+                            }
                             note.attributes.insert("articulationsFixed".into(),true.into());
                         }
                         if let Some(dynamic)=edit.dynamic {note.attributes.insert("dynamic".into(),serde_json::json!(dynamic));}

@@ -9,245 +9,323 @@ use crate::{
 };
 use eframe::egui::*;
 
-pub(super) fn show(app: &mut App, ui: &mut Ui, lane: &mut Lane) {
+fn additional(app: &App) -> (Vec<String>, Vec<Parameter>) {
     let mut modes = app
         .voice_inventory()
         .and_then(|v| v.configuration.as_ref())
         .map(|v| v.vocal_mode_names().to_vec())
         .unwrap_or_default();
-    let settings=app.synthesis.library.settings.experiments;
-    let mut extra=Vec::new();
+    let settings = app.synthesis.library.settings.experiments;
+    let mut extra = Vec::new();
     if settings.active(settings.dds_controls) {
-        if let Ok((_,controls))=app.editor.experiment_controls() {
-            if controls.dds.default_as_style {extra.push(Parameter::Experimental {key:"ddsDefaultStyle".into(),label:"Default vocal mode offset".into()});}
-            for (index,slot) in controls.dds.phonemes.iter().enumerate() {
-                extra.push(Parameter::Experimental {key:format!("ddsPhoneMix_{}",slot.id),label:format!("{} · {}",index+1,crate::ui::phoneme_text::label(&slot.token))});
+        if let Ok((_, controls)) = app.editor.experiment_controls() {
+            if controls.dds.default_as_style {
+                extra.push(Parameter::Experimental {
+                    key: "ddsDefaultStyle".into(),
+                    label: "Default vocal mode offset".into(),
+                });
+            }
+            for (index, slot) in controls.dds.phonemes.iter().enumerate() {
+                extra.push(Parameter::Experimental {
+                    key: format!("ddsPhoneMix_{}", slot.id),
+                    label: format!("{} · {}", index + 1, crate::ui::phoneme_text::label(&slot.token)),
+                });
             }
         }
     }
     if settings.active(settings.growl) {
-        for (key,label) in [("growl_amplitude","嘶吼幅度"),("growl_frequency","嘶吼频率")] {
-            extra.push(Parameter::Experimental {key:key.into(),label:label.into()});
+        for (key, label) in [("growl_amplitude", "嘶吼幅度"), ("growl_frequency", "嘶吼频率")] {
+            extra.push(Parameter::Experimental { key: key.into(), label: label.into() });
         }
     }
     if settings.active(settings.component_curves) {
-        for name in &modes {for (key,label) in [("pitch","音高"),("timbre","音色"),("pronunciation","发音")] {
-            if key!="timbre" && app.voice_inventory().and_then(|v|v.configuration.as_ref()).is_some_and(|c|c.family!=crate::synthesis::voice::VoiceFamily::Sv2) {continue;}
-            extra.push(Parameter::Experimental {key:format!("vocalModeComponent_{key}:{name}"),label:format!("{name} · {}",crate::i18n::t(label))});
-        }}
+        for name in &modes {
+            for (key, label) in [("pitch", "音高"), ("timbre", "音色"), ("pronunciation", "发音")] {
+                if key != "timbre"
+                    && app
+                        .voice_inventory()
+                        .and_then(|v| v.configuration.as_ref())
+                        .is_some_and(|c| c.family != crate::synthesis::voice::VoiceFamily::Sv2)
+                {
+                    continue;
+                }
+                extra.push(Parameter::Experimental {
+                    key: format!("vocalModeComponent_{key}:{name}"),
+                    label: format!("{name} · {}", crate::i18n::t(label)),
+                });
+            }
+        }
     }
     if settings.active(settings.voice_blending) {
-        if let Ok((_,controls))=app.editor.experiment_controls() {for target in controls.voices {
-            let name=app.synthesis.library.entry(&target.voice).map_or_else(||target.voice.revision.to_string(),|e|format!("{} · {}",e.display_name,e.revision));
-            extra.push(Parameter::Experimental {key:format!("voiceBlend_{}:{}",target.voice.database_id,target.voice.revision),label:format!("{} · {name}",crate::i18n::t("歌声混合"))});
-        }}
+        if let Ok((_, controls)) = app.editor.experiment_controls() {
+            for target in controls.voices {
+                let name = app.synthesis.library.entry(&target.voice).map_or_else(
+                    || target.voice.revision.to_string(),
+                    |e| format!("{} · {}", e.display_name, e.revision),
+                );
+                extra.push(Parameter::Experimental {
+                    key: format!("voiceBlend_{}:{}", target.voice.database_id, target.voice.revision),
+                    label: format!("{} · {name}", crate::i18n::t("歌声混合")),
+                });
+            }
+        }
     }
-    if !settings.enabled && app.voice_inventory().and_then(|v|v.configuration.as_ref()).is_some_and(|c|c.family==crate::synthesis::voice::VoiceFamily::Sv1) {modes.clear();}
-    ui.spacing_mut().item_spacing.x = 0.0;
-    ui.horizontal(|ui| {
-        let (r, response) = ui.allocate_exact_size(vec2(48.0, 30.0), Sense::drag());
-        Icon::Curve.paint(ui, r.shrink2(vec2(17.0, 8.0)), MUTED());
-        response.dnd_set_drag_payload(DragPayload::Lane(lane.id));
-        selector(app, ui, &mut lane.foreground, &modes,&extra);
+    if !settings.enabled
+        && app
+            .voice_inventory()
+            .and_then(|v| v.configuration.as_ref())
+            .is_some_and(|c| c.family == crate::synthesis::voice::VoiceFamily::Sv1)
+    {
+        modes.clear();
+    }
+    (modes, extra)
+}
+
+pub(super) fn show(app: &mut App, ui: &mut Ui, lane: &mut Lane) {
+    let width = ui.available_width();
+    let compact = width < 526.;
+    ui.spacing_mut().item_spacing.x = 0.;
+    ui.horizontal_centered(|ui| {
+        let drag = if width < 370. { 26. } else { 48. };
+        let (r, handle) = ui.allocate_exact_size(vec2(drag, 30.), Sense::drag());
+        Icon::Curve.paint(ui, Rect::from_center_size(r.center(), Vec2::splat(14.)), MUTED());
+        handle.dnd_set_drag_payload(DragPayload::Lane(lane.id));
+        let cap = if compact { 152. } else { 168. };
+        let reserve = if compact { 69. } else { 337. };
+        let limit = ((width - drag - reserve) * 0.5).clamp(42., cap);
+        selector(app, ui, &mut lane.foreground, false, limit);
         if ui
             .add(
-                IconButton::new(Icon::Swap, crate::i18n::t("交换前景与背景参数"))
-                    .size(vec2(24.0, 30.0))
-                    .icon_size(14.0),
+                IconButton::new(Icon::GraphSwap, crate::i18n::t("交换前景与背景参数"))
+                    .size(vec2(24., 30.))
+                    .icon_size(14.),
             )
             .clicked()
         {
             std::mem::swap(&mut lane.foreground, &mut lane.background);
         }
-        selector(app, ui, &mut lane.background, &modes,&extra);
-
-        ui.add_enabled_ui(lane.foreground != Parameter::Rap && super::parameter_unavailable(app,&lane.foreground).is_none(), |ui| {
-        ui.add_space(10.0);
-        for (tool, tip) in [
-            (CurveTool::Point, crate::i18n::t("控制点工具")),
-            (CurveTool::Pencil, crate::i18n::t("铅笔工具")),
-            (CurveTool::Line, crate::i18n::t("直线工具")),
-        ] {
-            if tool_button(ui, lane.tool == tool, tip, |ui, r, c| {
-                paint_tool(ui, r, c, tool)
-            })
-            .clicked()
-            {
-                lane.tool = tool;
-            }
+        selector(app, ui, &mut lane.background, true, limit);
+        ui.add_space(6.);
+        let enabled = lane.foreground != Parameter::Rap
+            && super::parameter_unavailable(app, &lane.foreground).is_none();
+        if compact {
+            let resp = ui.add_enabled(
+                enabled,
+                IconButton::new(Icon::MoreVertical, crate::i18n::t("参数"))
+                    .size(vec2(28., 26.))
+                    .icon_size(16.),
+            );
+            Popup::menu(&resp).style(crate::ui::chrome::menu_style).show(|ui| {
+                ui.set_width(300.);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.;
+                    editing(app, ui, lane)
+                });
+            });
+        } else {
+            ui.add_enabled_ui(enabled, |ui| editing(app, ui, lane));
         }
-        ui.add_space(6.0);
-        let mode = app
-            .editor
-            .group()
-            .and_then(|g| g.automation(&lane.foreground))
-            .map_or("cubic", |c| c.mode.as_str())
-            .to_owned();
-        for (value, tip) in [
-            ("linear", crate::i18n::t("线性插值")),
-            ("cosine", crate::i18n::t("余弦插值")),
-            ("cubic", crate::i18n::t("三次样条插值")),
-        ] {
-            if ui
-                .add_enabled_ui(app.editor.reference.is_some(), |ui| {
-                    tool_button(ui, mode == value, tip, |ui, r, c| {
-                        paint_interpolation(ui, r, c, value)
-                    })
-                })
-                .inner
-                .clicked()
-            {
-                app.editor.begin(crate::i18n::t("参数插值模式"));
-                app.editor
-                    .group_mut()
-                    .unwrap()
-                    .automation_mut(&lane.foreground)
-                    .mode = value.into();
-                app.editor.finish();
-            }
-        }
-        ui.add_space(10.0);
-        ui.label(RichText::new(crate::i18n::t("缩放")).color(MUTED()));
-        ui.add(
-            DragValue::new(&mut lane.zoom)
-                .range(50.0..=200.0)
-                .speed(10.0)
-                .suffix("%"),
-        );
-        });
     });
 }
 
-fn selector(app:&App, ui: &mut Ui, parameter: &mut Parameter, modes: &[String],extra:&[Parameter]) {
-    let reason=super::parameter_unavailable(app,parameter);
-    let response=ui.menu_button(RichText::new(crate::ui::parameter_label(parameter)).color(if reason.is_some(){MUTED()}else{TEXT()}), |ui| {
-        let font = TextStyle::Button.resolve(ui.style());
-
-        let text_width = Parameter::ALL
-            .iter()
-            .map(|p|crate::ui::parameter_label(p).into_owned())
-            .chain(modes.iter().cloned())
-            .chain(extra.iter().map(|p|crate::ui::parameter_label(p).into_owned()))
-            .chain([crate::i18n::t("基本参数"), crate::i18n::t("唱法")].map(str::to_owned))
-            .map(|label| {
-                ui.painter()
-                    .layout_no_wrap(label.into(), font.clone(), TEXT())
-                    .size()
-                    .x
+fn editing(app: &mut App, ui: &mut Ui, lane: &mut Lane) {
+    for (tool, tip) in [
+        (CurveTool::Point, crate::i18n::t("控制点工具")),
+        (CurveTool::Pencil, crate::i18n::t("铅笔工具")),
+        (CurveTool::Line, crate::i18n::t("直线工具")),
+    ] {
+        if tool_button(ui, lane.tool == tool, tip, |ui, r, c| paint_tool(ui, r, c, tool)).clicked() {
+            lane.tool = tool;
+        }
+    }
+    ui.add_space(6.0);
+    let mode = app
+        .editor
+        .group()
+        .and_then(|g| g.automation(&lane.foreground))
+        .map_or("cubic", |c| c.mode.as_str())
+        .to_owned();
+    for (value, tip) in [
+        ("linear", crate::i18n::t("线性插值")),
+        ("cosine", crate::i18n::t("余弦插值")),
+        ("cubic", crate::i18n::t("三次样条插值")),
+    ] {
+        if ui
+            .add_enabled_ui(app.editor.reference.is_some(), |ui| {
+                tool_button(ui, mode == value, tip, |ui, r, c| paint_interpolation(ui, r, c, value))
             })
-            .fold(0.0_f32, f32::max);
-        let width = (text_width + 2.0 * ui.spacing().button_padding.x + 32.0)
-            .max(10.0 * font.size);
-        ui.horizontal_top(|ui| {
-            ui.vertical(|ui| {
-                ui.set_width(width);
-                ui.label(RichText::new(crate::i18n::t("基本参数")).color(MUTED()));
-                for p in Parameter::ALL {
-                    let label = crate::ui::parameter_label(&p).into_owned();
-                    let reason=super::parameter_unavailable(app,&p);
-                    parameter_option(ui, parameter, p, &label, width,reason);
-                }
-            });
-            ui.vertical(|ui| {
-                ui.set_width(width);
-                ui.label(RichText::new(crate::i18n::t("唱法")).color(MUTED()));
-                for name in modes {
-                    parameter_option(
-                        ui,
-                        parameter,
-                        Parameter::VocalMode(format!("vocalMode_{name}")),
-                        name,
-                        width,
-                        None,
-                    );
-                }
-                if !extra.is_empty() {
-                    ui.separator();ui.label(RichText::new(crate::i18n::t("实验功能")).color(MUTED()));
-                    for value in extra {parameter_option(ui,parameter,value.clone(),&crate::ui::parameter_label(value),width,super::parameter_unavailable(app,value));}
-                }
-            });
-        });
-    }).response;
-    if let Some(reason)=reason {response.on_hover_text(crate::i18n::t(reason));}
+            .inner
+            .clicked()
+        {
+            app.editor.begin(crate::i18n::t("参数插值模式"));
+            app.editor.group_mut().unwrap().automation_mut(&lane.foreground).mode = value.into();
+            app.editor.finish();
+        }
+    }
+    if ui.available_width() > 95. {
+        ui.add_space(8.);
+        ui.label(RichText::new(crate::i18n::t("缩放")).color(MUTED()));
+    }
+    ui.add(DragValue::new(&mut lane.zoom).range(50.0..=200.0).speed(10.0).suffix("%"));
 }
-fn parameter_option(
-    ui: &mut Ui,
-    parameter: &mut Parameter,
-    value: Parameter,
-    label: &str,
-    width: f32,
-    reason: Option<&'static str>,
-) {
-    let size = vec2(width, ui.spacing().interact_size.y);
-    let response=ui.add_enabled_ui(reason.is_none(),|ui|ui.add_sized(
-            size,
-            Button::selectable(*parameter == value, (label, Atom::grow()))
-                .min_size(size)
-                .wrap_mode(TextWrapMode::Extend),
-        )).inner;
-    if let Some(reason)=reason {response.on_disabled_hover_text(crate::i18n::t(reason));}
-    else if response.clicked() {
-        *parameter = value;
-        ui.close();
+
+fn selector(app: &App, ui: &mut Ui, selected: &mut Parameter, background: bool, limit: f32) {
+    let label = crate::ui::parameter_label(selected).into_owned();
+    let reason = super::parameter_unavailable(app, selected);
+    let color = if reason.is_some() || background { MUTED() } else { TEXT() };
+    let title = ui.painter().layout_no_wrap(label.clone(), FontId::proportional(12.), color);
+    let width = (title.size().x + 14.).min(limit);
+    let (r, response) = ui.allocate_exact_size(vec2(width, 30.), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, ui.is_enabled(), label.as_str()));
+    if response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(r.shrink(2.), 3, BUTTON_HOVER());
+    }
+    let clipped = title.size().x + 12. > width;
+    if clipped {
+        let mut child = crate::ui::child(ui, r.shrink2(vec2(5., 0.)), response.id.with("caption"));
+        child.horizontal_centered(|ui| {
+            ui.add(
+                Label::new(RichText::new(&label).color(color).size(12.))
+                    .sense(Sense::hover())
+                    .selectable(false)
+                    .truncate(),
+            )
+        });
+    } else {
+        ui.painter().galley(r.center() - title.size() * 0.5, title, color);
+    }
+    Popup::menu(&response).style(crate::ui::chrome::menu_style).show(|ui| {
+        let (modes, extra) = additional(app);
+        let second = !modes.is_empty() || !extra.is_empty();
+        let screen = ui.ctx().content_rect().size();
+        let width = (screen.x / (if second { 2. } else { 1. }) - 28.).clamp(90., 188.);
+        let height = (screen.y - 54.).max(100.);
+        ui.set_width(if second { 2. * width + 6. } else { width });
+        ui.spacing_mut().item_spacing = vec2(6., 0.);
+        ui.set_max_height(height);
+        ScrollArea::vertical()
+            .max_height(height)
+            .min_scrolled_height(height)
+            .auto_shrink([false, true])
+            .id_salt(("parameters", response.id))
+            .show(ui, |ui| {
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(width);
+                        heading(ui, "基本参数");
+                        for param in Parameter::ALL {
+                            parameter_option(app, ui, selected, param);
+                        }
+                    });
+                    if second {
+                        ui.vertical(|ui| {
+                            ui.set_width(width);
+                            if !modes.is_empty() {
+                                heading(ui, "唱法");
+                                for name in modes {
+                                    parameter_option(
+                                        app,
+                                        ui,
+                                        selected,
+                                        Parameter::VocalMode(format!("vocalMode_{name}")),
+                                    );
+                                }
+                            }
+                            if !extra.is_empty() {
+                                heading(ui, "实验功能");
+                                for param in extra {
+                                    parameter_option(app, ui, selected, param);
+                                }
+                            }
+                        });
+                    }
+                });
+            });
+    });
+    if let Some(reason) = reason {
+        response.on_hover_text(crate::i18n::t(reason));
+    } else if clipped {
+        response.on_hover_text(label);
     }
 }
-fn tool_button(
-    ui: &mut Ui,
-    selected: bool,
-    tip: &str,
-    paint: impl FnOnce(&Ui, Rect, Color32),
-) -> Response {
-    let (r, response) = ui.allocate_exact_size(vec2(34.0, 30.0), Sense::click());
-    if selected || response.hovered() {
-        ui.painter().rect_filled(
-            r.shrink(1.0),
-            2,
-            if selected {
-                BUTTON_ACTIVE()
-            } else {
-                BUTTON_HOVER()
-            },
+
+fn heading(ui: &mut Ui, key: &str) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.), Sense::hover());
+    ui.painter().text(
+        r.left_center() + vec2(4., 0.),
+        Align2::LEFT_CENTER,
+        crate::i18n::t(key),
+        FontId::proportional(12.),
+        MUTED(),
+    );
+}
+
+fn parameter_option(app: &App, ui: &mut Ui, parameter: &mut Parameter, value: Parameter) {
+    let reason = super::parameter_unavailable(app, &value);
+    let enabled = reason.is_none();
+    let checked = *parameter == value;
+    let has_points =
+        app.editor.group().and_then(|g| g.automation(&value)).is_some_and(|c| !c.points.is_empty());
+    let ink = if !enabled {
+        MUTED()
+    } else if checked || has_points {
+        accent(ui)
+    } else {
+        TEXT()
+    };
+    let label = crate::ui::parameter_label(&value);
+    let (r, response) = ui.allocate_exact_size(
+        vec2(ui.available_width(), 26.),
+        if enabled { Sense::click() } else { Sense::hover() },
+    );
+    response.widget_info(|| WidgetInfo::selected(WidgetType::Button, enabled, checked, label.as_ref()));
+    if enabled && (response.hovered() || response.has_focus()) {
+        ui.painter().rect_filled(r, 2, BUTTON_HOVER());
+    }
+    if checked {
+        Icon::MenuCheck.paint(
+            ui,
+            Rect::from_center_size(r.left_center() + vec2(10., 0.), Vec2::splat(13.)),
+            ink,
         );
     }
-    paint(
-        ui,
-        r.shrink2(vec2(10.0, 8.0)),
-        if selected { TEXT() } else { MUTED() },
-    );
-    response.on_hover_text(tip)
-}
-fn paint_tool(ui: &Ui, r: Rect, c: Color32, tool: CurveTool) {
-    match tool {
-        CurveTool::Point => Icon::PitchAnchor.paint(ui, r, c),
-        CurveTool::Pencil => {
-            let a = r.left_bottom() + vec2(1.0, -1.0);
-            let b = r.right_top() + vec2(-2.0, 1.0);
-            let n = vec2(-1.8, -1.8);
-            ui.painter().add(Shape::closed_line(
-                vec![a, b, b + n, a + n],
-                Stroke::new(1.4, c),
-            ));
-        }
-        CurveTool::Line => {
-            ui.painter()
-                .line_segment([r.left_bottom(), r.right_top()], Stroke::new(1.4, c));
-            for p in [r.left_bottom(), r.right_top()] {
-                ui.painter().circle_filled(p, 2.5, c);
-            }
-        }
+    let mut job = text::LayoutJob::simple_singleline(label.to_string(), FontId::proportional(12.), ink);
+    job.wrap = text::TextWrapping::truncate_at_width((r.width() - 26.).max(1.));
+    let text = ui.painter().layout_job(job);
+    let clipped = text.elided;
+    ui.painter().galley(r.left_center() + vec2(21., -text.size().y * 0.5), text, ink);
+    if let Some(reason) = reason {
+        response.on_hover_text(crate::i18n::t(reason));
+    } else if response.clicked() {
+        *parameter = value;
+        ui.close();
+    } else if clipped {
+        response.on_hover_text(label);
     }
 }
-fn paint_interpolation(ui: &Ui, r: Rect, c: Color32, mode: &str) {
-    let points = (0..=24)
-        .map(|i| {
-            let x = i as f32 / 24.0;
-            let y = match mode {
-                "linear" => 1.0 - (2.0 * x - 1.0).abs(),
-                "cosine" => (1.0 - (x * std::f32::consts::PI).cos()) * 0.5,
-                _ => (x * std::f32::consts::PI).sin(),
-            };
-            pos2(r.left() + r.width() * x, r.bottom() - r.height() * y)
-        })
-        .collect();
-    ui.painter().add(Shape::line(points, Stroke::new(1.3, c)));
+fn tool_button(ui: &mut Ui, selected: bool, tip: &str, paint: impl FnOnce(&Ui, Rect, Color32)) -> Response {
+    let (r, response) = ui.allocate_exact_size(vec2(34.0, 30.0), Sense::click());
+    if response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(r.shrink(1.0), 2, if selected { BUTTON_ACTIVE() } else { BUTTON_HOVER() });
+    }
+    paint(ui, r.shrink2(vec2(10.0, 8.0)), if selected { TEXT() } else { MUTED() });
+    response.widget_info(|| WidgetInfo::selected(WidgetType::Button, ui.is_enabled(), selected, tip));
+    response.on_hover_text(tip)
+}
+fn paint_tool(ui: &Ui, r: Rect, color: Color32, tool: CurveTool) {
+    let icon = match tool {
+        CurveTool::Point => Icon::GraphPoint,
+        CurveTool::Pencil => Icon::GraphPencil,
+        CurveTool::Line => Icon::GraphLine,
+    };
+    icon.paint(ui, Rect::from_center_size(r.center(), Vec2::splat(14.0)), color);
+}
+
+fn paint_interpolation(ui: &Ui, r: Rect, color: Color32, mode: &str) {
+    let icon = match mode {
+        "linear" => Icon::GraphLinear,
+        "cosine" => Icon::GraphCosine,
+        _ => Icon::GraphCubic,
+    };
+    icon.paint(ui, Rect::from_center_size(r.center(), Vec2::splat(14.0)), color);
 }

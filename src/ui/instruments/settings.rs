@@ -1,9 +1,7 @@
 use crate::{
     app::App,
-    synthesis::{
-        instruments::{InstrumentKeyOverride, InstrumentSettings},
-        voice::session_identity::parse_identity,
-    },
+    synthesis::instruments::{InstrumentKeyOverride, InstrumentSettings},
+    ui::resource_manager::{key_field, paths},
 };
 use eframe::egui::*;
 
@@ -11,57 +9,50 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     app.synthesis.instruments.ensure_scan(ui.ctx());
     let mut settings = app.synthesis.library.settings.instruments.clone();
     let before = settings.clone();
-    ui.label(RichText::new(crate::i18n::t("Instrument Resources")).strong());
-    let mut remove = None;
-    for (i, path) in settings.roots().iter().enumerate() {
-        ui.horizontal(|ui| {
-            if ui.small_button("×").clicked() {
-                remove = Some(i);
-            }
-            ui.label(path.file_name().unwrap_or_default().to_string_lossy())
-                .on_hover_text(path.display().to_string());
-        });
-    }
-    if let Some(i) = remove {
-        let mut roots = settings.roots();
-        roots.remove(i);
+    let mut roots = settings.roots();
+    let scan = !app.synthesis.instruments.is_scanning() && !roots.is_empty();
+    let (changed, rescan) = paths::folders(
+        ui,
+        crate::i18n::t("Instrument folders"),
+        &mut roots,
+        false,
+        scan,
+    );
+    if changed {
         settings.sources = roots;
     }
-    ui.horizontal(|ui| {
-        if ui.button(crate::i18n::t("Add Folder...")).clicked()
-            && let Some(path) = rfd::FileDialog::new().pick_folder()
-        {
-            let mut roots = settings.roots();
-            if !roots.contains(&path) {
-                roots.push(path);
+    if rescan {
+        app.synthesis.rescan_instruments();
+    }
+    let room = crate::i18n::t("Room pack file");
+    paths::section(ui, room);
+    match paths::location(ui, "", settings.room_pack.as_deref(), false) {
+        Some(paths::Edit::Browse) => {
+            let mut dialog = rfd::FileDialog::new().add_filter(room, &["drirpack"]);
+            if let Some(parent) = settings.room_pack.as_deref().and_then(|p| p.parent()) {
+                dialog = dialog.set_directory(parent);
             }
-            settings.sources = roots;
-        }
-        if ui.button(crate::i18n::t("Rescan")).clicked() {
-            app.synthesis.rescan_instruments();
-        }
-    });
-    ui.separator();
-    ui.label(crate::i18n::t("Room Resources"));
-    ui.horizontal(|ui| {
-        if let Some(path)=settings.room_pack() {
-            ui.label(path.file_name().unwrap_or_default().to_string_lossy()).on_hover_text(path.display().to_string());
-        }
-        if ui.button(crate::i18n::t("Browse...")).clicked()
-            && let Some(path)=rfd::FileDialog::new().add_filter("Instrument X rooms", &["drirpack"]).pick_file() {
-            match crate::synthesis::instruments::rooms::load(&path) {
-                Ok(_)=>settings.room_pack=Some(path),Err(e)=>app.error=Some(e),
+            if let Some(path) = dialog.pick_file() {
+                match crate::synthesis::instruments::rooms::load(&path) {
+                    Ok(_) => settings.room_pack = Some(path),
+                    Err(e) => app.error = Some(e),
+                }
             }
         }
-    });
-    ui.separator();
-    key(
+        Some(paths::Edit::Clear) => settings.room_pack = None,
+        None => {}
+    }
+    ui.add_space(8.);
+    if let Some((enabled, value)) = key_field::edit(
         ui,
-        "global-instrument-key",
+        "instrument-global",
         "Override auxiliary key",
-        &mut settings.key_override_enabled,
-        &mut settings.key_override_value,
-    );
+        settings.key_override_enabled,
+        settings.key_override_value,
+    ) {
+        settings.key_override_enabled = enabled;
+        settings.key_override_value = value;
+    }
     if settings != before {
         app.synthesis.set_instrument_settings(settings);
     }
@@ -72,58 +63,22 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         ui.spinner();
     }
 }
-fn key(
-    ui: &mut Ui,
-    id: impl std::hash::Hash + std::fmt::Debug,
-    label: &str,
-    enabled: &mut bool,
-    value: &mut u64,
-) {
-    ui.push_id(id, |ui| {
-        ui.checkbox(enabled, crate::i18n::t(label));
-        let id = ui.id().with("draft");
-        let mut draft = ui
-            .ctx()
-            .data(|d| d.get_temp::<String>(id))
-            .unwrap_or_else(|| value.to_string());
-        ui.add_enabled_ui(*enabled, |ui| {
-            ui.text_edit_singleline(&mut draft);
-            match parse_identity(&draft) {
-                Ok(parsed) => {
-                    if ui.button(crate::i18n::t("Apply")).clicked() {
-                        *value = parsed;
-                    }
-                }
-                Err(error) => {
-                    ui.colored_label(Color32::LIGHT_RED, error.to_string());
-                }
-            }
-        });
-        ui.ctx().data_mut(|d| d.insert_temp(id, draft));
+pub(super) fn version(app: &mut App, ui: &mut Ui, selection: &crate::model::InstrumentSelection) {
+    let settings = &app.synthesis.library.settings.instruments;
+    let index = settings.overrides.iter().position(|o| o.instrument == *selection);
+    let (enabled, value) = index.map_or((false, 0), |i| {
+        let data = &settings.overrides[i];
+        (data.enabled, data.value)
     });
-}
-pub(super) fn version(app: &mut App, ui: &mut Ui, entry: &crate::synthesis::instruments::Entry) {
-    let mut settings: InstrumentSettings = app.synthesis.library.settings.instruments.clone();
-    let index = settings
-        .overrides
-        .iter()
-        .position(|o| o.instrument == entry.selection);
-    let mut data = index
-        .map(|i| settings.overrides[i].clone())
-        .unwrap_or(InstrumentKeyOverride {
-            instrument: entry.selection.clone(),
-            enabled: false,
-            value: 0,
-        });
-    let before = data.clone();
-    key(
+    if let Some((enabled, value)) = key_field::edit(
         ui,
-        (&entry.selection.database_id, &entry.selection.revision),
+        (&selection.database_id, selection.revision),
         "Override this version's auxiliary key",
-        &mut data.enabled,
-        &mut data.value,
-    );
-    if data != before {
+        enabled,
+        value,
+    ) {
+        let mut settings: InstrumentSettings = settings.clone();
+        let data = InstrumentKeyOverride { instrument: selection.clone(), enabled, value };
         if let Some(i) = index {
             settings.overrides[i] = data;
         } else {

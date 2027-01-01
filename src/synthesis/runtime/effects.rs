@@ -42,6 +42,10 @@ impl Effects {
         if let Some(pcm)=pcm {let _=input.ready.insert_audio(Arc::clone(pcm),&input.spec.range);}
         if complete {input.completed=pcm.cloned();}
     }
+    pub fn meter_layer(&self, id: u64) -> Option<&MorphLayer> {
+        self.tracks.get(&id).map(|track| &track.layer)
+    }
+
     pub fn playback(&self)->impl Iterator<Item=MorphLayer>+'_ {self.tracks.values().map(|t|t.layer.clone())}
     pub fn layers(&self)->impl Iterator<Item=AudioLayer>+'_ {self.tracks.values().flat_map(|t|t.parts.iter().cloned())}
     pub fn error(&self)->Option<&str>{self.tracks.values().find_map(|t|t.error.as_deref())}

@@ -61,6 +61,19 @@ pub fn install(ctx: &Context) {
     style.spacing.item_spacing = vec2(6.0, 6.0);
     style.spacing.button_padding = vec2(7.0, 4.0);
     style.spacing.interact_size.y = 24.0;
+    let scroll = &mut style.spacing.scroll;
+    scroll.floating = true;
+    scroll.floating_width = 4.;
+    scroll.bar_width = 4.;
+    scroll.bar_inner_margin = 2.;
+    scroll.bar_outer_margin = 3.;
+    scroll.floating_allocated_width = 0.;
+    scroll.handle_min_length = 18.;
+    scroll.foreground_color = true;
+    scroll.dormant_background_opacity = 0.;
+    scroll.active_background_opacity = 0.;
+    scroll.interact_background_opacity = 0.;
+    scroll.dormant_handle_opacity = 0.;
     style
         .text_styles
         .insert(TextStyle::Body, FontId::proportional(12.0));
@@ -73,12 +86,16 @@ pub fn install(ctx: &Context) {
     style_colors(ctx);
 }
 
-pub fn set_palette(ctx: &Context, palette: Palette) {
-    if palette::set(palette) { style_colors(ctx); ctx.request_repaint(); }
+pub fn set_palette(ctx: &Context, palette: Palette, instrument:bool) {
+    if palette::set(palette,instrument) { style_colors(ctx); ctx.request_repaint(); }
 }
 
 fn style_colors(ctx: &Context) {
     ctx.style_mut_of(Theme::Dark, |style| {
+        let scroll = &mut style.spacing.scroll;
+        let instrument = palette::tokens().instrument;
+        scroll.active_handle_opacity = if instrument { 0.43 } else { 0.59 };
+        scroll.interact_handle_opacity = if instrument { 0.37 } else { 0.41 };
         style.visuals.panel_fill = PANEL();
         style.visuals.window_fill = PANEL();
         style.visuals.extreme_bg_color = BACKGROUND();
@@ -86,6 +103,7 @@ fn style_colors(ctx: &Context) {
         style.visuals.selection.bg_fill = style.visuals.selection.stroke.color.lerp_to_gamma(PANEL(), 0.7);
         style.visuals.widgets.noninteractive.fg_stroke.color = TEXT();
         style.visuals.widgets.inactive.fg_stroke.color = ICON_TOOL();
+        style.visuals.weak_text_color=Some(MUTED());
         style.visuals.widgets.hovered.fg_stroke.color = TEXT();
         style.visuals.widgets.active.fg_stroke.color = TEXT();
         style.visuals.widgets.inactive.bg_fill = BUTTON();

@@ -29,16 +29,18 @@ fn visible_bars(rect: Rect, view: &Viewport, time: &TimeAxis) -> impl Iterator<I
     .map(|(index, start)| (beats(start), index))
 }
 
-fn visible_steps(rect: Rect, view: &Viewport, step: f64) -> impl Iterator<Item = f64> {
-    let step = grid_step(view, step);
-    let start = (view.start / step).floor() as i64;
-    let count = ((visible_end(rect, view) - view.start) / step).ceil() as i64 + 2;
-    (start..start + count).map(move |i| i as f64 * step)
+fn visible_steps(rect: Rect, view: &Viewport, step: Option<f64>) -> impl Iterator<Item = f64> {
+    step.into_iter().flat_map(move |step| {
+        let step = grid_step(view, step);
+        let start = (view.start / step).floor() as i64;
+        let count = ((visible_end(rect, view) - view.start) / step).ceil() as i64 + 2;
+        (start..start + count).map(move |i| i as f64 * step)
+    })
 }
 
-pub fn grid(ui: &Ui, rect: Rect, view: &Viewport, time: &TimeAxis, step: f64) {
+pub fn grid(ui: &Ui, rect: Rect, view: &Viewport, time: &TimeAxis, step: impl Into<Option<f64>>) {
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    for beat in visible_steps(rect, view, step) {
+    for beat in visible_steps(rect, view, step.into()) {
         let whole = (beat - beat.round()).abs() < 1e-5;
         painter.vline(
             x_at(rect, view, beat),
@@ -58,11 +60,15 @@ pub fn grid(ui: &Ui, rect: Rect, view: &Viewport, time: &TimeAxis, step: f64) {
     }
 }
 
-pub fn draw_ruler(ui: &Ui, rect: Rect, view: &Viewport, time: &TimeAxis, step: f64) {
+pub fn draw_ruler(ui: &Ui, rect: Rect, view: &Viewport, time: &TimeAxis, step: impl Into<Option<f64>>, instrument_roll: bool) {
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
 
     let baseline = rect.bottom();
-    for beat in visible_steps(rect, view, step) {
+    if instrument_roll {
+        instrument_ruler(&painter, rect, view, time);
+        return;
+    }
+    for beat in visible_steps(rect, view, step.into()) {
         painter.vline(
             x_at(rect, view, beat),
             baseline - 16.0..=baseline,
@@ -80,6 +86,29 @@ pub fn draw_ruler(ui: &Ui, rect: Rect, view: &Viewport, time: &TimeAxis, step: f
         }
     }
     painter.hline(rect.x_range(), baseline, Stroke::new(1.0, EDGE()));
+}
+
+fn instrument_ruler(painter: &Painter, rect: Rect, view: &Viewport, time: &TimeAxis) {
+    let tokens = crate::ui::theme::palette::tokens();
+    let end = visible_end(rect, view);
+    let font = FontId::proportional(11.0);
+    for (bar_start, index) in visible_bars(rect, view, time) {
+        let meter = time.meter_at(index.clamp(0, i64::from(i32::MAX)) as i32);
+        let beat = 4.0 / f64::from(meter.denominator);
+        let show_beats = beat * f64::from(view.beat_width) >= 38.0;
+        let count = if show_beats { meter.numerator } else { 1 };
+        let first = ((view.start - bar_start) / beat).floor().max(0.0) as u32;
+        let start = if show_beats { first } else { 0 };
+        for i in start..count {
+            let position = bar_start + f64::from(i) * beat;
+            if position > end { break; }
+            let x = x_at(rect, view, position);
+            let color = if i == 0 { tokens.bar_line } else { tokens.beat_line };
+            painter.vline(x, rect.top() + 1.0..=rect.bottom(), Stroke::new(1.0, color));
+            let text = if i == 0 { (index + 1).to_string() } else { format!("{}.{}", index + 1, i + 1) };
+            painter.text(pos2(x + 4.0, rect.center().y), Align2::LEFT_CENTER, text, font.clone(), TEXT());
+        }
+    }
 }
 
 pub fn playhead_line(ui: &Ui, rect: Rect, view: &Viewport, position: i64) {

@@ -14,13 +14,13 @@ pub(crate) fn finish_released(app: &mut App, ctx: &Context) {
 pub fn show(app: &mut App, ui: &mut Ui) {
     let r = ui.max_rect();
     let (canvas, response) = crate::ui::graph_surface::canvas(ui, r, None, "dynamics-canvas");
-    timeline::scroll(ui, &response, canvas, &mut app.view.piano, 10.0..=500.0);
+    timeline::scroll(ui, &response, canvas, &mut app.view.piano, 10.0..=500.0, app.preferences.navigation);
     let pan=app.view_pan.drag(ui,crate::ui::view_pan::Target::InstrumentDynamics,canvas,app.gesture.is_none()&&app.group_gesture.is_none());
     app.view.piano.start=(app.view.piano.start-f64::from(pan.x)/f64::from(app.view.piano.beat_width)).max(app.view.piano.min_start);
     for (label, fraction) in [("fff",0.12),("mf",0.5),("ppp",0.88)] {
         ui.painter().text(
-            pos2(r.left() + 8.0, r.top() + r.height() * fraction),
-            Align2::LEFT_CENTER,
+            pos2(canvas.left() - 8.0, r.top() + r.height() * fraction),
+            Align2::RIGHT_CENTER,
             label,
             FontId::proportional(12.0),
             MUTED(),
@@ -38,29 +38,23 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         .with_clip_rect(canvas.intersect(ui.clip_rect()));
     let values = canvas.shrink2(vec2(0.0, 8.0));
     let colors = crate::ui::track_color::TrackColors::new(app.editor.current_track());
+    crate::ui::group_geometry::instrument_outline(app, &p, canvas, true);
     let pointer = ui.input(|i| i.pointer.press_origin().or(i.pointer.hover_pos()));
     let mut hit = None;
     let mut point_hit = None;
     for reference in app.editor.current_track().visible_references() {
         if let Some(g) = app.editor.project.group(&reference.group_id) {
             for note in &g.notes {
-                if note.muted() {
-                    continue;
-                }
-                let left = timeline::x_at(
-                    canvas,
-                    &app.view.piano,
-                    beats(note.onset + reference.blick_offset),
-                );
-                let right = timeline::x_at(
-                    canvas,
-                    &app.view.piano,
-                    beats(note.onset + reference.blick_offset + note.duration),
-                );
+                if note.muted() { continue; }
+                let Some((start,end)) = reference.note_range(note) else { continue };
+                let left = timeline::x_at(canvas, &app.view.piano, beats(start));
+                let right = timeline::x_at(canvas, &app.view.piano, beats(end));
                 let y = values.bottom() - values.height() * value(app,reference.id,note).clamp(0.0,1.0);
                 let active = app.editor.reference == Some(reference.id);
                 let color = if active { colors.accent } else { colors.inactive };
-                p.line_segment([pos2(left, y), pos2(right, y)], Stroke::new(1.0, color));
+                if right > left + 5.0 {
+                    p.line_segment([pos2(left + 5.0, y), pos2(right, y)], Stroke::new(1.0, color));
+                }
                 p.circle_filled(pos2(left, y), 3.0, color);
                 if app.preferences.graph_coordinate_entry && active && ui.ctx().pointer_hover_pos()
                     .is_some_and(|pt| canvas.intersect(ui.clip_rect()).contains(pt) && pos2(left,y).distance(pt) < 7.) {
@@ -74,6 +68,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             }
         }
     }
+    crate::ui::status_bar::navigation(&response, app, crate::ui::status_bar::Surface::Dynamics {
+        point: hit.is_some(),
+    });
     edit::update(app, ui, &response, values, hit);
     if app.preferences.graph_coordinate_entry && !app.editor.is_editing() {
         let scope = response.id.with((app.editor.track, app.editor.reference, app.editor.revision));

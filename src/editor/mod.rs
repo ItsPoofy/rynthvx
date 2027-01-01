@@ -1,7 +1,10 @@
 mod clipboard;
 mod commands;
+mod note_slicing;
+pub(crate) mod note_links;
 mod note_extraction;
 pub mod quantize;
+mod note_timing;
 mod ornament;
 mod audio_tempo;
 mod dictionary;
@@ -33,7 +36,7 @@ mod transport;
 mod voice;
 mod vocal_modes;
 mod voice_presets;
-pub use groups::GroupEdit;
+pub use groups::{ClipMove, GroupEdit};
 pub use loop_region::LoopRegion;
 pub use lyrics::{LyricSelection, split_lyrics};
 pub use midi::ImportSummary;
@@ -160,19 +163,30 @@ impl Editor {
     pub fn begin(&mut self, label: &str) {
         self.history.begin(&self.project, self.selection(), label);
     }
+    pub fn begin_note_drag(&mut self, duplicate: bool) {
+        self.begin(crate::i18n::t("拖动音符"));
+        if !duplicate {
+            self.history.keep_selected_notes();
+        }
+    }
     pub fn is_editing(&self) -> bool {
         self.history.is_editing()
     }
     pub fn finish(&mut self) {
+        let changed = self.history.finish(&mut self.project);
+        self.finish_change(changed);
+    }
+    fn finish_change(&mut self, changed: bool) {
         self.performance_edit = None;
-        if self.history.finish(&self.project) {
+        if changed {
             self.revision += 1;
             self.reconcile();
         }
     }
     pub fn finish_script(&mut self,coalesce:bool) {
-        let revision=self.revision;self.finish();
-        if coalesce&&self.revision!=revision{self.history.coalesce_previous();}
+        let changed = self.history.finish_ordered(&self.project);
+        self.finish_change(changed);
+        if coalesce && changed { self.history.coalesce_previous(); }
     }
     pub fn cancel(&mut self) {
         self.performance_edit = None;

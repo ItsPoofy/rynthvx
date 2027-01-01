@@ -107,7 +107,7 @@ pub(super) struct Worker {
 impl Worker {
     pub fn spawn(
         path: PathBuf,
-        dictionaries: PathBuf,
+        dictionaries: (PathBuf, crate::model::PhonemeFormat),
         phone_conversion: Option<PathBuf>,
         duration_key_override: Option<u64>,
         r2_vocoder_required: bool,

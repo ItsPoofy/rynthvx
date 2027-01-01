@@ -1,16 +1,17 @@
 mod experiments;
 pub(crate) mod artwork;
 mod language;
-mod management;
+pub(super) mod management;
 mod panel;
 mod parameters;
 pub(crate) use parameters::control as parameter_control;
 mod unison;
 mod tuning;
 mod paths;
+pub(in crate::ui) mod dictionaries;
 mod duration_key;
 mod selector;
-pub(crate) use selector::{donor_picker, vocoder_picker};
+pub(crate) use selector::{donor_picker, group_voices, vocoder_picker};
 mod family_filter;
 mod vocal_modes;
 mod style_presets;
@@ -27,7 +28,9 @@ use crate::{
 };
 use eframe::egui::*;
 
-pub use management::dialogs;
+pub(crate) fn preset_dialog(app: &mut App, ctx: &Context) {
+    style_presets::dialog(app,ctx);
+}
 pub use panel::show;
 pub use paths::settings;
 pub(crate) use paths::path_label;
@@ -37,7 +40,7 @@ fn selected_entry(app: &App) -> Option<&VoiceCatalogEntry> {
     app.synthesis.library.entry(&app.voice_selection()?)
 }
 
-fn family_name(entry: &VoiceCatalogEntry) -> &'static str {
+pub(super) fn family_name(entry: &VoiceCatalogEntry) -> &'static str {
     match entry.family {
         Some(VoiceFamily::R1Std) => "R1 STD",
         Some(VoiceFamily::R2Std) => "R2 STD",
@@ -56,7 +59,7 @@ fn weak(ui: &mut Ui, value: impl Into<String>) {
     text(ui, RichText::new(value).color(MUTED()));
 }
 
-fn language_name(language: &str) -> &str {
+pub(super) fn language_name(language: &str) -> &str {
     match language {
         "mandarin" | "mandarin-xsampa" | "zh" | "ZH" => crate::i18n::t("普通话"),
         "english" | "english-arpabet" | "en" | "EN" => crate::i18n::t("英语"),

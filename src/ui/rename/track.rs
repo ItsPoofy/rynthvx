@@ -14,7 +14,7 @@ pub fn field(app: &mut App, ui: &mut Ui, rect: Rect, id: EntityId) -> bool {
     let enter = ui.input(|i| i.key_pressed(Key::Enter));
     let edit_id = Id::new(("track-name", id));
     let response = ui.put(rect, TextEdit::singleline(&mut rename.text)
-        .id(edit_id).font(FontId::proportional(12.0))
+        .id(edit_id).vertical_align(Align::Center).font(FontId::proportional(12.0))
         .margin(vec2(3.0, 2.0)).desired_width(rect.width()));
     if focusing {
         response.request_focus();

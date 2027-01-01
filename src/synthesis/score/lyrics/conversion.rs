@@ -33,7 +33,7 @@ impl LyricFrontend {
                 continue;
             }
             for phone in 0..notes[index].phones.len() {
-                if notes[index].phones[phone].dictionary.is_some() {
+                if notes[index].phones[phone].model_bound {
                     self.convert_score_run(notes,&mut pending,&mut language,tree)?;
                     continue;
                 }

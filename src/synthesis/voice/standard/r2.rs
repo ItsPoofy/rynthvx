@@ -4,6 +4,10 @@ use super::{configuration::{Configuration,Reader,require},discovery::Discovered}
 use super::super::{Result,VoiceError,VoiceFamily,VoiceRevision};
 
 struct Metadata {file:File,length:u64,members:BTreeMap<u32,u64>,warnings:Vec<String>}
+
+fn require_model(supported: bool, reason: &str) -> Result<()> {
+    if supported { Ok(()) } else { Err(VoiceError::incompatible_model(reason)) }
+}
 impl Metadata {
     fn bytes(&mut self,offset:u64,count:usize)->Result<Vec<u8>> {
         require(offset<=self.length&&count as u64<=self.length-offset,"NOFS metadata range exceeds bank")?;
@@ -108,24 +112,24 @@ pub(super) fn inspect(path:&Path)->Result<Option<Discovered>> {
     let validation=(||->Result<usize> {
         require(language==configured_language&&phoneset==configured_phoneset,"STD language/phone metadata disagrees with its source configuration")?;
         if let Some(model)=crate::synthesis::r2_std::PITCH_MODELS.iter().find(|name|metadata.members.contains_key(&crate::synthesis::r2_std::name_key(name.as_bytes()))) {
-            return Err(VoiceError::new(format!("Unsupported embedded pitch model ({model}). Select an R2 Standard voice that uses the shared pitch model.")));
+            return Err(VoiceError::incompatible_model(format!("Unsupported embedded pitch model ({model}). Select an R2 Standard voice that uses the shared pitch model.")));
         }
         let encoded=config.flag("use_enc_only")?;
         require(config.flag("ac_enc")?&&config.flag("ac_thumb")?&&config.text("ac_ext")?=="lcod"&&config.text("voc_ext")?=="llsm"&&config.numbers("ac_order")?==[72.0],"R2 STD requires the supported LCOD72 source configuration")?;
         let models=config.strings("unitsynth")?;
-        require(crate::synthesis::r2_std::valid_unit_models(encoded,models),"Unsupported R2 STD source-model declaration")?;
+        require_model(crate::synthesis::r2_std::valid_unit_models(encoded,models),"Unsupported R2 STD source-model declaration")?;
         let selectors = config.strings("ude_ensemble")?;
-        require(config.text("ude_arch")? == "factorized" && selectors.len() == 5, "Unsupported STD embedding model")?;
+        require_model(config.text("ude_arch")? == "factorized" && selectors.len() == 5, "Unsupported STD embedding model")?;
         let mut count = None;
         for selector in selectors {
             let [rows, columns] = metadata.dimensions(&crate::synthesis::r2_std::embedding_name(selector))?;
-            require((1.0..=1024.0).contains(&rows) && rows.fract() == 0.0 && columns == 32.0
+            require_model((1.0..=1024.0).contains(&rows) && rows.fract() == 0.0 && columns == 32.0
                 && count.is_none_or(|previous| previous == rows as usize), "Inconsistent STD phone embedding dimensions")?;
             count = Some(rows as usize);
         }
         let count = count.ok_or_else(|| VoiceError::new("Missing STD phone embeddings"))?;
         for model in models.iter().filter(|name| !name.is_empty()) {
-            require(metadata.dimensions(model)? == [(3 * count + 6) as f32, 192.0], "Invalid STD directional input dimensions")?;
+            require_model(metadata.dimensions(model)? == [(3 * count + 6) as f32, 192.0], "Invalid STD directional input dimensions")?;
         }
         let mappings=config.strings("group_mapdir")?;
         require(!mappings.is_empty()&&mappings.len()<=4096&&mappings.len()%3==0&&mappings.chunks_exact(3).all(|v|!v[0].is_empty()&&!v[1].is_empty()),"Unsupported R2 STD source-directory geometry")?;
@@ -139,5 +143,5 @@ pub(super) fn inspect(path:&Path)->Result<Option<Discovered>> {
     })();
     Ok(Some(Discovered{path:path.canonicalize()?,data:None,name,vendor,revision,version,language,phoneset,
         embedding_count:validation.as_ref().ok().copied(),family:VoiceFamily::R2Std,
-        unsupported:validation.err().map(|e|e.to_string()),warnings:metadata.warnings}))
+        unsupported:validation.err(),warnings:metadata.warnings}))
 }

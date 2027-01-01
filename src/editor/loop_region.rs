@@ -31,14 +31,6 @@ impl LoopRegion {
         (self.start..self.end).contains(&position)
     }
 
-    pub fn set_start(&mut self, position: i64) {
-        self.start = position.clamp(0, self.end - QUARTER);
-    }
-
-    pub fn set_end(&mut self, position: i64) {
-        self.end = position.max(self.start + QUARTER);
-    }
-
     pub fn move_to(&mut self, position: i64) {
         let length = self.end - self.start;
         self.start = position.clamp(0, i64::MAX - length);

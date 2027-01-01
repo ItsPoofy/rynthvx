@@ -23,6 +23,17 @@ impl DurationInputLayout {
                 "Observed duration root requires fourteen children",
             ));
         }
+        if root.type_id == super::super::duration_frontend::DESCRIPTOR_ROOT {
+            let frontend=&nodes[root.children[0]];
+            let [map,_,_]=frontend.children.as_slice() else {
+                return Err(VoiceError::new("Invalid descriptor duration frontend"));
+            };
+            if nodes[*map].type_id != super::super::PHONETIC_MAP_TYPE_ID
+                || !matches!(&nodes[root.children[3]].module, PreparedModule::Affine(m)
+                    if m.input_features == 73 && m.output_features == usize::from(configuration.phone_embedding_width)) {
+                return Err(VoiceError::new("Invalid descriptor duration projection"));
+            }
+        }
         let constant_node = root.children[1];
         let constant_width = match &nodes[constant_node].module {
             PreparedModule::Tensor(storage) => match storage.as_ref() {

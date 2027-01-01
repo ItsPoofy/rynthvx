@@ -92,5 +92,5 @@ pub(super) fn inspect(path:&Path)->Result<Option<Discovered>> {
         Ok(())
     })();
     Ok(Some(Discovered {path:metadata.canonicalize()?,data:Some(data),name:display,vendor:String::new(),revision,version,
-        language,phoneset,embedding_count:None,family:VoiceFamily::R1Std,unsupported:validation.err().map(|e|e.to_string()),warnings:Vec::new()}))
+        language,phoneset,embedding_count:None,family:VoiceFamily::R1Std,unsupported:validation.err(),warnings:Vec::new()}))
 }

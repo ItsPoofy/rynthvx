@@ -113,17 +113,15 @@ pub fn synthesize(voice:&PreparedVoice,identity:Option<u64>,input:&OwnerInput,
                 }
                 other.automation.retain(|key,_|!key.starts_with("vocalMode"));
             }
-            let version=crate::synthesis::settings::PhonemeVersion::family(target_voice.family,
-                source.voice.database_id.starts_with("flat:"),source.voice.revision)
-                .ok_or_else(||VoiceError::new(crate::i18n::t("PHONEME_DATA_REQUIRED")))?;
             let settings=crate::synthesis::settings::SynthesisSettings::load().map_err(VoiceError::new)?;
-            let conversion=settings.phone_conversion_for(target_voice.family,source.voice.revision).map_err(VoiceError::new)?;
+            let id=&source.voice.database_id;
+            let revision=source.voice.revision;
+            let (path,format)=settings.require_voice_phonemes(id,target_voice.family,revision).map_err(VoiceError::new)?;
+            let conversion=settings.conversion_for_voice(id,target_voice.family,revision).map_err(VoiceError::new)?;
             let mut frontend=if let Some(programme)=conversion {
-                LyricFrontend::with_phone_conversion(settings.require_phoneme_directory(crate::synthesis::settings::PhonemeVersion::R3Ai2).map_err(VoiceError::new)?,
-                    &source.default_language,&source.supported_languages,programme)?
+                LyricFrontend::with_phone_conversion(path,&source.default_language,&source.supported_languages,programme)?
             } else {
-                LyricFrontend::with_format(settings.require_phoneme_directory(version).map_err(VoiceError::new)?,
-                    &source.default_language,&source.supported_languages,version.format())?
+                LyricFrontend::with_format(path,&source.default_language,&source.supported_languages,format)?
             };
             frontend.set_dictionary_voice(&source.voice.database_id,&source.voice.revision.to_string());
             let mut target_phrase=crate::synthesis::score::prepare_owner(&other,&frontend,target_voice.model("duration")?,target_voice.family)?;

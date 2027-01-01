@@ -1,12 +1,13 @@
 mod draw;
+mod erase;
 
 pub(super) use draw::draw;
 
 use super::{Gesture, Tool};
 use crate::{
     app::App,
-    model::{EntityId, GroupRef, PitchControl, pitch, ticks},
-    ui::{group_geometry::clip_rect, timeline::beat_at},
+    model::{EntityId, GroupRef, PitchControl, beats, pitch, ticks},
+    ui::{group_geometry::clip_rect, timeline::{beat_at, x_at}},
 };
 use eframe::egui::*;
 use std::collections::BTreeMap;
@@ -19,7 +20,9 @@ pub struct PitchGesture {
     last: (i64, f64),
     erase_range: (i64, i64),
     erase_radius: i64,
+    vocal_eraser: Option<erase::Stroke>,
     button: PointerButton,
+    erase: bool,
     frame: u64,
 }
 
@@ -36,11 +39,11 @@ fn blocked(app: &App, ctx: &Context) -> bool {
         || app.pending.is_some()
         || app.error.is_some()
         || app.settings
-        || app.voice_manager
+        || app.resources.is_open()
         || app.about
         || app.rename.is_some()
         || app.time_edit.is_some()
-        || app.fill_lyrics.is_some()
+        || app.text_dialog()
         || app.midi_import.is_some()
         || app.synthesis.context_import.dialog.is_some()
         || Popup::is_any_open(ctx)
@@ -53,7 +56,12 @@ pub(super) fn interaction(app: &mut App, ui: &Ui, response: &Response, canvas: R
         return;
     }
     if response.hovered() || matches!(app.gesture, Some(Gesture::Pitch(_))) {
-        ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+        let erase = match &app.gesture {
+            Some(Gesture::Pitch(stroke)) => stroke.erase,
+            _ => app.piano_tool == Tool::PitchErase || ui.input(|i|i.pointer.secondary_down()),
+        };
+        use crate::ui::edit_cursor::Tool as Cursor;
+        (if erase { Cursor::Eraser } else { Cursor::Pencil }).show(ui.ctx());
     }
     let events = ui.input(|i| i.events.clone());
     let mut dirty = false;
@@ -70,7 +78,9 @@ pub(super) fn interaction(app: &mut App, ui: &Ui, response: &Response, canvas: R
                 && (response.hovered()
                     || response.is_pointer_button_down_on()
                     || response.clicked_by(button)
-                    || response.dragged_by(button)) =>
+                    || response.dragged_by(button)
+                    || (button == PointerButton::Secondary && ui.clip_rect().contains(pos)
+                        && ui.ctx().layer_id_at(pos) == Some(ui.layer_id()))) =>
             {
                 dirty |= start(app, ui.ctx(), canvas, pos, button);
             }
@@ -119,8 +129,10 @@ fn start(app: &mut App, ctx: &Context, canvas: Rect, pos: Pos2, button: PointerB
     let Some(group) = app.editor.group() else {
         return false;
     };
-    let original = group.pitch_controls.clone();
-    let point = sample(app, canvas, &reference, pos, button);
+    let erase = button == PointerButton::Secondary || app.piano_tool == Tool::PitchErase;
+    let vocal_eraser = erase && !app.editor.current_track().is_instrument();
+    let original = if vocal_eraser { Vec::new() } else { group.pitch_controls.clone() };
+    let point = sample(app, canvas, &reference, pos, erase);
     let pixel = ticks(1.0 / app.view.piano.beat_width as f64).max(1);
     let begin = reference
         .blick_absolute_begin
@@ -133,7 +145,7 @@ fn start(app: &mut App, ctx: &Context, canvas: Rect, pos: Pos2, button: PointerB
     if left >= right {
         return false;
     }
-    app.editor.begin(if button == PointerButton::Primary {
+    app.editor.begin(if !erase {
         crate::i18n::t("手绘音高")
     } else {
         crate::i18n::t("擦除手绘音高")
@@ -142,26 +154,24 @@ fn start(app: &mut App, ctx: &Context, canvas: Rect, pos: Pos2, button: PointerB
         track: app.editor.track,
         reference,
         original,
-        points: if app.preferences.snap_graph_points {
-            BTreeMap::from([point])
-        } else {
-            BTreeMap::from([(left, point.1), (right, point.1)])
-        },
+        points: BTreeMap::from([point]),
         last: point,
-        erase_range: (left, right),
+        erase_range: (point.0, point.0),
         erase_radius: pixel.saturating_mul(3),
+        vocal_eraser: vocal_eraser.then(|| erase::Stroke::new(pos)),
         button,
+        erase,
         frame: ctx.cumulative_frame_nr(),
     })));
     app.show_pitch = true;
     app.status.clear();
-    true
+    !vocal_eraser
 }
 
-fn sample(app: &App, canvas: Rect, reference: &GroupRef, pos: Pos2, button: PointerButton) -> (i64, f64) {
+fn sample(app: &App, canvas: Rect, reference: &GroupRef, pos: Pos2, erase: bool) -> (i64, f64) {
     let pos = clip_rect(reference, canvas, &app.view.piano).clamp(pos);
     let beat = beat_at(canvas, &app.view.piano, pos.x);
-    let global = if button == PointerButton::Primary { crate::ui::graph_points::time(app, beat) } else { ticks(beat) };
+    let global = if !erase { crate::ui::graph_points::time(app, beat) } else { ticks(beat) };
     let time = global.clamp(reference.blick_absolute_begin, reference.visible_end())
         .saturating_sub(reference.blick_offset);
     let midi = (app.view.top_pitch + 0.5 - (pos.y - canvas.top()) / app.view.row_height)
@@ -180,16 +190,30 @@ fn extend(app: &mut App, canvas: Rect, pos: Pos2) -> bool {
     if !gesture.owns_transaction(app) {
         return false;
     }
-    let point = sample(app, canvas, &gesture.reference, pos, gesture.button);
+    let point = sample(app, canvas, &gesture.reference, pos, gesture.erase);
+    if let Some(eraser) = &mut gesture.vocal_eraser {
+        let clip = clip_rect(&gesture.reference, canvas, &app.view.piano);
+        if let Some(motion) = eraser.advance(pos, clip) {
+            let view = &app.view.piano;
+            let offset = gesture.reference.blick_offset;
+            if let Some(group) = app.editor.group_mut() {
+                erase::cut(&mut group.pitch_controls, motion, |time| {
+                    x_at(canvas, view, beats(time.saturating_add(offset)))
+                });
+            }
+        }
+        app.gesture = Some(Gesture::Pitch(gesture));
+        return false;
+    }
     let changed = point != gesture.last;
     if changed {
         let left = point.0.min(gesture.last.0);
         let right = point.0.max(gesture.last.0);
-        gesture
-            .points
-            .retain(|&time, _| time < left || time > right);
-        gesture.points.insert(gesture.last.0, gesture.last.1);
-        gesture.points.insert(point.0, point.1);
+        if !gesture.erase {
+            gesture.points.retain(|&time, _| time < left || time > right);
+            gesture.points.insert(gesture.last.0, gesture.last.1);
+            gesture.points.insert(point.0, point.1);
+        }
         gesture.erase_range.0 = gesture.erase_range.0.min(left);
         gesture.erase_range.1 = gesture.erase_range.1.max(right);
         gesture.last = point;
@@ -208,10 +232,11 @@ fn apply(app: &mut App) {
     if !gesture.owns_transaction(app) {
         return;
     }
-    let step = ticks(app.view.step());
+    let snap = app.preferences.snap_graph_points;
+    let step = if snap { ticks(app.view.step()) } else { ticks(1.0 / f64::from(app.view.piano.beat_width)).max(1) };
     if let Some(group) = app.editor.group_mut() {
         group.pitch_controls.clone_from(&gesture.original);
-        if gesture.button == PointerButton::Primary {
+        if !gesture.erase {
             let mut points: Vec<_> = gesture
                 .points
                 .iter()
@@ -220,7 +245,9 @@ fn apply(app: &mut App) {
             if let [(time, pitch)] = points[..] {
                 let begin = gesture.reference.blick_absolute_begin.saturating_sub(gesture.reference.blick_offset);
                 let end = gesture.reference.visible_end().saturating_sub(gesture.reference.blick_offset);
-                if time < end { points.push((time.saturating_add(step).min(end), pitch)); }
+                if !snap {
+                    points = vec![(time.saturating_sub(step).max(begin),pitch),(time.saturating_add(step).min(end),pitch)];
+                } else if time < end { points.push((time.saturating_add(step).min(end), pitch)); }
                 else if time > begin { points.insert(0, (time.saturating_sub(step).max(begin), pitch)); }
             }
             pitch::replace_curve(&mut group.pitch_controls, &points);
@@ -233,19 +260,11 @@ fn apply(app: &mut App) {
                 .reference
                 .visible_end()
                 .saturating_sub(gesture.reference.blick_offset);
-            pitch::erase_curves(
-                &mut group.pitch_controls,
-                gesture
-                    .erase_range
-                    .0
-                    .saturating_sub(gesture.erase_radius)
-                    .max(begin),
-                gesture
-                    .erase_range
-                    .1
-                    .saturating_add(gesture.erase_radius)
-                    .min(end),
-            );
+            let (first, last) = gesture.erase_range;
+            let radius = gesture.erase_radius;
+            let low = first.saturating_sub(radius).max(begin);
+            let high = last.saturating_add(radius).min(end);
+            pitch::erase_curves(&mut group.pitch_controls, low, high);
         }
     }
     app.gesture = Some(Gesture::Pitch(gesture));
@@ -276,7 +295,7 @@ pub fn end_pitch_frame(app: &mut App, ctx: &Context) {
         return;
     };
     let cancel = !gesture.owns_transaction(app)
-        || app.piano_tool != Tool::PitchDraw
+        || !matches!(app.piano_tool, Tool::PitchDraw | Tool::PitchErase)
         || gesture.frame != ctx.cumulative_frame_nr()
         || blocked(app, ctx)
         || ctx.input(|i| !i.focused || !i.pointer.has_pointer());

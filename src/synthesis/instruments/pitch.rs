@@ -191,6 +191,7 @@ impl PitchEdits {
             let PitchControl::Curve(curve) = control else {
                 continue;
             };
+            if curve.points.len() < 2 { continue; }
             let (begin, end) = curve.range().ok_or("Invalid instrument pitch curve")?;
             let first = positions.partition_point(|&position| position < begin);
             let stop = positions.partition_point(|&position| position <= end);

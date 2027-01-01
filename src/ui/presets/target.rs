@@ -6,12 +6,16 @@ pub enum Kind { Instrument, Effects, Microphones }
 #[derive(Clone)]
 pub(super) struct Target {
     pub kind:Kind,pub track:EntityId,pub reference:EntityId,
+    pub factory_mics:bool,
     pub scope:String,pub signature:String,pub name:String,pub value:Value,pub default:Value,
 }
 impl Target {
     pub fn read(app:&App,kind:Kind)->Result<Self,String> {
         let track=app.editor.current_track();let reference=app.editor.active_ref().unwrap_or(&track.main_ref);
-        let mut result=Self {kind,track:track.id,reference:reference.id,scope:String::new(),signature:String::new(),name:String::new(),value:Value::Null,default:Value::Null};
+        let mut result=Self {
+            kind, track:track.id, reference:reference.id, factory_mics:false, scope:String::new(),
+            signature:String::new(), name:String::new(), value:Value::Null, default:Value::Null,
+        };
         match kind {
             Kind::Instrument=>{
                 let entry=app.synthesis.instruments.for_track(track).ok_or("Instrument is not available")?;
@@ -36,8 +40,9 @@ impl Target {
                 let entry=app.synthesis.instruments.for_track(track).ok_or("Instrument is not available")?;
                 result.scope=format!("microphones:{}",entry.selection.database_id);
                 result.signature=serde_json::to_string(&(&entry.room,&entry.microphones)).map_err(|e|e.to_string())?;
-                result.default=serde_json::to_value(Configuration::read(None,&entry.microphones,entry.room.as_deref())?).map_err(|e|e.to_string())?;
-                result.value=serde_json::to_value(Configuration::read(track.mixer.get("micParams"),&entry.microphones,entry.room.as_deref())?).map_err(|e|e.to_string())?;
+                result.factory_mics=super::microphones::supports(&entry.microphones);
+                result.default=serde_json::to_value(Configuration::default()).map_err(|e|e.to_string())?;
+                result.value=track.mixer.get("micParams").cloned().unwrap_or_else(||result.default.clone());
                 result.name=track.mixer.get("micPresetName").and_then(Value::as_str).unwrap_or("").into();
             }
         }
@@ -46,7 +51,7 @@ impl Target {
     pub fn valid(&self,app:&App)->bool {
         Self::read(app,self.kind).is_ok_and(|v|v.track==self.track&&v.reference==self.reference&&v.scope==self.scope&&v.signature==self.signature)
     }
-    pub fn apply(&self,app:&mut App,value:Value,name:&str)->Result<(),String> {
+    pub fn apply(&self,app:&mut App,mut value:Value,name:&str)->Result<(),String> {
         if app.editor.is_editing()||!self.valid(app){return Err(crate::i18n::t("选中的音符组已经改变").into());}
         if !value.is_object(){return Err("Preset parameters must be an object".into());}
         if self.kind==Kind::Effects{crate::synthesis::effects::Configuration::read(&value)?;}
@@ -64,7 +69,9 @@ impl Target {
                 reference.extra.insert("voice".into(),value);reference.extra.insert("voicePresetName".into(),json!(name));
             }
             Kind::Effects=>{track.mixer.insert("fxParams".into(),value);track.mixer.insert("fxPresetName".into(),json!(name));}
-            Kind::Microphones=>{track.mixer.insert("micParams".into(),value);track.mixer.insert("micPresetName".into(),json!(name));}
+            Kind::Microphones=>{
+                if let Some(previous)=track.mixer.get("micParams"){super::retain_extra(&mut value,previous);}
+                track.mixer.insert("micParams".into(),value);track.mixer.insert("micPresetName".into(),json!(name));}
         }
         app.editor.finish();Ok(())
     }

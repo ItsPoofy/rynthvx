@@ -2,11 +2,13 @@ pub mod arrangement;
 pub mod extract_notes;
 pub mod arrangement_tracks;
 pub mod chrome;
+pub(crate) mod shortcuts;
 pub mod fill_lyrics;
 pub mod unison_split;
 pub mod recording;
 pub mod sv1_migration;
 pub mod smart_quantize;
+pub mod note_tools;
 pub mod trace_pitch;
 pub mod ornament;
 pub mod group_edit;
@@ -16,8 +18,10 @@ pub mod instrumental;
 pub mod instruments;
 mod lane_tabs;
 mod language_picker;
+pub(crate) mod grid;
 mod graph_surface;
 mod graph_points;
+mod edit_cursor;
 mod knob;
 pub(crate) mod slider;
 pub mod lanes;
@@ -31,7 +35,7 @@ mod phoneme_alphabet;
 mod phoneme_text;
 pub mod prompt;
 pub mod presets;
-mod resource_manager;
+pub(crate) mod resource_manager;
 mod resource_picker;
 pub mod rename;
 mod rendering_hint;
@@ -60,9 +64,69 @@ pub mod transport;
 pub mod view_pan;
 pub mod voice_finetuning;
 pub mod voice_library;
+pub(crate) mod status_bar;
 pub mod workspace;
 
 use eframe::egui::*;
+fn text_field(text: &mut String) -> TextEdit<'_> {
+    TextEdit::singleline(text)
+        .vertical_align(Align::Center)
+        .margin(vec2(7., 3.))
+        .min_size(vec2(0., 28.))
+}
+
+fn typed_number(ui: &Ui) -> Option<String> {
+    if !ui.is_enabled() || ui.ctx().text_edit_focused() || !ui.input(|i| i.focused && !i.pointer.any_down()) {
+        return None;
+    }
+    ui.input_mut(|i| {
+        let mut number = String::new();
+        i.events.retain(|event| match event {
+            Event::Text(text) if !text.is_empty() && text.chars().all(|c| c.is_ascii_digit() || "+-.,".contains(c)) => {
+                number.push_str(text);
+                false
+            }
+            _ => true,
+        });
+        (!number.is_empty()).then_some(number)
+    })
+}
+
+fn number_editor(text: &mut String) -> TextEdit<'_> {
+    TextEdit::singleline(text).vertical_align(Align::Center).event_filter(EventFilter {
+        escape: true,
+        horizontal_arrows: true,
+        vertical_arrows: true,
+        ..Default::default()
+    })
+}
+
+fn double_click(response: &Response) -> bool {
+    if !response.clicked_by(PointerButton::Primary) { return false; }
+    let Some(at) = response.interact_pointer_pos() else { return false; };
+    let ctx = &response.ctx;
+    let (delay, distance) = ctx.options(|opts| {
+        (opts.input_options.max_double_click_delay, opts.input_options.max_click_dist)
+    });
+    let frame = ctx.cumulative_frame_nr();
+    let time = ctx.input(|i| i.time);
+    let key = response.id.with("click-pair");
+    ctx.data_mut(|data| {
+        let last = data.get_temp::<(u64, f64, Pos2, bool)>(key);
+        if let Some((previous, _, _, result)) = last && previous == frame { return result; }
+        let paired = last.is_some_and(|(_, when, point, paired)| {
+            !paired && time - when < delay && at.distance(point) < distance
+        });
+        data.insert_temp(key, (frame, time, at, paired));
+        paired
+    })
+}
+
+fn pitch_name(pitch: i32) -> String {
+    let name = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+        [pitch.rem_euclid(12) as usize];
+    format!("{name}{}", pitch.div_euclid(12) - 1)
+}
 pub fn parameter_label(parameter: &crate::model::Parameter) -> std::borrow::Cow<'_,str> {
     if let crate::model::Parameter::Experimental{key,label}=parameter {
         if key.starts_with("ddsPhoneMix_") {return format!("{} {label}",crate::i18n::t("Mix phoneme")).into();}
@@ -82,6 +146,26 @@ pub fn child(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug
     child.set_clip_rect(ui.clip_rect().intersect(rect));
     child
 }
+pub(super) fn choice_row(ui:&mut Ui,label:&str,selected:bool)->Response {
+    ui.spacing_mut().item_spacing.y=0.;
+    let (rect,response)=ui.allocate_exact_size(vec2(ui.available_width(),26.),Sense::click());
+    let ink=if ui.is_enabled() {theme::TEXT()}else{theme::MUTED()};
+    if selected || response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(rect.shrink2(vec2(0.,1.)),3,theme::BUTTON_HOVER());
+    }
+    if selected {
+        icons::Icon::MenuCheck.paint(ui,Rect::from_center_size(rect.left_center()+vec2(10.,0.),Vec2::splat(13.)),ink);
+    }
+    let width=(rect.width()-26.).max(1.);
+    let mut job=text::LayoutJob::simple_singleline(label.into(),FontId::proportional(12.),ink);
+    job.wrap=text::TextWrapping::truncate_at_width(width);
+    let galley=ui.painter().layout_job(job);
+    let clipped=galley.elided;
+    ui.painter().galley(rect.left_center()+vec2(21.,-galley.size().y*0.5),galley,ink);
+    response.widget_info(||WidgetInfo::selected(WidgetType::Button,ui.is_enabled(),selected,label));
+    if clipped {response.on_hover_text(label)}else{response}
+}
+
 pub fn label(ui: &Ui, pos: Pos2, text: impl ToString, color: Color32) {
     ui.painter().text(
         pos,
@@ -104,4 +188,12 @@ pub fn section_title(ui: &mut Ui, text: &str, payload: state::DragPayload) -> Re
     );
     response.dnd_set_drag_payload(payload);
     response.on_hover_cursor(CursorIcon::Default)
+}
+
+pub(crate) fn open_directory(folder:&std::path::Path)->Result<(),String> {
+    let program=if cfg!(target_os="windows"){"explorer.exe"}else if cfg!(target_os="macos"){"open"}else{"xdg-open"};
+    let path=std::path::absolute(folder).map_err(|e|e.to_string())?;
+    if !path.is_dir(){return Err(crate::i18n::t("Directory not found").into());}
+    std::process::Command::new(program).arg(path).spawn().map_err(|e|e.to_string())?;
+    Ok(())
 }

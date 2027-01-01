@@ -85,7 +85,7 @@ impl PhoneTable {
         Ok(alternatives[0].clone())
     }
 
-    fn first(&self, key: &str) -> Result<Phones> {
+    pub(super) fn first(&self, key: &str) -> Result<Phones> {
 
         self.entries.get(key).and_then(|readings| readings.alternatives.first()).cloned()
             .ok_or_else(|| unknown(key))
@@ -122,6 +122,7 @@ pub(super) struct Dictionary {
     language: Language,
     phones: PhoneTable,
     words: WordReadings,
+    joint: Option<super::joint::Joint>,
     classes: HashMap<String,String>,
 }
 
@@ -139,11 +140,15 @@ impl Dictionary {
         } else {
             WordReadings::default()
         };
+        let joint = (!legacy).then(|| super::joint::Joint::load(
+            &directory.join(format!("{}-jsm.data", language.id()))
+        )).flatten();
         let classes = catalog.classes(language);
         Ok(Self {
             language,
             phones,
             words,
+            joint,
             classes,
         })
     }
@@ -167,13 +172,22 @@ impl Dictionary {
 
     fn romanized(&self, token: &str, coda_l:bool) -> Result<Vec<Phones>> {
         let mut token = token.to_lowercase();
+        if self.language == Language::English { token = token.replace('’', "'"); }
 
-        if self.language == Language::English && token.len()>3 && token.ends_with("in'") {
+        let dropped_g = self.language == Language::English && token.len()>3 && token.ends_with("in'");
+        if dropped_g {
             token.pop(); token.push('g');
         }
         match self.language {
             Language::English => {
-                let mut phones=self.phones.first(&token)?;
+                let mut phones = self.phones.first(&token).or_else(|missing| {
+                    self.joint.as_ref().and_then(|model| model.approximate(&token))
+                        .filter(|phones| phones.iter().all(|p| self.classes.contains_key(p)))
+                        .ok_or(missing)
+                })?;
+                if dropped_g && let Some(last) = phones.last_mut().filter(|p| *p == "ng") {
+                    *last = "n".into();
+                }
                 if coda_l {
                     // Distinguish clear and dark L within each word.
                     for i in 0..phones.len() {
@@ -188,9 +202,13 @@ impl Dictionary {
                 Ok(super::english::split(phones,&classes))
             },
             Language::Cantonese => {
-                Ok(vec![self.phones.get(
-                    token.trim_end_matches(['1', '2', '3', '4', '5', '6']),
-                )?])
+                let token = token.trim_end_matches(['1', '2', '3', '4', '5', '6']);
+                let phones = self.phones.first(token).or_else(|missing| {
+                    self.joint.as_ref().map(|model| model.approximate(token)
+                        .filter(|phones| phones.iter().all(|p| self.classes.contains_key(p)))
+                        .unwrap_or_else(|| vec!["sil".into()])).ok_or(missing)
+                })?;
+                Ok(vec![phones])
             }
 
             _ => unreachable!("dedicated language adapters"),

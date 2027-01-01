@@ -11,7 +11,9 @@ pub(super) fn entry(path: &Path) -> Result<VoiceCatalogEntry> {
     let mut entry = VoiceCatalogEntry {
         configuration: None,
         database_id: nofs::database_id(path)?,
-        revision: VoiceRevision::release(0),
+        revision: path.file_stem().and_then(|name| name.to_str())
+            .and_then(|name| name.strip_prefix("voice.")).and_then(|name| name.parse().ok())
+            .unwrap_or_else(|| VoiceRevision::release(0)),
         model_version: Some(1),
         family: Some(VoiceFamily::Sv1),
         directory: path.to_owned(),
@@ -33,23 +35,19 @@ pub(super) fn entry(path: &Path) -> Result<VoiceCatalogEntry> {
     };
     if crate::synthesis::voice::flat::is_profile(path) {
         return match super::flat::profile_entry(path) {
-            Ok(value)=>Ok(value),Err(error)=>{entry.database_id=entry.database_id.replacen("sv1:","flat:",1);entry.availability=VoiceAvailability::Unsupported(error.to_string());Ok(entry)}
+            Ok(value)=>Ok(value),Err(error)=>{entry.database_id=entry.database_id.replacen("sv1:","flat:",1);entry.availability=error.into();Ok(entry)}
         };
     }
-    let description =
-        nofs::NofsArchive::open(path).and_then(|mut archive| nofs::describe(&mut archive));
-    match description {
-        Ok(description) => {
-            let configuration = description.configuration;
-            entry.revision = configuration
-                .version
-                .parse()
-                .expect("NOFS metadata version checked");
-            entry.display_name = configuration.name;
-            entry.vendor = configuration.vendor;
-            entry.languages = vec![configuration.default_language];
-        }
-        Err(error) => entry.availability = VoiceAvailability::Unsupported(error.to_string()),
+    let scan = nofs::NofsArchive::open(path).and_then(|mut archive| {
+        let configuration = nofs::configuration(&mut archive)?;
+        entry.revision = configuration.version.parse().expect("NOFS metadata version checked");
+        entry.display_name = configuration.name;
+        entry.vendor = configuration.vendor;
+        entry.languages = vec![configuration.default_language];
+        nofs::models(&mut archive)
+    });
+    if let Err(error) = scan {
+        entry.availability = error.into();
     }
     Ok(entry)
 }

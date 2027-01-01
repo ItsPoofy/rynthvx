@@ -57,6 +57,26 @@ pub struct Archive {
 
 const HEADER_SIZE: usize = 140;
 
+#[derive(Clone, Debug)]
+pub(super) enum ModelError {
+    Incompatible(String),
+    Other(String),
+}
+
+pub(super) type ModelResult<T> = std::result::Result<T, ModelError>;
+
+impl From<std::io::Error> for ModelError {
+    fn from(error: std::io::Error) -> Self { Self::Other(error.to_string()) }
+}
+impl From<String> for ModelError {
+    fn from(error: String) -> Self { Self::Other(error) }
+}
+impl From<ModelError> for String {
+    fn from(error: ModelError) -> Self {
+        match error { ModelError::Incompatible(reason) | ModelError::Other(reason) => reason }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Layout {
     regions: [(usize, usize); 3],
@@ -246,33 +266,35 @@ fn verify_signature(bytes: &[u8], root: &[u8], n: BigUint) -> Result<()> {
 }
 impl Archive {
     pub fn open(path: &Path, accept_any_v4_signature: bool) -> Result<Arc<Self>> {
-        super::archive_cache::open(path, accept_any_v4_signature)
+        super::archive_cache::open(path, accept_any_v4_signature).map_err(String::from)
     }
 
-    pub(super) fn read_file(path: &Path, accept_any_v4_signature: bool) -> Result<Arc<Self>> {
+    pub(super) fn read_file(path: &Path, accept_any_v4_signature: bool) -> ModelResult<Arc<Self>> {
         Self::from_file(path, accept_any_v4_signature).map(Arc::new)
     }
 
-    fn from_file(path: &Path, accept_any_v4_signature: bool) -> Result<Self> {
+    fn from_file(path: &Path, accept_any_v4_signature: bool) -> ModelResult<Self> {
         const MAX_INDEX_SIZE: usize = 16 * 1024 * 1024;
-        let mut file = File::open(path).map_err(|e| e.to_string())?;
-        let length = usize::try_from(file.metadata().map_err(|e| e.to_string())?.len())
-            .map_err(|_| "Invalid DNNI-v4 length")?;
+        let mut file = File::open(path)?;
+        let length = usize::try_from(file.metadata()?.len())
+            .map_err(|_| ModelError::Other("Invalid DNNI-v4 length".into()))?;
         let mut header = [0; HEADER_SIZE];
-        file.read_exact(&mut header).map_err(|e| e.to_string())?;
-        let layout = Layout::parse(&header, length)?;
+        file.read_exact(&mut header)?;
+        let layout = Layout::parse(&header, length).map_err(|e| {
+            if header[..8] == [255, 0, 202, 127, 4, 0, 0, 0] { ModelError::Incompatible(e) } else { ModelError::Other(e) }
+        })?;
         let (offset, size) = layout.regions[0];
         if size > MAX_INDEX_SIZE {
-            return fail("DNNI-v4 resource index exceeds read limit");
+            return Err(ModelError::Other("DNNI-v4 resource index exceeds read limit".into()));
         }
         let (mut index, signed_profile) = archive_file::read_index(
             &mut file, layout, offset + size, !accept_any_v4_signature,
         )?;
         if index[..offset] != header {
-            return fail("DNNI-v4 header changed during index read");
+            return Err(ModelError::Other("DNNI-v4 header changed during index read".into()));
         }
         let (keys, resources) =
-            Self::read_index(&header, &mut index[offset..], &layout, signed_profile)?;
+            Self::read_index(&header, &mut index[offset..], &layout, signed_profile).map_err(ModelError::Incompatible)?;
         Ok(Self {
             file: Mutex::new(file),
             resources,
@@ -386,21 +408,25 @@ impl Archive {
         self.resource(id).is_some()
     }
 
-    pub(super) fn program(&self, id: [u8; 16]) -> Result<Arc<[Node]>> {
-        let mut programs = self.programs.lock().map_err(|_| "Instrument program cache unavailable")?;
+    pub(super) fn program(&self, id: [u8; 16]) -> ModelResult<Arc<[Node]>> {
+        let mut programs = self.programs.lock().map_err(|_| ModelError::Other("Instrument program cache unavailable".into()))?;
         if let Some(nodes) = programs.get(&id) {
             return Ok(nodes.clone());
         }
-        let nodes: Arc<[Node]> = program::parse(&self.read(&id)?)?.into();
+        let nodes: Arc<[Node]> = program::parse(&self.read_resource(&id)?).map_err(ModelError::Incompatible)?.into();
         programs.insert(id, nodes.clone());
         Ok(nodes)
     }
 
     pub fn read(&self, id: &[u8; 16]) -> Result<Vec<u8>> {
-        let r = self.resource(id).ok_or("Resource absent from instrument model")?;
+        self.read_resource(id).map_err(String::from)
+    }
+
+    fn read_resource(&self, id: &[u8; 16]) -> ModelResult<Vec<u8>> {
+        let r = self.resource(id).ok_or_else(|| ModelError::Incompatible("Resource absent from instrument model".into()))?;
         let mut bytes = vec![0; r.size];
         {
-            let mut file = self.file.lock().map_err(|_| "Instrument archive reader stopped")?;
+            let mut file = self.file.lock().map_err(|_| ModelError::Other("Instrument archive reader stopped".into()))?;
             archive_file::read_at(&mut file, r.offset, &mut bytes)?;
         }
         if r.region == 1 {
@@ -412,7 +438,7 @@ impl Archive {
             );
         }
         if blake3::hash(&bytes).as_bytes()[..16] != r.digest {
-            return fail("Instrument resource plaintext digest");
+            return Err(ModelError::Incompatible("Instrument resource plaintext digest".into()));
         }
         Ok(bytes)
     }

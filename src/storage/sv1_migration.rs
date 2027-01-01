@@ -32,6 +32,30 @@ impl Default for Sv1MigrationOptions {
     }
 }
 
+pub(super) fn normalize_database_alphabets(project: &mut Project) {
+    for track in &mut project.tracks {
+        let mut inherited = None;
+        for (index, reference) in std::iter::once(&mut track.main_ref).chain(&mut track.groups).enumerate() {
+            let Some(database) = reference.database.as_object_mut() else { continue };
+            let language = ["languageOverride", "language"].into_iter()
+                .filter_map(|key| database.get(key).and_then(Value::as_str))
+                .find(|language| !language.is_empty())
+                .map(crate::model::Language::parse)
+                .unwrap_or(inherited);
+            if let Some(language) = language {
+                for key in ["phoneset", "phonesetOverride"] {
+                    if database.get(key).and_then(Value::as_str) == Some(language.phone_set()) {
+                        database.remove(key);
+                    }
+                }
+            }
+            if index == 0 {
+                inherited = language;
+            }
+        }
+    }
+}
+
 pub fn apply_sv1_migration(
     project: &mut Project,
     source_version: i32,

@@ -13,6 +13,8 @@ pub struct ParameterSelection {
     pub(super) others:std::collections::BTreeMap<String,BTreeSet<i64>>,
     pub(super) anchor: Option<i64>,
     pub(super) focused: bool,
+    pub(super) related: Option<(super::range_selection::Scope, EntityId, u64)>,
+    checked: Option<(EntityId, u64)>,
     pub(super) drag: Option<super::point_drag::PointDrag>,
 }
 pub(super) struct Owner {
@@ -54,18 +56,25 @@ pub(super) fn reconcile(app: &mut App) {
         app.parameter_lane = Default::default();
         return;
     }
-    let times: BTreeSet<_> = app
-        .parameter_lane
-        .owner
-        .as_ref()
-        .and_then(|owner| app.editor.automation(&owner.target))
-        .into_iter()
-        .flat_map(|curve| &curve.points)
-        .map(|p| p.0)
-        .collect();
-    app.parameter_lane
-        .selected
-        .retain(|time| times.contains(time));
+    if app.parameter_lane.related.is_some_and(|(_, editor, revision)|
+        editor != app.editor.instance || revision != app.editor.revision) {
+        super::parameter_clear(app);
+    }
+    if app.parameter_lane.selected.is_empty() { return; }
+    if app.parameter_lane.drag.is_some() && app.editor.is_editing()
+        && matches!(app.gesture, Some(Gesture::Parameter { .. }))
+    {
+        return;
+    }
+    let revision = (app.editor.instance, app.editor.revision);
+    if !app.editor.is_editing() && app.parameter_lane.checked == Some(revision) { return; }
+    app.parameter_lane.checked = (!app.editor.is_editing()).then_some(revision);
+    let target = &app.parameter_lane.owner.as_ref().unwrap().target;
+    if let Some(curve) = app.editor.automation(target) {
+        app.parameter_lane.selected.retain(|time| curve.points.binary_search_by_key(time, |p| p.0).is_ok());
+    } else {
+        app.parameter_lane.selected.clear();
+    }
 }
 pub(super) fn activate(app: &mut App, lane: &Lane) {
     if !editable(app, &lane.foreground) {
@@ -100,6 +109,7 @@ pub(super) fn activate(app: &mut App, lane: &Lane) {
     app.phoneme_focus = None;
 }
 pub(super) fn select(app: &mut App, time: Option<i64>, extend: bool) {
+    app.parameter_lane.related = None;
     if !extend {
         app.parameter_lane.selected.clear();
         app.parameter_lane.others.clear();

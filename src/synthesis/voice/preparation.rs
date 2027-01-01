@@ -166,7 +166,7 @@ impl PreparedVoice {
             }
             VoiceFamily::Sv2 => {
                 let root = duration.node(duration.root_index())?;
-                if root.type_id != super::DURATION_ROOT_TYPE_ID || root.children.len() != 14 {
+                if !super::DurationConfiguration::is_root(root.type_id) || root.children.len() != 14 {
                     return Err(VoiceError::new("Unsupported duration stage structure"));
                 }
                 super::DurationConfiguration::parse(

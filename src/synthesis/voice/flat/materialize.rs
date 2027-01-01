@@ -5,7 +5,9 @@ use std::{collections::BTreeMap,sync::Arc};
 pub(super) fn prepare(profile:&Profile)->Result<PreparedVoice> {
     let mut files=Vec::new();
     let settings=crate::synthesis::settings::SynthesisSettings::load().map_err(VoiceError::new)?;
-    let dictionaries=settings.require_phoneme_directory(crate::synthesis::settings::PhonemeVersion::R2AiFlat).map_err(VoiceError::new)?;
+    let id=super::super::nofs::database_id(&profile.path)?.replacen("sv1:","flat:",1);
+    let revision=profile.configuration.version.parse().map_err(VoiceError::new)?;
+    let (dictionaries,_)=settings.require_voice_phonemes(&id,VoiceFamily::Sv1,revision).map_err(VoiceError::new)?;
     for (role,expected) in [("duration",types::DURATION_TYPE_ID),("f0",types::F0_WRAPPER_TYPE_ID),("timbre",types::TIMBRE_TYPE_ID),("vocoder",types::VOCODER_TYPE_ID)] {
         let path=profile.model(role)?;
         let bytes=super::read(&path,128*1024*1024)?;

@@ -1,4 +1,4 @@
-use super::{Result, archive::Archive, id, render::PROGRAMS};
+use super::{Result, archive::{Archive, ModelError, ModelResult}, id, render::PROGRAMS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Protocol {
@@ -7,15 +7,15 @@ pub(super) enum Protocol {
 }
 
 impl Protocol {
-    pub fn from_main(archive: &Archive) -> Result<Self> {
+    pub fn from_main(archive: &Archive) -> ModelResult<Self> {
         let nodes = archive.program(id(PROGRAMS[4]))?;
         let width = nodes.iter().find(|node| node.tag == 200)
             .and_then(|node| node.shape.last()).copied()
-            .ok_or("Instrument pitch programme has no input 200")?;
+            .ok_or_else(|| ModelError::Incompatible("Instrument pitch programme has no input 200".into()))?;
         match width {
             522 => Ok(Self::Initial),
             523 => Ok(Self::ExplicitVibrato),
-            _ => Err(format!("Unsupported instrument pitch input width: {width}")),
+            _ => Err(ModelError::Incompatible(format!("Unsupported instrument pitch input width: {width}"))),
         }
     }
 

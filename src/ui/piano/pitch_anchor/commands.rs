@@ -18,11 +18,12 @@ fn selected(app: &App) -> Vec<PitchControl> {
         return Vec::new();
     };
     super::controls(app)
-        .into_iter()
+        .iter()
         .filter(|control| {
             editable(control, reference)
                 && id(control).is_some_and(|id| app.piano_anchor.ids.contains(id))
         })
+        .cloned()
         .collect()
 }
 
@@ -37,7 +38,7 @@ pub fn anchor_copy(app: &mut App,ctx:&eframe::egui::Context)->bool {
     let offset=app.editor.active_ref().unwrap().blick_offset;
     let mut controls=controls;
     for c in &mut controls {match c {PitchControl::Point(p)=>p.pos=p.pos.saturating_add(offset),PitchControl::Curve(p)=>p.pos=p.pos.saturating_add(offset),_=>{}}}
-    let data=rynthv::clipboard::Content{pitch_controls:controls,position_set:true,..Default::default()};
+    let data=rynthv::clipboard::Content{pitch_controls:controls,position:crate::model::ticks(app.view.piano.start),position_set:true,..Default::default()};
     match rynthv::clipboard::write(&data){Ok(text)=>{ctx.copy_text(text);true},Err(error)=>{app.error=Some(error);false}}
 }
 
@@ -60,13 +61,12 @@ pub fn anchor_cut(app: &mut App,ctx:&eframe::egui::Context) {
     app.piano_anchor.ids.clear();
 }
 
-pub fn anchor_paste_text(app: &mut App,text:&str) {
+pub fn anchor_paste_content(app: &mut App,data:rynthv::clipboard::Content,at:i64) {
     if !ready(app) {
         return;
     }
-    let at = app.editor.transport.position;
     let before:BTreeSet<_>=app.editor.group().into_iter().flat_map(|g|&g.pitch_controls).filter_map(id).map(str::to_owned).collect();
-    match app.paste_text(text,at){
+    match app.paste_content(data,at){
         Ok(_)=>app.piano_anchor.ids=app.editor.group().into_iter().flat_map(|g|&g.pitch_controls).filter_map(id).filter(|s|!before.contains(*s)).map(str::to_owned).collect(),
         Err(error)=>app.error=Some(error),
     }
@@ -118,11 +118,12 @@ pub fn anchor_shift_octave(app: &mut App, up: bool) {
         return;
     };
     let original: Vec<_> = super::controls(app)
-        .into_iter()
+        .iter()
         .filter(|control| {
             !id(control)
                 .is_some_and(|id| transient.contains(id) && !app.piano_anchor.ids.contains(id))
         })
+        .cloned()
         .collect();
     let controls = transform::apply(
         &original,

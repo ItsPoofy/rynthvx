@@ -20,8 +20,6 @@ pub struct PhonemeGesture {
     source: PhoneSource,
     note_origin: f64,
     tempo: TempoMapping,
-    initial_onset: f64,
-    pointer_origin: f64,
     current: f64,
     body: Option<BodyEdit>,
     frame: u64,
@@ -32,8 +30,12 @@ struct BodyEdit {
     activity: bool,
 }
 fn boundary_hit(cells:&[Cell],canvas:Rect,p:Pos2)->Option<&Cell> {
-    if !canvas.contains(p) {return None;}
-    cells.iter().rev().filter(|cell|cell.editable && (cell.rect.left()-p.x).abs()<6.0)
+    if !canvas.contains(p) { return None; }
+    let header = p.y < canvas.top() + 32.0;
+    cells.iter().rev().filter(|cell| {
+        let distance = p.x - cell.rect.left();
+        cell.editable && distance <= 5.0 && distance >= if header { -5.0 } else { 0.0 }
+    })
         .min_by(|a,b|(a.rect.left()-p.x).abs().total_cmp(&(b.rect.left()-p.x).abs()))
 }
 pub(super) fn show(app: &mut App, ui: &Ui, response: &Response, canvas: Rect, cells: &[Cell]) {
@@ -41,9 +43,16 @@ pub(super) fn show(app: &mut App, ui: &Ui, response: &Response, canvas: Rect, ce
 
     let hit = |p:Pos2|boundary_hit(cells,canvas,p);
     if let Some(c) = pointer.and_then(hit) {
+        super::super::status_bar::phoneme_hint(response, "Phoneme Timing", &[("Drag", "Change phoneme start/end position")]);
         ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
         ui.painter()
             .vline(c.rect.left(), canvas.y_range(), Stroke::new(1.0, TEXT()));
+    }
+    if let Some(c) = pointer.and_then(|p| cells.iter().rev().find(|c| c.editable && c.rect.contains(p)
+        && p.y >= canvas.top() + 32.0)) && pointer.and_then(hit).is_none() {
+        let edit = if c.phone.has_activity { "Change consonant onset/strength" } else { "Change phoneme strength" };
+        let reset = if c.phone.has_activity { "Reset consonant onset/strength" } else { "Reset phoneme strength" };
+        super::super::status_bar::phoneme_hint(response, "Phoneme Timing", &[("Drag", edit), ("Double Click", reset)]);
     }
     if response.double_clicked()
         && let Some(c) = pointer.and_then(|p| {
@@ -84,17 +93,19 @@ pub(super) fn show(app: &mut App, ui: &Ui, response: &Response, canvas: Rect, ce
             }
         }
     }
-    if response.drag_started_by(PointerButton::Primary)
-        && app.gesture.is_none()
-        && !app.editor.is_editing()
-        && let Some(p) = ui
-            .input(|i| i.pointer.press_origin())
-            .filter(|p| canvas.contains(*p))
-        && let Some(cell) = hit(p).or_else(|| {
-            cells
-                .iter()
-                .rev()
-                .find(|c| c.editable && c.rect.contains(p) && p.y >= canvas.top() + 32.0)
+    if (response.drag_started_by(PointerButton::Primary) || response.dragged_by(PointerButton::Primary))
+        && app.gesture.is_none() && !app.editor.is_editing()
+        && let Some(p) = ui.input(|i| i.pointer.press_origin()).filter(|p| canvas.contains(*p))
+        && let Some((cell, boundary)) = hit(p).map(|cell| (cell, true)).or_else(|| {
+            let cell = cells.iter().rev().find(|c| c.editable && c.rect.contains(p))?;
+            if p.y >= canvas.top() + 32.0 { return Some((cell, false)); }
+            let x = response.interact_pointer_pos()?.x;
+            if x <= cell.rect.left() {
+                Some((cell, true))
+            } else if x >= cell.rect.right() {
+                cells.iter().find(|next| next.editable && (next.rect.left()-cell.rect.right()).abs()<0.5)
+                    .map(|next| (next, true))
+            } else { None }
         })
         && let Some(reference) = app.editor.active_ref().cloned()
     {
@@ -106,26 +117,19 @@ pub(super) fn show(app: &mut App, ui: &Ui, response: &Response, canvas: Rect, ce
             return;
         };
 
-        let stable_attributes=|attributes:&crate::model::Extra|{
-            let mut attributes=attributes.clone();attributes.remove("phonemes");attributes
+        let stable_attributes = |a: &crate::model::Extra, b: &crate::model::Extra| {
+            a.iter().filter(|(k, _)| k.as_str() != "phonemes")
+                .eq(b.iter().filter(|(k, _)| k.as_str() != "phonemes"))
         };
         if note.onset != snapshot_note.onset.0 || note.duration!=snapshot_note.duration
             || note.lyrics!=snapshot_note.lyrics || note.phonemes!=snapshot_note.phonemes
-            || stable_attributes(&note.attributes)!=stable_attributes(&snapshot_note.attributes) {
+            || !stable_attributes(&note.attributes, &snapshot_note.attributes) {
             return;
         }
         let note_origin = cell.input.tempo.seconds_at(GlobalBlick(
             snapshot_note.onset.0 + cell.input.content_offset.0,
         ));
-        let pointer_origin =
-            cell.input
-                .tempo
-                .seconds_at(GlobalBlick(crate::model::ticks(beat_at(
-                    canvas,
-                    &app.view.piano,
-                    p.x,
-                ))));
-        let body = hit(p).is_none().then(|| BodyEdit {
+        let body = (!boundary).then(|| BodyEdit {
             cell: cell.clone(),
             canvas,
             activity: cell.phone.has_activity,
@@ -141,8 +145,6 @@ pub(super) fn show(app: &mut App, ui: &Ui, response: &Response, canvas: Rect, ce
             source,
             note_origin,
             tempo: cell.input.tempo.clone(),
-            initial_onset: cell.phone.start_seconds,
-            pointer_origin,
             current: cell.phone.start_seconds,
             body,
             frame: ui.ctx().cumulative_frame_nr(),
@@ -220,7 +222,7 @@ pub(super) fn show(app: &mut App, ui: &Ui, response: &Response, canvas: Rect, ce
                     &app.view.piano,
                     p.x,
                 ))));
-                g.current = g.initial_onset + (now - g.pointer_origin);
+                g.current = now;
                 let value = (g.current - g.note_origin) as f32;
                 if let Err(error) = app.editor.set_phoneme_attribute(
                     &g.reference.group_id,

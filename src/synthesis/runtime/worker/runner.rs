@@ -24,7 +24,7 @@ use std::{
 
 pub(super) fn run(
     path: PathBuf,
-    dictionaries: PathBuf,
+    dictionaries: (PathBuf, crate::model::PhonemeFormat),
     phone_conversion: Option<PathBuf>,
     duration_key_override: Option<u64>,
     r2_vocoder_required: bool,
@@ -87,10 +87,14 @@ pub(super) fn run(
         .as_ref()
         .ok_or_else(|| VoiceError::new("声库缺少语言配置"))
         .and_then(|config| {
-            let mut frontend=LyricFrontend::for_voice_with_conversion(&dictionaries,config,phone_conversion.as_deref())?;
+            let mut frontend=match phone_conversion.as_deref() {
+                Some(programme)=>LyricFrontend::with_phone_conversion(&dictionaries.0,&config.default_language,&config.supported_languages,programme),
+                None=>LyricFrontend::with_format(&dictionaries.0,&config.default_language,&config.supported_languages,dictionaries.1),
+            }?;
             frontend.set_dictionary_voice(&database_id,&version);
             Ok(frontend)
         });
+    inventory.mandarin = frontend.as_ref().ok().and_then(LyricFrontend::mandarin_readings);
     if let Ok(frontend)=&frontend && let Some(identity)=frontend.conversion_identity() {
         inventory.source_identity.push_str(":phone-conversion:");
         inventory.source_identity.push_str(identity);
@@ -304,7 +308,7 @@ fn finish(
     if let Completion::Failed(error) = state.cache.finish(job, rendered) {
         let _ = events.send(Event::Error {
             revision: Some(state.revision),
-            error: format!("音符组合成失败：{error}"),
+            error: crate::lformat!("音符组合成失败：{error}"),
         });
     }
 }
@@ -313,7 +317,7 @@ fn finish_error(state: &mut WorkState<'_, '_>, events: &Events, job: &RenderJob,
     if let Completion::Failed(error) = state.cache.finish(job, Err(error)) {
         let _ = events.send(Event::Error {
             revision: Some(state.revision),
-            error: format!("音符组合成失败：{error}"),
+            error: crate::lformat!("音符组合成失败：{error}"),
         });
     }
 }
