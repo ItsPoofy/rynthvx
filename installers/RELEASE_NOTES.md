@@ -6,7 +6,7 @@
 - Added microtonal MIDI and MPE import/export, MusicXML pitch support, and tuning support in the VST3 and ARA plugins.
 - Added experimental OpenUtau pitch editing for SV1 Manual notes, based on OpenUtau's pitch-bend and vibrato controls, with per-note switches and a default for new notes.
 - Added custom character images for voices, including SV2 voicebanks.
-- Added note joining, note alignment, adjustable short-gap closing, and linked-note articulation handling.
+- Added note joining and note alignment.
 - Added automation selection for time ranges and selected notes, with commands to select or delete the related parameters.
 - Added adaptive grids and separate default paste settings for voice and instrument tracks.
 - Expanded shortcuts for note navigation, resource selection, editing, and parameter selection.
