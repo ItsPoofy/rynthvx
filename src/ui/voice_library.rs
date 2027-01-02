@@ -1,6 +1,7 @@
 pub(super) mod dictionaries;
 mod experiments;
 pub(crate) mod artwork;
+pub(crate) mod character_image;
 mod language;
 pub(in crate::ui) mod management;
 mod panel;

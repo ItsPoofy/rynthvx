@@ -18,6 +18,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         super::style_presets::show(app, ui);
         status(app, ui);
     });
+    section(ui, crate::i18n::t("Character Image"), |ui| super::character_image::show(app, ui));
     section(ui, crate::i18n::t("Language"), |ui| language::show(app, ui));
     section(ui, crate::i18n::t("Unison"), |ui| super::unison::show(app, ui));
     section(ui, crate::i18n::t("Vocal Mode"), |ui| vocal_modes::show(app, ui));
@@ -28,7 +29,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         section(ui, crate::i18n::t("Defaults - Manual Mode"), |ui| super::sv1_defaults::manual_mode(app, ui));
     }
     if super::experiments::available(app) {
-        section(ui,crate::i18n::t("Experimental controls"),|ui|super::experiments::show(app,ui));
+        section(ui,crate::i18n::t("Experimental Controls"),|ui|super::experiments::show(app,ui));
     }
     section(ui, crate::i18n::t("Scale"), |ui| {
         crate::ui::scale::controls::panel(app, ui);
