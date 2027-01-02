@@ -33,6 +33,7 @@ Source: "..\target\release\rynthvx.exe"; DestDir: "{app}"; Components: standalon
 Source: "..\target\release\std-resources\*"; DestDir: "{app}\std-resources"; Components: standalone; Flags: ignoreversion recursesubdirs
 Source: "..\target\vst3\*"; DestDir: "{commoncf64}\VST3"; Components: vst3; Flags: ignoreversion recursesubdirs
 Source: "..\LICENSE"; DestDir: "{app}"
+Source: "..\LICENSE-OpenUtau.txt"; DestDir: "{app}"
 
 [Icons]
 Name: "{commonprograms}\RynthVX"; Filename: "{app}\rynthvx.exe"; Components: standalone

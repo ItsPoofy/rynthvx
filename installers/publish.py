@@ -67,19 +67,17 @@ def main():
             stream.seek(0)
             digests[path.name] = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
 
-    title = f"RynthVX {version}"
+    heading, body = Path("installers/RELEASE_NOTES.md").read_text(encoding="utf-8").split("\n", 1)
+    require(heading == f"# {version}", "Release notes do not match the package version")
+    title = version
     releases = api("releases?per_page=100")
     draft = next((r for r in releases if r["tag_name"] == tag), None)
     if draft:
         require(draft["draft"] and draft["target_commitish"] == sha,
                 "Release already public or points at another commit")
     else:
-        notes = api("releases/generate-notes", "POST", tag_name=tag, target_commitish=sha)
-        intro = ("Choose standalone, VST3 (instrument and ARA), or both. Close your DAW first. "
-                 "Windows and macOS installers are unsigned. On Linux run "
-                 "`bash RynthVX-linux-x86_64.run`.\n\n")
         draft = api("releases", "POST", tag_name=tag, target_commitish=sha,
-                    name=title, draft=True, body=intro + notes["body"])
+                    name=title, draft=True, body=body.strip())
 
     uploaded = {a["name"]: a["digest"] for a in draft["assets"]}
     for path in paths:

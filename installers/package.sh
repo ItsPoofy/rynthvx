@@ -46,7 +46,7 @@ EOF
     plist "$app" editor RynthVX APPL
     cp "$build/rynthvx" "$app/MacOS/RynthVX"
     cp -R "$build/std-resources" "$app/Resources/"
-    cp LICENSE "$app/Resources/"
+    cp LICENSE LICENSE-OpenUtau.txt "$app/Resources/"
     codesign --force -s - "$app/Resources/std-resources/r1/libr1_llsm2.dylib"
     codesign --force --deep -s - "$stage/standalone/Applications/RynthVX.app"
 else
@@ -57,14 +57,14 @@ else
     ext=so
     mkdir -p "$stage/standalone"
     cp "$helper" "$stage/standalone/"
-    cp -R "$build/rynthvx" "$build/std-resources" assets/branding/app-icon.png LICENSE "$stage/standalone/"
+    cp -R "$build/rynthvx" "$build/std-resources" assets/branding/app-icon.png LICENSE LICENSE-OpenUtau.txt "$stage/standalone/"
 fi
 for type in plugin ara; do
     name="RynthVX Plugin"
     if [[ $type == ara ]]; then name="RynthVX ARA"; fi
     bundle="$plugins/$name.vst3"
     mkdir -p "$bundle/Contents/$bin" "$bundle/Contents/Resources"
-    cp LICENSE "$bundle/Contents/Resources/"
+    cp LICENSE LICENSE-OpenUtau.txt "$bundle/Contents/Resources/"
     if [[ $os == Linux ]]; then cp "$helper" "$bundle/Contents/Resources/"; fi
     cp -R "$build/std-resources" "$bundle/Contents/Resources/"
     lib="$build/librynthv_${type}_vst3.$ext"

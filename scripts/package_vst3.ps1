@@ -34,6 +34,10 @@ function Write-Bundle {
     New-Item -ItemType Directory -Force -Path $archDir | Out-Null
     New-Item -ItemType Directory -Force -Path $resDir | Out-Null
 
+    foreach ($license in @("LICENSE", "LICENSE-OpenUtau.txt")) {
+        Copy-Item -LiteralPath (Join-Path $repoRoot $license) -Destination $resDir -Force
+    }
+
     Copy-Item -LiteralPath (Join-Path $binDir "std-resources") -Destination $resDir -Recurse -Force
 
     $targetVst3 = Join-Path $archDir $BundleName
