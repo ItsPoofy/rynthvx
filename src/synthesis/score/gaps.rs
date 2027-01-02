@@ -73,6 +73,48 @@ pub(super) fn absorb(notes: &mut [ScoreNote], seconds: f64) -> bool {
     if !short_gap(seconds) {
         return false;
     }
+    extend_previous(notes, seconds)
+}
+
+// Give the normal SV1 onset allocator the preceding vowel as its host.
+// SV1 uses unrounded seconds, including rests shorter than one frame.
+pub(super) fn join_sv1_onset(
+    notes: &mut [ScoreNote],
+    seconds: f64,
+    syllable: &[ScorePhone],
+    tree: &crate::synthesis::voice::PreparedTree,
+) -> crate::synthesis::voice::Result<bool> {
+    if !notes.last().is_some_and(|note| {
+        note.source_note_id.is_some() && note.kind != 1 && note.note_error.is_none()
+    }) {
+        return Ok(false);
+    }
+    let classes = syllable.iter().map(|phone| {
+        tree.resolve_phone_alphabet(&phone.language, &phone.token, phone.xsampa)
+            .map(|phone| phone.source_class)
+    });
+    Ok(sv1_onset_gap(seconds, classes)? && extend_previous(notes, seconds))
+}
+
+fn sv1_onset_gap<'a>(
+    seconds: f64,
+    classes: impl Iterator<Item = crate::synthesis::voice::Result<Option<&'a str>>>,
+) -> crate::synthesis::voice::Result<bool> {
+    // Compare at nanosecond precision so the 100 ms boundary is stable across tempos.
+    if seconds <= 0.0 || (seconds * 1e9).round() >= 100_000_000.0 {
+        return Ok(false);
+    }
+    for (index, class) in classes.enumerate() {
+        match class? {
+            Some("silence" | "breath") => return Ok(false),
+            Some("vowel" | "diphthong") => return Ok(index > 0),
+            _ => {}
+        }
+    }
+    Ok(false)
+}
+
+fn extend_previous(notes: &mut [ScoreNote], seconds: f64) -> bool {
     let Some(last) = notes.last() else {
         return false;
     };
@@ -103,7 +145,24 @@ pub(super) fn separator(language: &str) -> ScorePhone {
 
 #[cfg(test)]
 mod tests {
-    use super::short_gap;
+    use super::{short_gap, sv1_onset_gap};
+
+    #[test]
+    fn sv1_short_rests_only_join_syllables_with_an_onset() {
+        let join = |gap: f64, classes: &[&str]| {
+            sv1_onset_gap(gap, classes.iter().map(|class| Ok(Some(*class)))).unwrap()
+        };
+        let ka = ["stop", "vowel"];
+        assert!(join(0.000001, &ka));
+        assert!(join(0.010, &ka));
+        assert!(join(0.060, &["stop", "semivowel", "vowel"]));
+        assert!(!join(0.010, &["vowel"]));
+        assert!(!join(0.010, &["breath", "vowel"]));
+        assert!(!join(0.010, &["stop"]));
+        assert!(!join(0.0, &ka));
+        assert!(!join(1.2 - 1.1, &ka));
+        assert!(!join(0.25, &ka));
+    }
 
     #[test]
     fn rest_threshold_is_independent_of_note_position() {
