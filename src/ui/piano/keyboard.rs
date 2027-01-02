@@ -43,12 +43,16 @@ fn card_is_open(ctx: &Context) -> bool {
 
 #[derive(Default)]
 pub struct KeyboardAudition {
+    edit_pitch: Option<u8>,
     captured: bool,
     note: Option<u8>,
     visible: bool,
 }
 
 pub fn begin_keyboard_frame(app: &mut App, ctx: &Context) {
+    if !ctx.input(|input| input.pointer.primary_down()) {
+        app.piano_audition.edit_pitch = None;
+    }
     app.piano_audition.visible = false;
     if blocked(app, ctx) || ctx.input(|i| !i.focused) {
         cancel_audition(app);
@@ -87,7 +91,7 @@ fn modal_open(app: &App) -> bool {
         || app.pending.is_some()
         || app.error.is_some()
         || app.settings
-        || app.voice_manager
+        || app.resources.is_open() || app.voice_manager
         || app.about
         || app.rename.is_some()
         || app.time_edit.is_some()
@@ -305,4 +309,20 @@ fn show_key_labels_card(
         }
     }
     ui.ctx().data_mut(|d| d.insert_temp(card_id(), state));
+}
+
+pub(super) fn audition_edit(app: &mut App, ctx: &Context, pitch: i32, from: Option<i32>) {
+    if app.editor.transport.playing || app.recording.active() || blocked(app, ctx) {
+        return;
+    }
+    if from.is_some() && !app.preferences.editor.play_note_tone {
+        return;
+    }
+    let key = pitch.clamp(0, 127) as u8;
+    let previous = app.piano_audition.edit_pitch.map(i32::from).or(from);
+    if previous == Some(i32::from(key)) {
+        return;
+    }
+    app.piano_audition.edit_pitch = Some(key);
+    app.synthesis.audition_note(key);
 }

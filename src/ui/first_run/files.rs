@@ -124,7 +124,7 @@ fn place_chip(ui: &mut Ui, path: &std::path::Path) -> Response {
         .inner_margin(Margin::symmetric(8, 4))
         .show(ui, |ui| {
             ui.set_width(ui.available_width() - 16.0);
-            ui.add(Label::new(text).truncate().sense(Sense::click()))
+            ui.add(Label::new(text).truncate().selectable(false).sense(Sense::click()))
         })
         .inner;
     response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(t("Show in folder"))

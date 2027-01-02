@@ -14,6 +14,7 @@ pub struct RenderedPhone {
     pub predicted_end_seconds: f64,
     pub source: Option<PhoneSource>,
     pub dictionary_selected: bool,
+    pub donor_symbol: Option<Arc<str>>,
     pub dictionary_fallback: bool,
     pub dictionary_timing:bool,
     pub dictionary_pitch:bool,
@@ -66,6 +67,8 @@ impl PhonemeTrack {
                     RenderedPhone {
                         dictionary_fallback:source.is_some_and(|s|phrase.dictionary_fallbacks.contains(&s.note_id)),
                         dictionary_selected:source.is_some_and(|s|phrase.dictionary_marks.contains_key(&s)),
+                        donor_symbol:source.filter(|s|phrase.dictionary_marks.contains_key(s))
+                            .and_then(|s|phrase.vocoder_phone_labels.get(&s)).map(|s|Arc::from(s.as_str())),
                         dictionary_timing:source.is_some_and(|s|phrase.dictionary_timing_changes.contains(&s)),
                         dictionary_pitch:source.is_some_and(|s|phrase.dictionary_pitch_changes.contains(&s)),
                         language:phrase.records[phone.record_index].phones[phone.phone_index].language.clone(),

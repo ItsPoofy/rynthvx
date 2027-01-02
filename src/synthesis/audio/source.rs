@@ -31,8 +31,13 @@ impl AudioLayer {
     }
 
     pub(crate) fn export_gains(&self) -> [f32; 2] {
+        self.output_gains(None)
+    }
+
+    pub(crate) fn output_gains(&self, live: Option<&TrackGains>) -> [f32; 2] {
+        let track = live.map_or(self.gains, |gains| gains.get(self.pan_layout()));
         let mic = self.mic_gains.as_ref().map_or([1.0; 2], |g| g.get());
-        [self.gains[0] * mic[0], self.gains[1] * mic[1]]
+        [track[0] * mic[0], track[1] * mic[1]]
     }
 
     pub(crate) fn sample_with_gains(&self, position: f64, gains: [f32; 2]) -> [f32; 2] {

@@ -1,4 +1,7 @@
 pub mod about;
+pub mod note_tools;
+pub(crate) mod grid;
+mod pitch_pixels;
 pub mod arrangement;
 pub(crate) mod status_bar;
 pub mod arrangement_tracks;
@@ -6,6 +9,7 @@ pub mod chrome;
 mod card;
 pub mod extract_notes;
 pub mod fill_lyrics;
+mod edit_cursor;
 pub mod first_run;
 pub mod group_edit;
 pub mod group_geometry;
@@ -129,4 +133,85 @@ pub fn section_title(ui: &mut Ui, text: &str, payload: state::DragPayload) -> Re
     );
     response.dnd_set_drag_payload(payload);
     response.on_hover_cursor(CursorIcon::Default)
+}
+fn text_field(text: &mut String) -> TextEdit<'_> {
+    TextEdit::singleline(text)
+        .vertical_align(Align::Center)
+        .margin(vec2(7., 3.))
+        .min_size(vec2(0., 28.))
+}
+
+fn typed_number(ui: &Ui) -> Option<String> {
+    if !ui.is_enabled() || ui.ctx().text_edit_focused() || !ui.input(|i| i.focused && !i.pointer.any_down()) {
+        return None;
+    }
+    ui.input_mut(|i| {
+        let mut number = String::new();
+        i.events.retain(|event| match event {
+            Event::Text(text) if !text.is_empty() && text.chars().all(|c| c.is_ascii_digit() || "+-.,".contains(c)) => {
+                number.push_str(text);
+                false
+            }
+            _ => true,
+        });
+        (!number.is_empty()).then_some(number)
+    })
+}
+
+fn number_editor(text: &mut String) -> TextEdit<'_> {
+    TextEdit::singleline(text).vertical_align(Align::Center).event_filter(EventFilter {
+        escape: true,
+        horizontal_arrows: true,
+        vertical_arrows: true,
+        ..Default::default()
+    })
+}
+
+fn double_click(response: &Response) -> bool {
+    if !response.clicked_by(PointerButton::Primary) { return false; }
+    let Some(at) = response.interact_pointer_pos() else { return false; };
+    let ctx = &response.ctx;
+    let (delay, distance) = ctx.options(|opts| {
+        (opts.input_options.max_double_click_delay, opts.input_options.max_click_dist)
+    });
+    let frame = ctx.cumulative_frame_nr();
+    let time = ctx.input(|i| i.time);
+    let key = response.id.with("click-pair");
+    ctx.data_mut(|data| {
+        let last = data.get_temp::<(u64, f64, Pos2, bool)>(key);
+        if let Some((previous, _, _, result)) = last && previous == frame { return result; }
+        let paired = last.is_some_and(|(_, when, point, paired)| {
+            !paired && time - when < delay && at.distance(point) < distance
+        });
+        data.insert_temp(key, (frame, time, at, paired));
+        paired
+    })
+}
+
+pub(super) fn choice_row(ui:&mut Ui,label:&str,selected:bool)->Response {
+    ui.spacing_mut().item_spacing.y=0.;
+    let (rect,response)=ui.allocate_exact_size(vec2(ui.available_width(),26.),Sense::click());
+    let ink=if ui.is_enabled() {theme::TEXT()}else{theme::MUTED()};
+    if selected || response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(rect.shrink2(vec2(0.,1.)),3,theme::BUTTON_HOVER());
+    }
+    if selected {
+        icons::Icon::MenuCheck.paint(ui, Rect::from_center_size(rect.left_center() + vec2(10., 0.), Vec2::splat(13.)), ink);
+    }
+    let width=(rect.width()-26.).max(1.);
+    let mut job=text::LayoutJob::simple_singleline(label.into(),FontId::proportional(12.),ink);
+    job.wrap=text::TextWrapping::truncate_at_width(width);
+    let galley=ui.painter().layout_job(job);
+    let clipped=galley.elided;
+    ui.painter().galley(rect.left_center()+vec2(21.,-galley.size().y*0.5),galley,ink);
+    response.widget_info(||WidgetInfo::selected(WidgetType::Button,ui.is_enabled(),selected,label));
+    if clipped {response.on_hover_text(label)}else{response}
+}
+
+pub(crate) fn open_directory(folder:&std::path::Path)->Result<(),String> {
+    let program=if cfg!(target_os="windows"){"explorer.exe"}else if cfg!(target_os="macos"){"open"}else{"xdg-open"};
+    let path=std::path::absolute(folder).map_err(|e|e.to_string())?;
+    if !path.is_dir(){return Err(crate::i18n::t("Directory not found").into());}
+    std::process::Command::new(program).arg(path).spawn().map_err(|e|e.to_string())?;
+    Ok(())
 }

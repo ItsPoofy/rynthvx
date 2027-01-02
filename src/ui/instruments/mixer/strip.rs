@@ -136,17 +136,59 @@ fn fader(ui: &mut Ui, db: &mut f32, height: f32, scale: f32, color: Color32) -> 
     let top = rect.top() + 27.5 * fit;
     let bottom = rect.bottom() - 2.5 * fit;
     let mut changed = false;
-    if (response.clicked() || response.dragged())
-        && let Some(p) = response.interact_pointer_pos()
+    if response.clicked() || response.drag_started() {
+        response.request_focus();
+    }
+    let right_press = response.contains_pointer()
+        && ui.input(|i| i.pointer.button_pressed(PointerButton::Secondary));
+    if (right_press
+        || response.clicked_by(PointerButton::Primary)
+        || response.dragged_by(PointerButton::Primary))
+        && let Some(p) = ui.input(|i| i.pointer.interact_pos())
     {
         let fraction = ((bottom - p.y) / (bottom - top)).clamp(0., 1.);
         let next = -60. + 66. * fraction.sqrt();
         changed = *db != next;
         *db = next;
     }
-    if response.double_clicked() {
-        changed = *db != 0.;
+    if crate::ui::double_click(&response) {
+        changed |= *db != 0.;
         *db = 0.;
+    }
+    if response.has_focus() {
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                response.id,
+                EventFilter {
+                    vertical_arrows: true,
+                    ..Default::default()
+                },
+            )
+        });
+        let step = if ui.input(|i| i.modifiers.shift) {
+            0.1
+        } else {
+            1.0
+        };
+        let delta = ui.input_mut(|i| {
+            let modifiers = i.modifiers;
+            if i.consume_key(modifiers, Key::ArrowUp) {
+                step
+            } else if i.consume_key(modifiers, Key::ArrowDown) {
+                -step
+            } else if i.consume_key(modifiers, Key::Home) {
+                -60. - *db
+            } else if i.consume_key(modifiers, Key::End) {
+                6. - *db
+            } else {
+                0.0
+            }
+        });
+        if delta != 0.0 {
+            let new = (*db + delta).clamp(-60., 6.);
+            changed |= new != *db;
+            *db = new;
+        }
     }
     let y = bottom - (((*db + 60.) / 66.).clamp(0., 1.)).powi(2) * (bottom - top);
     let x = rect.center().x;

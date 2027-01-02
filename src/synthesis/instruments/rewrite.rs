@@ -26,9 +26,7 @@ pub fn prepare(project:&Project,reference:&GroupRef,entry:Entry,selected:&BTreeS
     let transpose=super::performance::transpose(reference)?;
     let mut notes=Vec::new();
     for note in group.notes.iter().filter(|n|!n.muted()) {
-        let onset=note.onset+reference.blick_offset;
-        let end=onset+note.duration;
-        if end<=reference.blick_absolute_begin||onset>=reference.visible_end(){continue;}
+        let Some((onset,end))=reference.note_range(note) else { continue };
         let start=(project.time.seconds_at(onset)*200.0).round() as i64;
         let length=(project.time.seconds_at(end)*200.0).round() as i64-start;
         let chosen=selected.contains(&note.id);

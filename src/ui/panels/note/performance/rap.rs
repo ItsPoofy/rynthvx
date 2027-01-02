@@ -69,7 +69,6 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, selection: &PerformanceSelection,
                 NotePerformance::RAP_TONE_MAX,
             ),
         ] {
-            ui.add_space(8.0);
             let minimum = f64::from(minimum);
             let span = f64::from(maximum) - minimum;
             let mut value = (f64::from(current.flatten().unwrap_or(0.0)) - minimum) / span;

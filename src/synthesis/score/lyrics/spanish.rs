@@ -54,7 +54,7 @@ fn transduce(word: &str, system: bool) -> Vec<&'static str> {
 
             'á'|'é'|'í'|'ó'|'ú'|'ü' => {
                 preceding_i(&mut out,in_vowel,system);
-                out.push(match c {'á'=>"a",'é'=>"e",'í'=>"i",'ó'=>"o",'ú'=>"u",_=>"U"});
+                out.push(match c {'á'=>"a",'é'=>"e",'í'=>"i",'ó'=>"o",'ú'=>"u",_=>if system && plain_vowel(next) {"W"} else {"U"}});
                 in_vowel=true;
             }
             'a'|'e'|'o' => {preceding_i(&mut out,in_vowel,system);out.push(match c {'a'=>"a",'e'=>"e",_=>"o"});in_vowel=true;}
@@ -78,7 +78,7 @@ fn transduce(word: &str, system: bool) -> Vec<&'static str> {
                 else {out.push("y");in_vowel=false;}
             }
 
-            'b' => {out.push(if hard(last) {"b"}else{"B"});in_vowel=false;}
+            'b'|'v' => {out.push(if hard(last) {"b"}else{"B"});in_vowel=false;}
             'd' => {out.push(if hard(last) {"d"}else{"D"});in_vowel=false;}
             'c' => {
                 if next=='h' {out.push("ch");i+=1;in_vowel=false;}
@@ -90,7 +90,7 @@ fn transduce(word: &str, system: bool) -> Vec<&'static str> {
             'h' => {}
             'j'|'k'|'q' => {assimilate(&mut out,"N");out.push(if c=='j' {if system {"j"}else{"x"}}else{"k"});in_vowel=false;}
             'l' => {out.push(if next=='l' {if system {"y"}else{"ll"}}else{"l"});i+=usize::from(next=='l');in_vowel=false;}
-            'm'|'p'|'v' => {assimilate(&mut out,"m");out.push(match c {'m'=>"m",'p'=>"p",_=>"b"});in_vowel=false;}
+            'm'|'p' => {assimilate(&mut out,"m");out.push(match c {'m'=>"m",'p'=>"p",_=>"b"});in_vowel=false;}
             'ñ' => {assimilate(&mut out,"N");out.push(if system {"ny"}else{"J"});in_vowel=false;}
 
             'r' => {
@@ -115,7 +115,7 @@ fn transduce(word: &str, system: bool) -> Vec<&'static str> {
             'x' => {
                 if matches!(word,"xela"|"xicalango"|"xicalangó") {out.push("sh");}
                 else if matches!(word,"mexico"|"méxico"|"texas"|"oaxaca"|"quixote") {out.push(if system {"j"}else{"x"});}
-                else if next=='\0' || i==0 || (in_vowel && previous=='e') {assimilate(&mut out,"N");out.extend(["k","s"]);}
+                else if next=='\0' || i==0 || matches!(previous,'s'|'z') || (in_vowel && previous=='e') {assimilate(&mut out,"N");out.extend(["k","s"]);}
                 else if in_vowel && (vowel(next)||matches!(next,'y'|'t')) {assimilate(&mut out,"N");out.extend(["g","s"]);}
                 else {out.push("s");}
                 in_vowel=false;

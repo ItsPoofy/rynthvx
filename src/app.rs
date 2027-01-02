@@ -74,6 +74,7 @@ pub struct App {
     /// GPU of the main window, shared with offscreen rendering.
     pub gpu: Option<eframe::egui_wgpu::RenderState>,
     pub voice_manager: bool,
+    pub(crate) resources: ui::resource_manager::Manager,
     pub instrument_manager: bool,
     pub library_install: library_install::LibraryInstall,
     pub first_run: Option<FirstRun>,
@@ -122,6 +123,7 @@ pub struct App {
     bridge: crate::agent_bridge::Bridge,
     settings_path: Option<PathBuf>,
     last_layout: String,
+    pub note_tool: Option<ui::note_tools::Dialog>,
     last_preferences: Option<String>,
     last_persist: Instant,
     recovery: recovery::RecoveryState,
@@ -147,14 +149,7 @@ impl App {
         if let Some(call) = self.bridge.next() {
             let busy = self.recording.active() || self.recording.has_dialog()
                 || self.editor.is_editing() || self.gesture.is_some() || self.group_gesture.is_some()
-                || self.pending.is_some() || self.lyric.is_some() || self.fill_lyrics.is_some()
-                || self.rename.is_some() || self.project_import.is_some() || self.midi_import.is_some()
-                || self.audio_drag.is_some() || self.audio_import.is_some() || self.dropped_project.is_some()
-                || self.bpm_edit.is_some() || self.time_edit.is_some() || self.settings || self.about || self.updater.visible()
-                || self.voice_manager || self.instrument_manager || self.instrument_mixer || self.unison_split.is_some() || self.modify_dialog.is_some()
-                || self.control_presets.is_naming() || self.preset_library.is_naming()
-                || self.synthesis.context_import.dialog.is_some() || self.rocoflex.owns_keyboard(ctx)
-                || self.error.is_some() || self.scripts.has_dialog() || Popup::is_any_open(ctx);
+                || self.dialog_open() || self.rocoflex.owns_keyboard(ctx) || Popup::is_any_open(ctx);
             call.answer(&mut self.editor, &self.synthesis, busy);
         }
     }
@@ -220,7 +215,8 @@ impl App {
         egui_extras::install_image_loaders(egui_ctx);
         ui::theme::install(egui_ctx);
         crate::i18n::set_language(preferences.language);
-        let mut error = ui::theme::fonts(egui_ctx).err();
+        ui::theme::fonts(egui_ctx);
+        let mut error = None;
         let settings_path = match rynthvx::settings_store::path("workspace.json") {
             Ok(path) => Some(path),
             Err(message) => {
@@ -283,6 +279,7 @@ impl App {
             appearance: Default::default(),
             gpu: gpu.clone(),
             voice_manager: false,
+            resources: Default::default(),
             instrument_manager: false,
             library_install: Default::default(),
             first_run: None,
@@ -331,6 +328,7 @@ impl App {
             bridge: Default::default(),
             settings_path,
             last_layout: String::new(),
+            note_tool: None,
             last_preferences,
             last_persist: Instant::now(),
             recovery: recovery::RecoveryState::default(),
@@ -426,6 +424,7 @@ impl App {
         self.commit_lyric();
         self.fill_lyrics = None;
         self.modify_dialog = None;
+        self.note_tool = None;
         self.editor.finish();
         if self.editor.dirty() {
             self.pending = Some(action);
@@ -453,6 +452,7 @@ impl App {
         self.lyric = None;
         self.fill_lyrics = None;
         self.modify_dialog = None;
+        self.note_tool = None;
         self.bpm_edit = None;
         match action {
             FileAction::New => {
@@ -488,7 +488,7 @@ impl App {
                     }
                 }
             }
-            FileAction::ImportMidi => self.begin_midi_import(MidiImportMode::NewProject, ctx),
+            FileAction::ImportMidi => self.choose_project_import(None, ctx),
             FileAction::OpenPath(path)=>self.open_path(path),
             FileAction::Close => {
                 self.allow_close = true;
@@ -499,6 +499,16 @@ impl App {
             }
         }
     }
+    pub(crate) fn dialog_open(&self) -> bool {
+        self.recording.has_dialog() || self.pending.is_some() || self.lyric.is_some() || self.fill_lyrics.is_some()
+                || self.rename.is_some() || self.project_import.is_some() || self.midi_import.is_some()
+                || self.audio_drag.is_some() || self.audio_import.is_some() || self.dropped_project.is_some()
+                || self.bpm_edit.is_some() || self.time_edit.is_some() || self.settings || self.about || self.updater.visible()
+                || self.resources.is_open() || self.voice_manager || self.instrument_manager || self.instrument_mixer || self.unison_split.is_some() || self.modify_dialog.is_some()
+                || self.control_presets.is_naming() || self.preset_library.is_naming()
+                || self.synthesis.context_import.dialog.is_some()
+                || self.error.is_some() || self.scripts.has_dialog()
+    }
     pub fn edit_lyric(&mut self) {
         if self.editor.current_track().is_instrument(){return;}
         if let Some(note) = self
@@ -507,20 +517,12 @@ impl App {
             .iter()
             .find(|n| self.editor.selected.contains(&n.id))
         {
-            self.lyric = Some(ui::piano::LyricEdit {
-                id: note.id,
-                text: note.lyrics.clone(),
-                original: note.lyrics.clone(),
-                focus: true,
-                phonemes: false,
-            });
+            self.lyric = Some(ui::piano::LyricEdit::new(note.id, note.lyrics.clone(), false, Vec::new()));
         }
     }
     pub fn commit_lyric(&mut self) {
         if let Some(lyric) = self.lyric.take() {
-            if lyric.text==lyric.original {return;}
-            if lyric.phonemes {self.editor.set_phonemes(lyric.id,lyric.text);}
-            else {self.editor.set_lyric(lyric.id, lyric.text);}
+            lyric.commit(&mut self.editor);
         }
     }
     pub fn sync_rendering_preferences(&mut self, prune_now: bool) {
@@ -534,6 +536,7 @@ impl App {
     }
 
     fn persist_layout(&mut self) {
+        if !self.host.is_plugin() { self.preferences.remember_window(&self.context); }
         self.last_persist = Instant::now();
         let Some(settings_path) = self.settings_path.as_ref() else {
             return;
@@ -610,6 +613,7 @@ impl App {
         if self.settings {
             ui::settings::show(self, ctx);
         }
+        ui::resource_manager::check_startup(self, ctx);
         ui::resource_manager::dialogs(self, ctx);
         ui::instruments::mixer_dialog(self,ctx);
         ui::presets::dialog(self,ctx);
@@ -678,7 +682,7 @@ impl App {
         self.poll_library_install();
         self.poll_first_run();
         let dropped=ctx.input(|i|i.raw.dropped_files.iter().map(|f|f.path().to_path_buf()).collect::<Vec<_>>());
-        if (self.voice_manager || self.instrument_manager) && !dropped.is_empty() {
+        if (self.resources.is_open() || self.voice_manager || self.instrument_manager) && !dropped.is_empty() {
             self.install_library_files(dropped, &ctx);
         } else if !self.rocoflex.owns_drop(&ctx) && let Some(path)=dropped.first() {
             if dropped.len()!=1 {
@@ -700,6 +704,19 @@ impl App {
             self.request_file(FileAction::Close, &ctx);
         }
         let host_playing = self.host.is_host_playing();
+        if !self.host.is_plugin() && self.synthesis.take_output_disconnect(&self.preferences.audio.device) {
+            // Pause at the audio cursor before the replacement device can start.
+            if let Some(seconds) = self.synthesis.playback_clock(self.editor.transport.playing) {
+                self.editor.transport.position = self.editor.project.time.position_at(seconds);
+            }
+            self.editor.transport.playing = false;
+            let seconds = self.editor.project.time.seconds_at(self.editor.transport.position);
+            self.synthesis.sync_transport(false, seconds, true);
+            self.preferences.audio.device.clear();
+            self.preferences.audio.sample_rate = 0;
+            self.synthesis.configure_output(&self.preferences.audio);
+            self.status = crate::i18n::t("Output disconnected. Switched to system default and paused.").into();
+        }
         let looped = if host_playing {
             false
         } else {
@@ -723,6 +740,7 @@ impl App {
             && !self.rocoflex.owns_keyboard(&ctx)
             && self.error.is_none()
             && !self.settings
+            && !self.resources.is_open()
             && !self.voice_manager
             && !self.instrument_manager
             && !self.instrument_mixer
@@ -781,6 +799,7 @@ impl App {
             ui::fill_lyrics::show(self, &ctx);
             ui::unison_split::show(self, &ctx);
             ui::modify_dialogs::show(self, &ctx);
+            ui::note_tools::show(self, &ctx);
             ui::extract_notes::show(self, &ctx);
             ui::midi_import::show(self, &ctx);
         }

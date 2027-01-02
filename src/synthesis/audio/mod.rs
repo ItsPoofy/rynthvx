@@ -140,6 +140,7 @@ impl RenderedAudio {
 
 #[derive(Debug)]
 pub enum AudioError {
+    OutputDisconnected,
     InvalidPcm(String),
     InvalidControl(String),
     Wave(String),
@@ -148,7 +149,8 @@ pub enum AudioError {
 
 impl fmt::Display for AudioError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (kind, detail) = match self {
+        let (kind, detail): (&str, &str) = match self {
+            Self::OutputDisconnected => ("Audio output device", "Output device disconnected or unavailable"),
             Self::InvalidPcm(detail) => ("Invalid PCM", detail),
             Self::InvalidControl(detail) => ("Invalid playback control", detail),
             Self::Wave(detail) => ("WAV export", detail),

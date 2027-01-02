@@ -45,7 +45,9 @@ pub(super) fn rocoflex(app: &mut App, ui: &mut Ui) {
             None
         },
     );
-    if super::search::last_visible(ui) && let Some(error) = crate::ui::rocoflex::diagnostic(app) {
+    if super::search::last_visible(ui)
+        && let Some(error) = crate::ui::rocoflex::diagnostic(app)
+    {
         ui.label(RichText::new(crate::i18n::message(error)).color(crate::ui::theme::MUTED()));
     }
 }
@@ -61,24 +63,26 @@ pub(super) fn audio_converter(app: &mut App, ui: &mut Ui) {
         None,
         controls_width,
         |ui| {
-            if ui
-                .add_enabled(
-                    app.synthesis.library.settings.audio_converter.is_some(),
-                    Button::new(automatic),
-                )
-                .clicked()
-            {
-                app.synthesis.set_audio_converter(None);
+            if ui.button(automatic).clicked() {
+                app.synthesis.set_audio_converter(None, true);
             }
             if ui.button(choose).clicked()
                 && let Some(path) = rfd::FileDialog::new().set_title("FFmpeg").pick_file()
             {
-                app.synthesis.set_audio_converter(Some(path));
+                app.synthesis.set_audio_converter(Some(path), false);
             }
             None
         },
     );
-    if super::search::last_visible(ui) && let Some(path) = &app.synthesis.library.settings.audio_converter {
+    let configured = &app.synthesis.library.settings.audio_converter;
+    let detected = if configured.is_none() {
+        crate::synthesis::audio::AudioFileFormat::detect_converter()
+    } else {
+        None
+    };
+    if super::search::last_visible(ui)
+        && let Some(path) = configured.as_ref().or(detected.as_ref())
+    {
         ui.add(Label::new(path.display().to_string()).wrap());
     }
 }

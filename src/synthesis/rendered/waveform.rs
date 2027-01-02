@@ -101,6 +101,10 @@ impl Waveform {
         }
     }
 
+    pub fn audio(&self) -> &RenderedAudio {
+        &self.audio
+    }
+
     pub fn start_seconds(&self) -> f64 {
         self.pitch_mask
             .as_ref()

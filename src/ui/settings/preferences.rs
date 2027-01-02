@@ -5,6 +5,12 @@ use std::path::Path;
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
+    pub window_size: Option<[f32; 2]>,
+    pub maximized: bool,
+    pub show_other_tracks: bool,
+    pub hover_track_mixer: bool,
+    pub scroll_vocal_modes: bool,
+    pub short_gap_power: u8,
     pub editor: super::editor::EditorPreferences,
     pub shortcuts: crate::ui::shortcuts::Shortcuts,
     pub language: crate::i18n::Language,
@@ -73,6 +79,12 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            window_size: None,
+            maximized: true,
+            show_other_tracks: true,
+            hover_track_mixer: true,
+            scroll_vocal_modes: true,
+            short_gap_power: 4,
             editor: Default::default(),
             shortcuts: Default::default(),
             language: Default::default(),
@@ -178,7 +190,9 @@ impl Preferences {
         if !value.zoom.is_finite() || !(0.25..=2.0).contains(&value.zoom) {
             value.zoom = Self::default().zoom;
         }
-        if !value.background_transparency.is_finite() || !(0.0..=1.0).contains(&value.background_transparency) {
+        if !value.background_transparency.is_finite()
+            || !(0.0..=1.0).contains(&value.background_transparency)
+        {
             value.background_transparency = Self::default().background_transparency;
         }
         if !value.smart_quantization_simplicity.is_finite()
@@ -186,18 +200,25 @@ impl Preferences {
         {
             value.smart_quantization_simplicity = Self::default().smart_quantization_simplicity;
         }
-        for tendency in [&mut value.ornament_attack_tendency, &mut value.ornament_release_tendency] {
+        for tendency in [
+            &mut value.ornament_attack_tendency,
+            &mut value.ornament_release_tendency,
+        ] {
             if !tendency.is_finite() || !(50.0..=150.0).contains(tendency) {
                 *tendency = 80.0;
             }
         }
-        value.render_threads = value.render_threads.min(crate::synthesis::disk_cache::MAX_RENDER_THREADS);
+        value.render_threads = value
+            .render_threads
+            .min(crate::synthesis::disk_cache::MAX_RENDER_THREADS);
         value.editor.horizontal_scroll_speed = if value.editor.horizontal_scroll_speed.is_finite() {
             value.editor.horizontal_scroll_speed.clamp(0.25, 4.0)
         } else {
             1.0
         };
-        value.render_cache_max_gb = value.render_cache_max_gb.min(crate::synthesis::disk_cache::MAX_CACHE_GB_SLIDER);
+        value.render_cache_max_gb = value
+            .render_cache_max_gb
+            .min(crate::synthesis::disk_cache::MAX_CACHE_GB_SLIDER);
         value.live_preview_max_notes = value.live_preview_max_notes.clamp(1, 16);
         value.live_preview_max_quarters = value.live_preview_max_quarters.clamp(1, 16);
         if value
@@ -211,6 +232,25 @@ impl Preferences {
             value.midi_input.clear();
         }
         Ok(value)
+    }
+
+    pub fn remember_window(&mut self, ctx: &Context) {
+        let zoom = ctx.zoom_factor();
+        ctx.input(|input| {
+            let window = input.viewport();
+            if window.minimized == Some(true) || window.fullscreen == Some(true) {
+                return;
+            }
+            if let Some(maximized) = window.maximized {
+                self.maximized = maximized;
+                if !maximized && let Some(rect) = window.inner_rect {
+                    let size = rect.size() * zoom;
+                    if size.x >= 640. && size.y >= 400. && size.is_finite() {
+                        self.window_size = Some([size.x.round(), size.y.round()]);
+                    }
+                }
+            }
+        });
     }
 
     pub fn apply(&self, ctx: &Context) {
@@ -254,7 +294,10 @@ mod tests {
         let prefs = Preferences::load(&path).unwrap();
         assert_eq!(prefs.midi_input, "");
         assert_eq!(prefs.active_midi_input(false), "");
-        assert_eq!(prefs.active_midi_input(true), crate::plugin::VIRTUAL_MIDI_PORT);
+        assert_eq!(
+            prefs.active_midi_input(true),
+            crate::plugin::VIRTUAL_MIDI_PORT
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

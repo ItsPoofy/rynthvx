@@ -13,7 +13,11 @@ pub(super) fn prepare(profile: &Profile) -> Result<PreparedVoice> {
     let settings =
         crate::synthesis::settings::SynthesisSettings::load().map_err(VoiceError::new)?;
     let dictionaries = settings
-        .require_phoneme_directory(crate::synthesis::settings::PhonemeVersion::R2AiFlat)
+        .require_voice_phonemes(
+            &super::super::nofs::database_id(&profile.path)?.replacen("sv1:", "flat:", 1),
+            crate::synthesis::voice::VoiceFamily::Sv1,
+            profile.configuration.version.parse().map_err(VoiceError::new)?,
+        ).map(|(path, _)| path)
         .ok();
     let voice_dir = profile.path.parent();
     for (role, expected) in [

@@ -59,6 +59,7 @@ impl PastePlan {
             .map(|reference| reference.blick_offset)
             .unwrap_or(at);
         let mut notes = clipboard.notes.clone();
+        crate::editor::note_links::renew(&mut notes);
         let origin = clipboard.origin().ok_or("Invalid clipboard data.")?;
         let delta = at
             .checked_sub(offset)
@@ -82,7 +83,6 @@ impl PastePlan {
             note.onset
                 .checked_add(note.duration)
                 .ok_or("Pasted group-relative end time is out of range.")?;
-            note.renew_identity();
             end = end.max(global_end);
         }
         let target = if let Some(reference) = reference {

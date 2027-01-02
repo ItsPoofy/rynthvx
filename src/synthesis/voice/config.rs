@@ -234,7 +234,7 @@ impl VoiceConfiguration {
         let model_version = match fields.remove("model-version").as_deref() {
             None | Some("1") => 1,
             Some("2") => 2,
-            _ => return Err(VoiceError::new("Unsupported voice model-version")),
+            Some(version) => return Err(VoiceError::incompatible_model(format!("Unsupported voice model-version: {version}"))),
         };
         let name = take(&mut fields, "name")?;
         let version = take(&mut fields, "version")?;

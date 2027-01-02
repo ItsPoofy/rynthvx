@@ -37,6 +37,13 @@ impl InstrumentSettings {
             entry.auxiliary.is_some()
         }
     }
+    pub fn unavailable_reason(&self) -> &'static str {
+        if self.local_performance {
+            "Optional instrument performance controller is not installed."
+        } else {
+            "Instrument auxiliary model is not installed in the selected version directory"
+        }
+    }
     pub fn room_pack(&self) -> Option<PathBuf> {
         self.room_pack.clone().or_else(super::rooms::installed_path)
     }

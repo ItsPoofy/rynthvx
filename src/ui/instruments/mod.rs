@@ -8,15 +8,16 @@ mod smart;
 pub(crate) use smart::articulations as effective_articulations;
 pub mod articulation;
 pub use articulation::toolbar as articulation_toolbar;
-mod manager;
+pub(in crate::ui) mod manager;
 mod manager_card;
-mod removal;
+pub(in crate::ui) mod removal;
 mod mixer;
 mod note;
 pub mod rewrite;
 mod panel;
+pub(crate) mod inspector;
 mod selector;
-mod settings;
+pub(in crate::ui) mod settings;
 pub mod visuals;
 use crate::{
     app::App,
@@ -28,7 +29,6 @@ pub use manager::content as manager_content;
 pub use mixer::dialog as mixer_dialog;
 pub use mixer::show as mixer_panel;
 pub use note::show as note_panel;
-pub(super) use note::{HEADER_HEIGHT as NOTES_HEADER_HEIGHT, show_header as notes_header};
 pub use panel::show as track_panel;
 pub use selector::{popup, waveform_picker};
 
@@ -72,19 +72,7 @@ fn unavailable_versions(
     }
 }
 fn section(ui: &mut eframe::egui::Ui, title: &str, content: impl FnOnce(&mut eframe::egui::Ui)) {
-    use eframe::egui::*;
-    ui.painter().hline(
-        ui.available_rect_before_wrap().x_range(),
-        ui.next_widget_position().y,
-        Stroke::new(1.0, crate::ui::theme::EDGE()),
-    );
-    Frame::new().inner_margin(16).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 10.0;
-        CollapsingHeader::new(RichText::new(title).font(crate::ui::theme::section_title_font()))
-            .default_open(true)
-            .show_unindented(ui, content);
-    });
+    inspector::section(ui, title, content);
 }
 fn native_label(key: &str) -> &str {
     let value = crate::i18n::t(key);

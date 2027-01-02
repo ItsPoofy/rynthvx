@@ -9,6 +9,7 @@ pub struct MandarinLexicon {
     pinyin: pinyin::Pinyin,
     words: HashMap<String, Vec<Vec<String>>>,
     longest_word: usize,
+    joint: Option<super::joint::Joint>,
 }
 
 impl MandarinLexicon {
@@ -52,7 +53,28 @@ impl MandarinLexicon {
             pinyin,
             words,
             longest_word,
+            joint: (!legacy).then(|| super::joint::Joint::load(&directory.join("mandarin-jsm.data"))).flatten(),
         })
+    }
+
+    pub(super) fn tone(&self, lyrics: &str) -> Option<u8> {
+        let word = lyrics.trim();
+        let syllable = match self.words.get(word) {
+            Some(rows) => rows.first()?.first()?.as_str(),
+            None => word,
+        };
+        if syllable == word { self.pinyin.syllable(syllable).ok()?; }
+        for c in syllable.chars().flat_map(char::to_lowercase) {
+            match c {
+                '1' | 'ā' | 'ē' | 'ī' | 'ō' | 'ū' | 'ǖ' => return Some(1),
+                '2' | 'á' | 'é' | 'í' | 'ó' | 'ú' | 'ǘ' => return Some(2),
+                '3' | 'ǎ' | 'ě' | 'ǐ' | 'ǒ' | 'ǔ' | 'ǚ' => return Some(3),
+                '4' | 'à' | 'è' | 'ì' | 'ò' | 'ù' | 'ǜ' => return Some(4),
+                '0' | '5' => return Some(5),
+                _ => {}
+            }
+        }
+        Some(1)
     }
 
     pub fn resolve(&self, lyrics: &str) -> Result<Vec<Vec<String>>> {
@@ -73,9 +95,24 @@ impl MandarinLexicon {
             if self.words.contains_key(token) {
                 result.extend(self.resolve_word(token)?);
             } else if token.chars().any(is_han) {
-                result.extend(self.resolve_phrase(token)?);
+                match self.resolve_phrase(token) {
+                    Ok(phones) => result.extend(phones),
+                    Err(_) if self.joint.is_some() => result.push(vec!["sil".into()]),
+                    Err(error) => return Err(error),
+                }
             } else {
-                result.extend(self.pinyin.resolve(token)?);
+                use unicode_normalization::UnicodeNormalization;
+                use unicode_script::{Script, UnicodeScript};
+                if self.joint.is_some() && token.nfc().any(|c| !c.is_ascii() && c.script() == Script::Latin) {
+                    result.push(vec!["w".into()]);
+                    continue;
+                }
+                let syllables=self.pinyin.resolve(token).or_else(|missing| {
+                    let token=token.trim_end_matches(['0','1','2','3','4','5']).to_lowercase();
+                    self.joint.as_ref().map(|model| vec![model.approximate(&token)
+                        .unwrap_or_else(|| vec!["sil".into()])]).ok_or(missing)
+                })?;
+                result.extend(syllables);
             }
         }
         if result.is_empty() {
@@ -99,7 +136,7 @@ impl MandarinLexicon {
         for alternative in alternatives {
             if let Ok(phones) = alternative
                 .iter()
-                .map(|syllable| self.pinyin.syllable(syllable))
+                .map(|syllable| self.pinyin.syllable(syllable).map(<[_]>::to_vec))
                 .collect::<Result<Vec<_>>>()
                 && !phones.is_empty()
                 && phones.iter().all(|s| !s.is_empty())
@@ -115,7 +152,7 @@ impl MandarinLexicon {
         for alternative in alternatives {
             let phones = alternative
                 .iter()
-                .map(|syllable| self.pinyin.syllable(syllable))
+                .map(|syllable| self.pinyin.syllable(syllable).map(<[_]>::to_vec))
                 .collect::<Result<Vec<_>>>()?;
             if !phones.is_empty() {
                 return Ok(phones);

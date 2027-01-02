@@ -1,8 +1,10 @@
+mod wheel;
 use super::theme::*;
 use eframe::egui::{
     text::{CCursor, CCursorRange},
     *,
 };
+pub(super) use wheel::wheel;
 
 pub fn arc(p: &Painter, center: Pos2, radius: f32, fraction: f32, color: Color32) {
     let sweep = fraction.clamp(0.0, 1.0) * 270.0;
@@ -112,6 +114,32 @@ pub fn show(
         .data(|d| d.get_temp::<Draft>(id))
         .filter(|v| v.source == source.to_bits() && v.frame + 1 >= frame && ui.is_enabled());
     let mut commit = None;
+    if response.clicked() || response.drag_started() {
+        response.request_focus();
+    }
+    if response.has_focus() {
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                response.id,
+                EventFilter {
+                    vertical_arrows: true,
+                    ..Default::default()
+                },
+            )
+        });
+        let delta = ui.input_mut(|i| {
+            if i.consume_key(Modifiers::NONE, Key::ArrowUp) {
+                1.
+            } else if i.consume_key(Modifiers::NONE, Key::ArrowDown) {
+                -1.
+            } else {
+                0.
+            }
+        });
+        if delta != 0. {
+            commit = Some((source + delta * scale.display_step).clamp(scale.min, scale.max));
+        }
+    }
     if response.dragged() {
         let d = draft.get_or_insert(Draft {
             source: source.to_bits(),

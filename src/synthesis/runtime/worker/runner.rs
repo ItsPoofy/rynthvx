@@ -26,7 +26,7 @@ use std::{
 #[expect(clippy::too_many_arguments, reason = "Worker boundary forwards separate model resources, event channels and cancellation state")]
 pub(super) fn run(
     path: PathBuf,
-    dictionaries: PathBuf,
+    (dictionaries, format): (PathBuf, crate::model::PhonemeFormat),
     phone_conversion: Option<PathBuf>,
     duration_key_override: Option<u64>,
     duration_model: Option<crate::synthesis::settings::DurationModel>,
@@ -92,8 +92,9 @@ pub(super) fn run(
         .as_ref()
         .ok_or_else(|| VoiceError::new("The voice lacks language configuration"))
         .and_then(|config| {
-            let mut frontend = LyricFrontend::for_voice_with_conversion(
-                &dictionaries, config, phone_conversion.as_deref())?;
+            let mut frontend = LyricFrontend::for_voice_source(
+                &dictionaries, config, format, phone_conversion.as_deref(),
+            )?;
             frontend.set_dictionary_voice(&database_id, &version);
             Ok(frontend)
         });
@@ -101,6 +102,7 @@ pub(super) fn run(
         inventory.source_identity.push_str(":phone-conversion:");
         inventory.source_identity.push_str(identity);
     }
+    inventory.mandarin = frontend.as_ref().ok().and_then(LyricFrontend::mandarin_readings);
     inventory.cache_identity = inventory.configuration.as_ref().and_then(|config| {
         let conversion = frontend.as_ref().ok().and_then(|frontend| frontend.conversion_identity());
         crate::synthesis::voice::cache_identity::prepared(&voice, config, &dictionaries, conversion).ok()

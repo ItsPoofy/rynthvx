@@ -341,3 +341,14 @@ fn prepare(
     }
     Some(controls)
 }
+
+pub fn anchor_paste_content(app: &mut App,data:rynthvx::clipboard::Content,at:i64) {
+    if !ready(app) {
+        return;
+    }
+    let before:BTreeSet<_>=app.editor.group().into_iter().flat_map(|g|&g.pitch_controls).filter_map(id).map(str::to_owned).collect();
+    match app.paste_content(data,at){
+        Ok(_)=>app.piano_anchor.ids=app.editor.group().into_iter().flat_map(|g|&g.pitch_controls).filter_map(id).filter(|s|!before.contains(*s)).map(str::to_owned).collect(),
+        Err(error)=>app.error=Some(error),
+    }
+}

@@ -25,6 +25,14 @@ pub(super) fn target(ui: &Ui, target: Target) {
 
 pub(crate) fn show(app: &App, ui: &mut Ui) {
     let mut bar = paint::Bar::new(ui, super::synthesis::status(app), app.preferences.show_shortcuts);
+    if let Some(edit) = &app.lyric {
+        bar.context(if edit.phonemes { "Phoneme Editor" } else { "Lyrics Editor" });
+        bar.hint(&["Enter"], if edit.phonemes { "Enter phonemes" } else { "Enter lyrics" });
+        bar.hint(&["Tab"], "Next Note");
+        bar.hint(&["Shift", "Tab"], "Previous Note");
+        bar.hint(&["Esc"], "Abandon the changes");
+        return;
+    }
     let hovered = ui.data(|data| data.get_temp::<Target>(Id::new("status-target")));
     let pan = app.view_pan.target();
     let hovered = match pan {

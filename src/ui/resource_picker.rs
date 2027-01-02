@@ -55,7 +55,7 @@ pub(crate) fn selection_card(
             tag(&painter, pos2(hint.right() + 6.0, hint.center().y), text);
         }
     }
-    Icon::ChevronDown.paint(
+    Icon::ComboDown.paint(
         ui,
         Rect::from_center_size(rect.right_center() - vec2(16.0, 0.0), Vec2::splat(12.0)),
         MUTED(),
@@ -118,7 +118,7 @@ pub fn header(ui: &mut Ui, title: &str, compact: &mut bool) -> bool {
     );
     let button_rect = Rect::from_center_size(rect.right_center() - vec2(16.0, 0.0), Vec2::splat(28.0));
     let mut button_ui = ui.new_child(UiBuilder::new().max_rect(button_rect));
-    let icon = if *compact { Icon::ViewDetailed } else { Icon::ViewCompact };
+    let icon = if *compact { Icon::ArticulationList } else { Icon::ArticulationGrid };
     let label = crate::i18n::t(if *compact { "Detailed View" } else { "Compact View" });
     let response = button_ui.add(crate::ui::icons::IconButton::new(icon, label)
         .size(button_rect.size()).icon_size(15.5).selected(*compact));

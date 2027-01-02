@@ -39,7 +39,7 @@ pub fn toolbar(app: &mut App, ui: &mut Ui, canvas: Rect) {
                                 if ui.add_enabled(can_edit,button(Icon::Reset,crate::i18n::t("Clear"))).clicked() {
                                     super::clear(app);
                                 }
-                                if ui.add_enabled(super::super::smart::can_toggle(app),button(Icon::SmartArticulation,
+                                if ui.add_enabled(super::super::smart::can_toggle(app),button(Icon::DockSmart,
                                     crate::i18n::t("Smart Articulations")).selected(super::super::smart::chosen(app))).clicked() {
                                     super::super::smart::toggle(app);
                                 }
@@ -63,9 +63,11 @@ pub fn toolbar(app: &mut App, ui: &mut Ui, canvas: Rect) {
                         let (rect,response)=ui.allocate_exact_size(vec2(grip_width,30.0),Sense::drag());
                         ui.painter().vline(rect.left()-1.0,rect.top()+2.0..=rect.bottom()-2.0,
                             Stroke::new(0.5,BORDER()));
-                        for y in [-4.0,0.0,4.0] { for x in [-2.0,2.0] {
-                            ui.painter().rect_filled(Rect::from_center_size(rect.center()+vec2(x,y),vec2(2.5,2.5)),0,MUTED());
-                        }}
+                        Icon::DockGrip.paint(
+                            ui,
+                            Rect::from_center_size(rect.center(), Vec2::splat(16.)),
+                            if response.hovered() || response.dragged() { TEXT() } else { MUTED() },
+                        );
                         let drag_id=Id::new("instrument-dock-drag");
                         if response.drag_started() && let Some(start)=ui.input(|i|i.pointer.press_origin()) {
                             ui.ctx().data_mut(|d|d.insert_temp(drag_id,(position,start)));

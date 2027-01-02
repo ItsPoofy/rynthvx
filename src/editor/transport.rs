@@ -51,8 +51,8 @@ impl Transport {
     }
     pub fn stop(&mut self) {
         self.playing = false;
-        self.position = 0;
-        self.start_position = 0;
+        self.position = if self.looping { self.loop_region.start() } else { 0 };
+        self.start_position = self.position;
         self.last = None;
     }
 
@@ -66,7 +66,9 @@ impl Transport {
         self.last = Some(Instant::now());
     }
     pub fn script_stop(&mut self) {
-        self.playing=false;self.position=self.start_position;self.last=None;
+        self.playing = false;
+        self.position = self.start_position;
+        self.last = None;
     }
 
     pub fn constrain_to_loop(&mut self) {
@@ -90,19 +92,16 @@ impl Transport {
         if self.playing
             && let Some(last) = self.last
         {
-            let seconds = audio_seconds.unwrap_or_else(|| {
-                time.seconds_at(self.position) + now.duration_since(last).as_secs_f64()
-            });
+            let seconds = audio_seconds
+                .unwrap_or_else(|| time.seconds_at(self.position) + now.duration_since(last).as_secs_f64());
             self.position = time.position_at(seconds);
             if let Some((start_seconds, end_seconds)) = self.loop_seconds(time) {
                 if audio_seconds.is_some() {
-
-                    self.position = self
-                        .position
-                        .clamp(self.loop_region.start(), self.loop_region.end() - 1);
+                    self.position =
+                        self.position.clamp(self.loop_region.start(), self.loop_region.end() - 1);
                 } else if seconds >= end_seconds && end_seconds > start_seconds {
-                    let wrapped = start_seconds
-                        + (seconds - start_seconds).rem_euclid(end_seconds - start_seconds);
+                    let wrapped =
+                        start_seconds + (seconds - start_seconds).rem_euclid(end_seconds - start_seconds);
                     self.position = time
                         .position_at(wrapped)
                         .clamp(self.loop_region.start(), self.loop_region.end() - 1);

@@ -99,16 +99,16 @@ pub fn output_devices(host_name: &str) -> Result<Vec<DeviceEntry>, AudioError> {
         .collect())
 }
 
-/// The configured device, or the system default when it is unset or no longer connected.
+/// Let the editor pause before selecting a replacement for a missing device.
 pub(crate) fn device(settings: &OutputSettings) -> Result<cpal::Device, AudioError> {
     let host = host(&settings.host)?;
-    let chosen = (!settings.device.is_empty())
-        .then(|| settings.device.parse::<cpal::DeviceId>().ok())
-        .flatten()
-        .and_then(|id| host.device_by_id(&id));
-    chosen
-        .or_else(|| host.default_output_device())
-        .ok_or_else(|| AudioError::Device("No output device is available".into()))
+    if settings.device.is_empty() {
+        return host.default_output_device()
+            .ok_or_else(|| AudioError::Device("No output device is available".into()));
+    }
+    settings.device.parse::<cpal::DeviceId>().ok()
+        .and_then(|id| host.device_by_id(&id))
+        .ok_or(AudioError::OutputDisconnected)
 }
 
 pub fn capabilities(settings: &OutputSettings) -> Result<Capabilities, AudioError> {

@@ -5,6 +5,7 @@ use crate::{
 use eframe::egui::{Rect, Stroke, Ui};
 
 pub(super) fn draw(app: &App, ui: &Ui, canvas: Rect) {
+    if !app.preferences.show_other_tracks { return; }
     for track in &app.editor.project.tracks {
         if track.id == app.editor.track
             || track.is_instrumental()
@@ -18,8 +19,7 @@ pub(super) fn draw(app: &App, ui: &Ui, canvas: Rect) {
         }
         let stroke = Stroke::new(1.0, TrackColors::new(track).accent.gamma_multiply(0.35));
         for reference in track.visible_references() {
-            let clip = group_geometry::clip_rect(reference, canvas, &app.view.piano)
-                .intersect(ui.clip_rect());
+            let clip = canvas.intersect(ui.clip_rect());
             if !clip.is_positive() {
                 continue;
             }

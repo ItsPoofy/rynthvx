@@ -84,6 +84,7 @@ impl Runtime {
                 "playback_error": self.playback_error(), "output": self.output,
                 "export_running": self.export.is_some(), "loop_seconds": self.loop_range,
                 "playback": {"ready": playback.ready, "playing": playback.playing,
+                    "waiting_for_output": playback.waiting_for_output, "monitor_error": playback.monitor_error,
                     "buffering": playback.buffering, "position_seconds": playback.position_seconds},
                 "pending_recording_samples": self.recordings.pending,
                 "recording_layers": self.recordings.layers.len()},

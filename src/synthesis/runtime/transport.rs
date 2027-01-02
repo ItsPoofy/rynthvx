@@ -20,6 +20,10 @@ impl Runtime {
             return None;
         }
         let snapshot = self.playback.snapshot();
+        if snapshot.waiting_for_output {
+            // Returning None lets the editor advance on wall time while silent.
+            return snapshot.position_seconds;
+        }
         if !snapshot.ready {
             return None;
         }

@@ -152,7 +152,7 @@ fn paint(app: &App, ui: &Ui, rect: Rect, value: &Value) {
     }
     painter.hline(area.x_range(), baseline, Stroke::new(1.0, MUTED()));
     for offset in [-16.0, 16.0] {
-        Icon::DynamicMicrophone.paint(
+        Icon::RoomMicrophone.paint(
             ui,
             Rect::from_center_size(
                 pos2(rect.center().x + offset, baseline + 20.0),

@@ -250,11 +250,7 @@ impl<'a> MixSampler<'a> {
             if layer_end < start_frame || layer_start > end_frame {
                 continue;
             }
-            let track = gains
-                .as_ref()
-                .map_or(layer.gains, |tg| tg.get(layer.pan_layout()));
-            let mic = layer.mic_gains.as_ref().map_or([1.0; 2], |mg| mg.get());
-            let target = [track[0] * mic[0], track[1] * mic[1]];
+            let target = layer.output_gains(gains.as_deref());
             let mic_key = layer
                 .mic_gains
                 .as_ref()

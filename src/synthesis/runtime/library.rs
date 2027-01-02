@@ -12,8 +12,9 @@ use std::{
 
 pub struct VoiceLibrary {
     pub settings: SynthesisSettings,
-    pub dictionary_sources: Result<Vec<PathBuf>, String>,
+    dictionary_config: Result<dictionaries::Sources, String>,
     pub dictionary_revision: u64,
+    pub catalog_revision: u64,
     dictionary_catalog: Option<std::sync::Arc<dictionaries::Catalog>>,
     dictionary_scan: Option<Receiver<dictionaries::Catalog>>,
     dictionary_scan_error: Option<String>,
@@ -75,7 +76,9 @@ fn scan_roots(settings: &SynthesisSettings) -> LibraryScan {
             );
             errors.push(message.clone());
             for entry in duplicates {
-                entry.availability = VoiceAvailability::Unsupported(message.clone());
+                if entry.incompatible_model().is_none() {
+                    entry.availability = VoiceAvailability::Unsupported(message.clone());
+                }
             }
         }
     }
@@ -102,8 +105,9 @@ impl VoiceLibrary {
         settings.experiments.publish_ui();
         let mut library = Self {
             settings,
-            dictionary_sources: dictionaries::sources(),
+            dictionary_config: dictionaries::sources(),
             dictionary_revision: 0,
+            catalog_revision: 0,
             dictionary_catalog: None,
             dictionary_scan: None,
             dictionary_scan_error: None,
@@ -140,6 +144,18 @@ impl VoiceLibrary {
         self.scan.is_some()
     }
 
+    pub fn dictionary_sources(&self) -> Result<&[PathBuf], &str> {
+        self.dictionary_config.as_ref().map(|cfg| cfg.packs.as_slice()).map_err(String::as_str)
+    }
+
+    pub fn dictionary_target(&self) -> Option<&Path> {
+        self.dictionary_config.as_ref().ok()?.target.as_deref()
+    }
+
+    pub fn detected_dictionary_target(&self) -> Option<&Path> {
+        self.dictionary_catalog.as_ref()?.detected_target.as_deref()
+    }
+
     pub fn dictionary_models(&self) -> impl Iterator<Item=&ResourceModel> {
         self.dictionary_catalog.iter().flat_map(|c| c.models.values())
     }
@@ -157,7 +173,7 @@ impl VoiceLibrary {
     fn scan_dictionaries(&mut self, ctx:eframe::egui::Context) {
         self.dictionary_scan = None;
         self.dictionary_scan_error = None;
-        let Ok(sources) = self.dictionary_sources.clone() else { return };
+        let Ok(sources) = self.dictionary_config.clone() else { return };
         let (tx,rx) = mpsc::sync_channel(1);
         match thread::Builder::new().name("dictionary-scan".into()).spawn(move || {
             let _wake = WakeOnExit(ctx);
@@ -216,6 +232,7 @@ impl VoiceLibrary {
         self.catalog.as_ref()?.entry(selection)
     }
     fn rescan(&mut self, repaint: eframe::egui::Context) {
+        self.catalog_revision = self.catalog_revision.wrapping_add(1);
 
         self.scan = None;
         self.catalog = None;
@@ -358,13 +375,19 @@ impl Runtime {
         self.library.entry(voice).and_then(|entry|self.library.settings.phoneme_directory(entry))
     }
     pub fn set_dictionary_source(&mut self, remove:Option<&Path>, add:Option<&Path>) -> Result<(),String> {
-        self.library.dictionary_sources = Ok(dictionaries::edit(remove,add)?);
+        self.library.dictionary_config = Ok(dictionaries::edit(remove,add)?);
+        self.library.scan_dictionaries(self.repaint.clone());
+        Ok(())
+    }
+
+    pub fn set_dictionary_target(&mut self, path: Option<PathBuf>) -> Result<(), String> {
+        self.library.dictionary_config = Ok(dictionaries::set_target(path)?);
         self.library.scan_dictionaries(self.repaint.clone());
         Ok(())
     }
 
     pub fn rescan_dictionaries(&mut self) {
-        self.library.dictionary_sources = dictionaries::sources();
+        self.library.dictionary_config = dictionaries::sources();
         self.library.scan_dictionaries(self.repaint.clone());
     }
 
@@ -376,9 +399,10 @@ impl Runtime {
         }
     }
 
-    pub fn set_audio_converter(&mut self, path: Option<PathBuf>) {
+    pub fn set_audio_converter(&mut self, path: Option<PathBuf>, automatic: bool) {
         let mut settings = self.library.settings.clone();
         settings.audio_converter = path;
+        settings.audio_converter_auto = automatic;
         self.library.update(settings);
     }
     pub fn configure_rendering(
@@ -416,8 +440,16 @@ impl Runtime {
         }
     }
     pub fn set_phoneme_data(&mut self,version:crate::synthesis::settings::PhonemeVersion,path:Option<PathBuf>) {
-        let mut settings=self.library.settings.clone();settings.phoneme_data.set(version,path);
-        if settings!=self.library.settings && self.library.update(settings){self.rescan_voices();}
+        let mut data = self.library.settings.phoneme_data.clone();
+        data.set(version,path);
+        self.replace_phoneme_data(data);
+    }
+
+    pub fn replace_phoneme_data(&mut self, data:crate::synthesis::settings::PhonemeData) {
+        if self.library.settings.phoneme_data == data {return;}
+        let mut settings = self.library.settings.clone();
+        settings.phoneme_data = data;
+        if self.library.update(settings) { self.rescan_voices(); }
     }
     pub fn set_vocoder_generation(&mut self, r3: bool) {
         let mut settings = self.library.settings.clone();
@@ -447,11 +479,16 @@ impl Runtime {
         }
     }
     pub fn set_phone_conversion(&mut self,path:Option<PathBuf>) {
-        let error=path.as_deref().and_then(|path|crate::synthesis::phone_conversion::PhoneConversion::load(path).err()).map(|error|error.to_string());
+        if let Some(path) = path.as_deref()
+            && let Err(error) = crate::synthesis::phone_conversion::PhoneConversion::load(path)
+        {
+            self.library.settings_error = Some(error.to_string());
+            return;
+        }
         let mut settings=self.library.settings.clone();settings.phone_conversion=path;
         if self.library.update(settings) {
             self.rescan_voices();self.visuals.clear();self.phonemes.clear();
-            self.library.settings_error=error;
+            self.library.settings_error=None;
         }
     }
     pub fn rescan_voices(&mut self) {

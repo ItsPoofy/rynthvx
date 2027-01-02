@@ -70,6 +70,7 @@ pub fn parameter_deactivate(app: &mut App) {
 }
 
 pub fn parameter_clear(app: &mut App) {
+    app.parameter_lane.related = None;
     app.parameter_lane.selected.clear();
     app.parameter_lane.others.clear();
     app.parameter_lane.anchor = None;
@@ -148,13 +149,20 @@ pub fn parameter_paste_text(app: &mut App, text: &str) {
     if !ready(app) || !parameter_can_paste(app) {
         return;
     }
-    let mut data = match clipboard::read(text) {
+    let data = match clipboard::read(text) {
         Ok(data) => data,
         Err(error) => {
             app.error = Some(error);
             return;
         }
     };
+    parameter_paste_content(app, data, app.editor.transport.position);
+}
+
+pub fn parameter_paste_content(app: &mut App, mut data: clipboard::Content, at: i64) {
+    if !ready(app) || !parameter_can_paste(app) {
+        return;
+    }
     if app.synthesis.library.settings.experiments.enabled
         && app.preferences.lane_note_automation_paste
         && !data.notes.is_empty()
@@ -164,7 +172,10 @@ pub fn parameter_paste_text(app: &mut App, text: &str) {
         let Some(origin) = data.origin() else {
             return;
         };
-        let key = target.key().to_owned();
+        let key = match &target {
+            crate::model::Parameter::VocalMode(name) => format!("vocalMode_{name}"),
+            _ => target.key().to_owned(),
+        };
         let Some(curve) = data
             .parameters
             .remove(&key)
@@ -172,7 +183,6 @@ pub fn parameter_paste_text(app: &mut App, text: &str) {
         else {
             return;
         };
-        let at = app.editor.transport.position;
         let Some(reference) = app.editor.active_ref() else {
             return;
         };
@@ -222,7 +232,6 @@ pub fn parameter_paste_text(app: &mut App, text: &str) {
     let from_synced_notes = !data.notes.is_empty() || !data.groups.is_empty();
     if from_synced_notes {
         if data.parameters.values().all(|curve| curve.points.is_empty()) {
-            let at = app.editor.transport.position;
             if let Err(error) = app.paste_content(data, at) {
                 app.error = Some(error);
             }
@@ -254,7 +263,6 @@ pub fn parameter_paste_text(app: &mut App, text: &str) {
         app.status = crate::i18n::t("No compatible parameters to paste").into();
         return;
     }
-    let at=app.editor.transport.position;
     if let Err(error)=app.paste_content(data,at){app.error=Some(error);}
 }
 

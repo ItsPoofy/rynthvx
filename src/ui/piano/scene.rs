@@ -16,6 +16,7 @@ use std::{collections::BTreeMap, sync::Arc};
 pub struct SceneGroup {
     pub reference: GroupRef,
     pub notes: Vec<Note>,
+    pub(super) pitch_windows: PitchWindows,
     issues: BTreeMap<u64, String>,
     label_end: i64,
 }
@@ -46,6 +47,7 @@ pub fn snapshot(app: &App, ctx: &Context) -> Arc<Vec<SceneGroup>> {
             app.editor.project.group(&r.group_id).map(|g| SceneGroup {
                 reference: r.clone(),
                 notes: g.notes.clone(),
+                pitch_windows: PitchWindows::new(r, &g.notes, &app.editor.project.time),
                 issues: crate::synthesis::plan::note_issues::timeline(
                     g.notes.iter().map(|note| {
                         (
@@ -132,7 +134,7 @@ pub fn draw_notes(app: &App, ui: &Ui, canvas: Rect, groups: &[SceneGroup]) {
     for g in groups {
         let active = app.editor.reference == Some(g.reference.id);
         let painter = ui.painter().with_clip_rect(
-            clip_rect(&g.reference, canvas, &app.view.piano).intersect(ui.clip_rect()),
+            canvas.intersect(ui.clip_rect()),
         );
         let supports_manual_pitch = app
             .synthesis
@@ -153,6 +155,7 @@ pub fn draw_notes(app: &App, ui: &Ui, canvas: Rect, groups: &[SceneGroup]) {
                     continue;
                 };
                 let pair = [&g.notes[index], &g.notes[next]];
+                if pair.iter().any(|note| g.reference.note_range(note).is_none()) { continue; }
                 if g.issues.contains_key(&pair[0].id) || g.issues.contains_key(&pair[1].id) {
                     continue;
                 }

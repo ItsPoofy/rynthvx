@@ -194,9 +194,7 @@ impl Editor {
             let copy_group = !linked || existing.is_none();
             if copy_group {
                 copy.uuid = uuid::Uuid::new_v4().to_string();
-                for note in &mut copy.notes {
-                    note.id = new_id();
-                }
+                crate::editor::note_links::renew(&mut copy.notes);
                 for control in &mut copy.pitch_controls {
                     curves::shift_control(control, 0, 0, true)?;
                 }

@@ -8,7 +8,7 @@ pub(super) mod coordinates;
 mod transform;
 
 pub use commands::{
-    anchor_copy, anchor_create_points, anchor_cut, anchor_duplicate, anchor_paste_text,
+    anchor_copy, anchor_create_points, anchor_cut, anchor_duplicate, anchor_paste_content, anchor_paste_text,
     anchor_shift_octave, anchor_snap_to_grid, anchor_transpose,
 };
 pub(super) use draw::draw;
@@ -122,7 +122,7 @@ fn blocked(app: &App, ctx: &Context) -> bool {
         || app.pending.is_some()
         || app.error.is_some()
         || app.settings
-        || app.voice_manager
+        || app.resources.is_open() || app.voice_manager
         || app.about
         || app.rename.is_some()
         || app.time_edit.is_some()

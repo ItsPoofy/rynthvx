@@ -44,7 +44,7 @@ pub(super) fn start(app: &mut App, ui: &mut Ui) -> Option<Action> {
         (Icon::Plus, "Start a new project", new_detail, FileAction::New),
         (Icon::Folder, "Open a project…", "RynthVX (.rvp) and Synthesizer V Studio (.svp) projects.", FileAction::Open),
         (
-            Icon::Swap,
+            Icon::GraphSwap,
             "Import a project or MIDI file…",
             "Instrument X, VOCALOID, UTAU, MusicXML, MIDI and other formats are converted into a new project.",
             FileAction::ImportMidi,

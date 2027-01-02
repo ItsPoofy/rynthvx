@@ -3596,6 +3596,8 @@ dependencies = [
  "wasmi",
  "wgpu",
  "whatlang",
+ "windows",
+ "windows-core",
  "xxhash-rust",
  "zeroize",
  "zip",

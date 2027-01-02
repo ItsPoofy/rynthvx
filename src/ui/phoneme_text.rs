@@ -1,10 +1,7 @@
 use std::{borrow::Cow, ops::Range};
 
 pub(super) fn label(token: &str) -> &str {
-    token
-        .strip_prefix("xsampa:")
-        .filter(|s| !s.is_empty())
-        .unwrap_or(token)
+    token.strip_prefix("xsampa:").filter(|s| !s.is_empty()).unwrap_or(token)
 }
 
 pub(super) fn display(text: &str) -> Cow<'_, str> {
@@ -30,13 +27,21 @@ fn tokens(text: &str) -> impl Iterator<Item = (Range<usize>, &str)> {
     })
 }
 
+#[derive(Clone)]
+pub(super) struct Pick {
+    pub start: usize,
+    pub token: String,
+    pub donor: Option<crate::model::DonorPhone>,
+}
+
 pub(super) fn update(
     raw: &mut String,
     edited: &str,
     caret: usize,
-    picked: Option<(usize, String)>,
+    picked: Option<Pick>,
+    mut donors: Option<&mut Vec<Option<crate::model::DonorPhone>>>,
 ) {
-    if picked.is_none() && !raw.contains("xsampa:") {
+    if donors.is_none() && picked.is_none() && !raw.contains("xsampa:") {
         raw.clear();
         raw.push_str(edited);
         return;
@@ -46,13 +51,8 @@ pub(super) fn update(
         return;
     }
     let caret = picked.as_ref().map_or_else(
-        || {
-            edited
-                .char_indices()
-                .nth(caret)
-                .map_or(edited.len(), |(i, _)| i)
-        },
-        |(start, word)| start + label(word).len(),
+        || edited.char_indices().nth(caret).map_or(edited.len(), |(i, _)| i),
+        |pick| pick.start + label(&pick.token).len(),
     );
     let suffix = old
         .chars()
@@ -69,36 +69,35 @@ pub(super) fn update(
         .sum::<usize>();
     let source: Vec<_> = tokens(&old).zip(raw.split_whitespace()).collect();
     let mut out = String::with_capacity(edited.len());
+    let mut next = Vec::new();
     let mut previous = 0;
     for (range, new) in tokens(edited) {
         out.push_str(&edited[previous..range.start]);
         let prior = if range.end <= prefix {
             Some(range.clone())
         } else if range.start >= edited.len() - suffix {
-            Some(
-                (old.len() - (edited.len() - range.start))
-                    ..(old.len() - (edited.len() - range.end)),
-            )
+            Some((old.len() - (edited.len() - range.start))..(old.len() - (edited.len() - range.end)))
         } else {
             None
         };
-        let replacement = picked
-            .as_ref()
-            .filter(|(start, _)| *start == range.start)
-            .map(|(_, s)| s.as_str())
-            .or_else(|| {
-                prior.and_then(|p| {
-                    source
-                        .iter()
-                        .find(|((r, shown), _)| *r == p && *shown == new)
-                        .map(|(_, wire)| *wire)
-                })
-            });
-        out.push_str(replacement.unwrap_or(new));
+        let selected = picked.as_ref().filter(|s| s.start == range.start);
+        let old = prior.and_then(|p| source.iter().position(|((r, shown), _)| *r == p && *shown == new));
+        let token = selected.map(|v| v.token.as_str()).or_else(|| old.map(|i| source[i].1));
+        if let Some(tags) = donors.as_deref() {
+            let donor = match selected {
+                Some(pick) => pick.donor.clone(),
+                None => old.and_then(|i| tags.get(i).cloned().flatten()),
+            };
+            next.push(donor);
+        }
+        out.push_str(token.unwrap_or(new));
         previous = range.end;
     }
     out.push_str(&edited[previous..]);
     *raw = out;
+    if let Some(tags) = donors.take() {
+        *tags = next;
+    }
 }
 
 pub(super) fn field(
@@ -112,6 +111,6 @@ pub(super) fn field(
         let caret = eframe::egui::TextEdit::load_state(ui.ctx(), response.id)
             .and_then(|s| s.cursor.char_range())
             .map_or(usize::MAX, |r| r.primary.index.into());
-        update(raw, &visible, caret, None);
+        update(raw, &visible, caret, None, None);
     }
 }

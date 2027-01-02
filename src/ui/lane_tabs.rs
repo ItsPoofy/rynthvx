@@ -68,7 +68,7 @@ fn close_lane(app: &mut App, ui: &Ui, id: u64) {
         ui.ctx().request_repaint();
 }
 pub(crate) fn add_button(ui:&mut Ui,enabled:bool)->Response {
-    ui.add_enabled(enabled,IconButton::new(Icon::Plus,crate::i18n::t("Add Parameter Panel")).size(vec2(30.0,HEIGHT)).icon_size(14.0))
+    ui.add_enabled(enabled,IconButton::new(Icon::TabAdd,crate::i18n::t("Add Parameter Panel")).size(vec2(30.0,HEIGHT)).icon_size(14.0))
 }
 
 pub(crate) fn tab(ui: &mut Ui, icon: Icon, text: &str, active: bool, lane: Option<u64>) -> (Response, bool) {

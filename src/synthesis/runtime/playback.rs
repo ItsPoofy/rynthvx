@@ -1,4 +1,6 @@
 pub mod midi;
+#[cfg(windows)]
+mod endpoints;
 mod worker;
 
 use crate::synthesis::audio::{LoopControl, PianoControl, PlaybackControl, PlaybackSource, output::OutputSettings};
@@ -16,17 +18,23 @@ pub(super) struct Snapshot {
     pub ready: bool,
     pub playing: bool,
     pub buffering: bool,
+    pub waiting_for_output: bool,
+    pub device_revision: u64,
+    pub monitor_error: Option<String>,
+    disconnected_device: Option<String>,
     pub position_seconds: Option<f64>,
     pub error: Option<String>,
     serial: u64,
     control: Option<PlaybackControl>,
-    audition_error: Option<String>,
 }
 
 enum Command {
     Transport(u64, Transport),
     UpdateSource(Arc<PlaybackSource>),
     Configure(OutputSettings),
+    #[cfg(windows)]
+    Endpoint(endpoints::Change),
+    Reconnect,
     Audition,
     Quit,
 }
@@ -67,11 +75,15 @@ impl Playback {
         let looping = LoopControl::default();
         let output_looping = looping.clone();
         let midi_repaint = repaint.clone();
+        #[cfg(windows)]
+        let notifications = tx.clone();
         if let Err(error) = thread::Builder::new()
             .name("audio-control".into())
             .spawn(move || {
                 worker::run(
                     rx,
+                    #[cfg(windows)]
+                    notifications,
                     published,
                     pending,
                     output_piano,
@@ -120,18 +132,24 @@ impl Playback {
             return;
         }
         if reopens {
-            self.has_session.store(false, Ordering::Release);
-            if let Ok(mut state) = self.state.lock() {
-                if let Some(control) = &state.control {
-                    control.pause();
-                }
-                state.ready = false;
-                state.control = None;
-            }
+            // Supersede any in-flight reconnect before switching devices.
+            self.clear();
         }
         if self.tx.send(Command::Configure(settings)).is_err() {
             self.thread_stopped();
         }
+    }
+
+    pub fn reconnect(&self) {
+        if self.plugin_host.is_none() && self.tx.send(Command::Reconnect).is_err() {
+            self.thread_stopped();
+        }
+    }
+
+    pub fn take_disconnect(&self, device: &str) -> bool {
+        self.state.lock().is_ok_and(|mut state| {
+            state.disconnected_device.take().as_deref() == Some(device)
+        })
     }
 
     /// Connects the named MIDI input, or disconnects when `name` is empty.
@@ -239,7 +257,6 @@ impl Playback {
             snapshot.playing = snapshot.error.is_none() && control.is_playing();
             snapshot.buffering = snapshot.error.is_none() && control.buffering();
         }
-        snapshot.error = snapshot.error.take().or(snapshot.audition_error.take());
         snapshot
     }
 
@@ -261,7 +278,7 @@ impl Playback {
         let has_error = self
             .state
             .lock()
-            .is_ok_and(|state| state.error.is_some());
+            .is_ok_and(|state| state.error.is_some() && !state.waiting_for_output);
         if self.has_session.load(Ordering::Acquire) && !has_error {
             if self.tx.send(Command::UpdateSource(audio)).is_err() {
                 self.thread_stopped();
@@ -296,14 +313,27 @@ impl Playback {
     }
 
     pub fn audition_key(&self, note: Option<u8>) {
-        self.piano.set_note(note);
         if let Some(host) = &self.plugin_host {
             host.audio.set_ui_audition_note(note);
             return;
         }
-        if note.is_some() && self.tx.send(Command::Audition).is_err() {
+        if let Some(note) = note { self.piano.strike(note); }
+        self.start_audition();
+    }
+
+    pub fn audition_note(&self, note: u8) {
+        self.piano.preview_note(note);
+        self.start_audition();
+    }
+
+    fn start_audition(&self) {
+        if self.tx.send(Command::Audition).is_err() {
             self.thread_stopped();
         }
+    }
+
+    pub fn stop_auditions(&self) {
+        self.piano.stop_strikes();
     }
 
     pub fn control(&self, playing: bool, seek: Option<f64>) {
@@ -346,7 +376,7 @@ impl Playback {
         let serial = self.latest.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
         if let Ok(mut state) = self.state.lock() {
             if matches!(&command, Transport::Clear | Transport::Load(..)) {
-                if let Some(control) = &state.control {
+                if let Some(control) = state.control.take() {
                     control.pause();
                 }
                 state.ready = false;

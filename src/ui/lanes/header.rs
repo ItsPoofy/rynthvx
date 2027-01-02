@@ -167,7 +167,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, lane: &mut Lane) {
         ui.add_space(8.0);
         if ui
             .add(
-                IconButton::new(Icon::Swap, crate::i18n::t("Swap foreground and background parameters"))
+                IconButton::new(Icon::GraphSwap, crate::i18n::t("Swap foreground and background parameters"))
                     .control_hint(hint("Exchange Button", "Swap edit/display parameters."))
                     .size(vec2(14.0, HEIGHT - 2.0))
                     .icon_size(14.0),
@@ -274,15 +274,7 @@ fn is_parameter_edited(app: &App, parameter: &Parameter) -> bool {
 }
 
 fn draw_checkmark(ui: &Ui, rect: Rect, color: Color32) {
-    let c = rect.center();
-    ui.painter().line_segment(
-        [pos2(c.x - 3.2, c.y + 0.3), pos2(c.x - 0.8, c.y + 2.8)],
-        Stroke::new(1.5, color),
-    );
-    ui.painter().line_segment(
-        [pos2(c.x - 0.8, c.y + 2.8), pos2(c.x + 3.8, c.y - 2.4)],
-        Stroke::new(1.5, color),
-    );
+    Icon::MenuCheck.paint(ui, Rect::from_center_size(rect.center(), Vec2::splat(13.)), color);
 }
 
 fn menu_width(ui: &Ui, font: &FontId, labels: impl Iterator<Item = String>) -> f32 {

@@ -53,7 +53,7 @@ pub(super) fn show(
                         });
                         row.col(|ui| {
                             if ui
-                                .add(Label::new(crate::ui::phoneme_text::display(phones).as_ref()).truncate().sense(Sense::click()))
+                                .add(Label::new(crate::ui::phoneme_text::display(phones).as_ref()).truncate().selectable(false).sense(Sense::click())).on_hover_cursor(CursorIcon::PointingHand)
                                 .on_hover_text(crate::ui::phoneme_text::display(phones).as_ref())
                                 .clicked()
                             {

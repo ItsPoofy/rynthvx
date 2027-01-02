@@ -78,6 +78,7 @@ pub(super) fn clear(app: &mut App) {
 }
 
 pub(crate) fn delete(app: &mut App) {
+    if lanes::delete_related(app) { return; }
     if dynamics::active(app) { dynamics::delete(app); return; }
     if app.editor.track_focus {app.editor.delete_tracks();return;}
     if app.editor.group_focus{app.editor.delete_clipboard_groups();return;}
@@ -345,7 +346,7 @@ pub(super) fn create_anchor_points(app: &mut App) {
 }
 
 fn paste_position(app: &App, ctx: &Context, text: &str) -> i64 {
-    if app.preferences.editor.paste_position == crate::ui::settings::PastePosition::ScreenPosition {
+    if app.preferences.editor.paste_position_for(app.editor.current_track().is_instrument()) == crate::ui::settings::PastePosition::ScreenPosition {
         let copied = ctx.data(|data| data.get_temp::<(String, f64)>(Id::new("clipboard-screen-position")));
         if let Some((_, offset)) = copied.filter(|(source, _)| source == text) {
             let start = if app.editor.group_focus { app.view.arrangement.start } else { app.view.piano.start };

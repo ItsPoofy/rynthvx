@@ -9,7 +9,54 @@ pub struct LyricSelection {
     forward_notes: Vec<EntityId>,
 }
 
+pub(super) fn replace_lyric(note: &mut crate::model::Note, text: String) {
+    if note.lyrics != text {
+        note.lyrics = text;
+        if let Some(serde_json::Value::String(accent)) = note.extra.get_mut("accent") {
+            accent.clear();
+        }
+    }
+}
+
 impl Editor {
+    pub fn has_selected_vocal_notes(&self) -> bool {
+        !self.current_track().is_instrument() && self.has_selected_notes()
+    }
+
+    pub fn has_selected_notes(&self) -> bool {
+        if self.track_focus || self.group_focus || self.is_editing() || self.selected.is_empty()
+            || self.current_track().is_instrumental() {
+            return false;
+        }
+        self.active_ref().is_some_and(|r| self.notes().iter().any(|n|
+            self.selected.contains(&n.id) && r.note_range(n).is_some()))
+    }
+
+    pub fn can_shift_lyrics(&self, _right: bool) -> bool { self.has_selected_vocal_notes() }
+
+    pub fn shift_lyrics_with_neighbor(&mut self, right: bool) {
+        if !self.has_selected_vocal_notes() { return; }
+        let reference = self.active_ref().unwrap();
+        let mut order: Vec<_> = self.notes().iter().enumerate()
+            .filter(|(_, note)| reference.note_range(note).is_some())
+            .map(|(i, note)| (note.onset, note.id, i)).collect();
+        order.sort_unstable();
+        if !right { order.reverse(); }
+        let Some(edge) = order.iter().rposition(|&(_, id, _)| self.selected.contains(&id)) else { return; };
+        if let Some(&(_, id, _)) = order.get(edge + 1) {
+            self.selected.insert(id);
+        }
+        order.retain(|&(_, id, _)| self.selected.contains(&id));
+        self.begin(if right { "Shift Lyrics Right" } else { "Shift Lyrics Left" });
+        if let Some(group) = self.group_mut() {
+            let mut lyric = String::from("-");
+            for (_, _, index) in order {
+                std::mem::swap(&mut group.notes[index].lyrics, &mut lyric);
+            }
+        }
+        self.finish();
+    }
+
     pub fn lyric_selection(&self) -> Option<(LyricSelection, String)> {
         let reference = self.active_ref()?;
         let mut group_notes: Vec<_> = self
@@ -84,10 +131,7 @@ impl Editor {
                 if let Some(word) = lyrics.get(&note.id)
                     && note.lyrics != **word
                 {
-                    note.lyrics.clone_from(word);
-
-                    note.phonemes.clear();
-                    note.attributes.remove("phonemes");
+                    replace_lyric(note, (*word).clone());
                     changed += 1;
                 }
             }

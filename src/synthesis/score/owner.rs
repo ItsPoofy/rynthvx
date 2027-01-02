@@ -275,6 +275,7 @@ impl ExplicitScore {
 
                     pitch: if family != VoiceFamily::Sv1 {pitch} else {previous_pitch},
                     phones: vec![ScorePhone {
+                        model_bound: false,
                         dictionary: None,
                         separator:false,
                         vocoder_token:None,

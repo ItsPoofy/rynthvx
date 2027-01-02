@@ -82,7 +82,9 @@ fn requires_rvp(project: &Project) -> bool {
         || project.library.iter().chain(project.tracks.iter().map(|track| &track.main_group))
             .flat_map(|group| &group.notes).any(|note| note.attributes.contains_key("advancedDictionary")
                 || note.attributes.contains_key("advancedDictionaryPronunciation")
-                || note.attributes.contains_key("advancedDictionarySinging"))
+                || note.attributes.contains_key("advancedDictionarySinging")
+                || note.attributes.contains_key("advancedDictionaryAuto")
+                || note.attributes.contains_key("advancedDictionaryPhones"))
         || project.dictionaries.values().any(|dictionary| dictionary.target_model().is_some())
 }
 
@@ -139,8 +141,19 @@ fn decode_project(bytes: &[u8], path: &Path, format: ProjectFormat) -> Result<Lo
             return Err(crate::lformat!("Supported SVP versions: 113–{}. File version: {}.", SVP_VERSION, project.version));
         }
         ProjectFormat::Svp => {
+            if project.version <= sv1_migration::SV1_VERSION_MAX {
+                sv1_migration::normalize_database_alphabets(&mut project);
+            }
             if project.version < 203 { phoneme_migration::mark(&mut project); }
-            for track in &mut project.tracks { track.rocoflex = None; }
+            for track in &mut project.tracks {
+                track.rocoflex = None;
+                for reference in std::iter::once(&mut track.main_ref).chain(&mut track.groups) {
+                    // SV2 2.3.1, 0xa87fb0 uses the group offset for a negative start.
+                    if reference.blick_absolute_begin < 0 {
+                        reference.blick_absolute_begin = reference.blick_offset;
+                    }
+                }
+            }
             for dictionary in project.dictionaries.values_mut() { dictionary.model = None; }
         }
         ProjectFormat::Ixp|ProjectFormat::Tlp|ProjectFormat::Tlpx => {}
@@ -161,7 +174,7 @@ fn decode_project(bytes: &[u8], path: &Path, format: ProjectFormat) -> Result<Lo
             clip.path = base.parent().unwrap().join(&clip.path);
         }
     }
-    project.tracks.sort_by_key(|t| t.disp_order);
+    project.arrange_loaded_tracks();
     for group in project
         .library
         .iter_mut()
@@ -231,6 +244,7 @@ fn encode_project_bytes(
     } else if format == ProjectFormat::Ixp {
         instrument::encode(&ordered)?
     } else {
+        project.order_track_rows(&mut ordered.tracks, |t| t.id);
         serde_json::to_vec_pretty(&ordered).map_err(|e| e.to_string())?
     };
     if bytes.len() > 64 * 1024 * 1024 {
@@ -339,7 +353,7 @@ pub(crate) fn validate(p: &Project) -> Result<(), String> {
                     return bad("Invalid pitch-control-point pitch or identifier");
                 }
                 PitchControl::Curve(curve) if !curve.valid() => {
-                    return bad("A freehand pitch curve must contain at least two valid control points in ascending time order");
+                    return bad("Invalid pitch control value");
                 }
                 _ => {}
             }

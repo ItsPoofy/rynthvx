@@ -2,6 +2,8 @@ mod editing;
 mod geometry;
 mod commands;
 mod selection;
+mod range_selection;
+pub use range_selection::{selection_available, has_notes, select_all_parameters, select_note_parameters, delete_related, add_anchors};
 mod point_drag;
 pub use commands::*;
 pub use selection::ParameterSelection;

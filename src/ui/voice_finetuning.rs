@@ -94,7 +94,7 @@ fn draft_title(draft: &Draft, index: usize) -> String {
 
 fn text_field(ui: &mut Ui, label: &str, value: &mut String) {
     let title = ui.label(t(label));
-    ui.add(TextEdit::singleline(value).desired_width(130.0)).labelled_by(title.id);
+    ui.add(crate::ui::text_field(value).desired_width(130.0)).labelled_by(title.id);
     ui.end_row();
 }
 

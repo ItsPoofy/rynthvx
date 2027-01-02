@@ -10,6 +10,7 @@ pub use follow::follow_playhead;
 
 /// Keyboard and lane-icon column width (50 px).
 pub const GUTTER: f32 = 50.0;
+
 pub const ARRANGEMENT_GRID: f64 = 1.0;
 
 fn grid_step(view: &Viewport, step: f64) -> f64 {
@@ -46,11 +47,23 @@ pub fn reveal(view:&mut Viewport,width:f32,position:i64) {
     else if beat>view.start+visible {view.start=(beat-visible).max(view.min_start);}
 }
 
+fn wheel_distance(unit: MouseWheelUnit, delta: f32, page: f32, line: f32) -> f32 {
+    delta
+        * match unit {
+            MouseWheelUnit::Point => 1.0,
+            MouseWheelUnit::Line => line,
+            MouseWheelUnit::Page => page,
+        }
+}
+
+fn signed(reversed: bool, delta: f32) -> f32 {
+    if reversed { -delta } else { delta }
+}
+
 pub fn scroll(ui: &Ui, response: &Response, rect: Rect, view: &mut Viewport, zoom: std::ops::RangeInclusive<f32>, settings: &super::settings::EditorPreferences) -> f32 {
-    if !response.contains_pointer() { return 0.0; }
-    let delta = wheel_delta(ui, rect.height());
+    if !response.contains_pointer() || !ui.is_enabled() { return 0.0; }
     let pinch = pinch_delta(ui);
-    let (modifiers, pointer) = ui.input(|input| (input.modifiers, input.pointer.hover_pos()));
+    let pointer = ui.input(|input| input.pointer.hover_pos());
     if pinch.is_finite() && pinch > 0.0 && pinch != 1.0 {
         let x = pointer.map_or(rect.center().x, |pointer| pointer.x);
         let anchor = beat_at(rect, view, x);
@@ -59,23 +72,42 @@ pub fn scroll(ui: &Ui, response: &Response, rect: Rect, view: &mut Viewport, zoo
         view.start = (anchor - f64::from(x - rect.left()) / f64::from(view.beat_width)).max(view.min_start);
         return 0.0;
     }
-    if settings.horizontal_zoom.matches(modifiers) && delta.y != 0.0 {
-        let x = pointer.map_or(rect.center().x, |pointer| pointer.x);
-        let anchor = beat_at(rect, view, x);
-        let direction = if settings.horizontal_zoom_reversed { -1.0 } else { 1.0 };
-        view.beat_width = (view.beat_width * (delta.y * direction * 0.002).exp()).clamp(*zoom.start(), *zoom.end());
-        view.start = (anchor - f64::from(x - rect.left()) / f64::from(view.beat_width)).max(view.min_start);
-    } else if settings.two_dimensional_scroll && modifiers.is_none() && !settings.horizontal_navigation.matches(modifiers) {
-        let horizontal = if settings.horizontal_navigation_reversed { -delta.x } else { delta.x };
-        view.start = (view.start - f64::from(horizontal * settings.horizontal_scroll_speed) / f64::from(view.beat_width)).max(view.min_start);
-        return if settings.vertical_navigation_reversed { -delta.y } else { delta.y };
-    } else if settings.horizontal_navigation.matches(modifiers) || (delta.x != 0.0 && modifiers.is_none()) {
-        let direction = if settings.horizontal_navigation_reversed { -1.0 } else { 1.0 };
-        view.start = (view.start - f64::from((delta.x + delta.y) * direction * settings.horizontal_scroll_speed) / f64::from(view.beat_width)).max(view.min_start);
-    } else if settings.vertical_navigation.matches(modifiers) {
-        return if settings.vertical_navigation_reversed { -delta.y } else { delta.y };
-    }
-    0.0
+    ui.input(|i| {
+        let mut vertical = 0.0;
+        for event in &i.raw.events {
+            let Event::MouseWheel { unit, delta, modifiers, .. } = *event else { continue };
+            let dx = wheel_distance(unit, delta.x, rect.width(), rect.width() * 0.09375);
+            let dy = wheel_distance(unit, delta.y, rect.height(), 24.0);
+            let mut shift = dx;
+            match () {
+                () if settings.horizontal_zoom.matches(modifiers) && delta.y != 0. => {
+                    let x = i.pointer.hover_pos().map_or(rect.center().x, |p| p.x);
+                    let anchor = beat_at(rect, view, x);
+                    let factor = 1.0 + signed(settings.horizontal_zoom_reversed, dy) / 128.0;
+                    view.beat_width = (view.beat_width * factor).clamp(*zoom.start(), *zoom.end());
+                    view.start =
+                        (anchor - f64::from((x - rect.left()) / view.beat_width)).max(view.min_start);
+                    continue;
+                }
+                () if settings.horizontal_navigation.matches(modifiers) => {
+                    shift += wheel_distance(unit, delta.y, rect.width(), rect.width() * 0.09375);
+                }
+                () if settings.vertical_navigation.matches(modifiers) => {
+                    if settings.two_dimensional_scroll || dy.abs() >= dx.abs() {
+                        vertical += dy;
+                        if !settings.two_dimensional_scroll {
+                            shift = 0.0;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            view.start = (view.start
+                - f64::from(signed(settings.horizontal_navigation_reversed, shift) * settings.horizontal_scroll_speed / view.beat_width))
+            .max(view.min_start);
+        }
+        signed(settings.vertical_navigation_reversed, vertical)
+    })
 }
 
 pub fn pinch_delta(ui: &Ui) -> f32 {

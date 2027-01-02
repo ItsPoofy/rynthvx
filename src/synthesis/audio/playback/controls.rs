@@ -112,6 +112,7 @@ impl Controls {
 #[derive(Default)]
 pub(super) struct DeviceState {
     pub failure: AtomicU8,
+    pub started: AtomicBool,
     pub underruns: AtomicU64,
 }
 
@@ -119,11 +120,11 @@ impl DeviceState {
     pub fn error(&self) -> Option<AudioError> {
         let message = match self.failure.load(Ordering::Acquire) {
             0 => return None,
-            1 => "Output device disconnected or unavailable; recreate the player",
-            2 => "Output stream was invalidated; recreate the player",
+            1 => return Some(AudioError::OutputDisconnected),
+            2 => "Output stream was invalidated",
             3 => "Output configuration is unsupported",
             4 => "Audio output resources exhausted",
-            _ => "Audio backend reported a stream failure; recreate the player",
+            _ => "Audio backend reported a stream failure",
         };
         Some(AudioError::Device(message.into()))
     }

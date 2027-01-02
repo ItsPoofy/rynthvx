@@ -1,74 +1,87 @@
-use eframe::egui::{Context, FontData, FontDefinitions, FontFamily};
-use std::path::Path;
+use eframe::egui::{Context, FontData, FontDefinitions, FontFamily, epaint::text::VariationCoords};
 
-#[cfg(target_os = "linux")]
-mod linux;
-
-#[cfg(target_os = "macos")]
-mod macos;
-
-#[cfg(target_os = "windows")]
+#[cfg(windows)]
 mod windows;
 
-#[cfg(target_os = "macos")]
-use macos as platform;
-#[cfg(target_os = "windows")]
-use windows as platform;
-#[cfg(target_os = "linux")]
-use linux as platform;
+const FACES: &[(&str, &[u8])] = &[
+    (
+        "NotoSans",
+        include_bytes!("../../../assets/fonts/NotoSans.ttf"),
+    ),
+    (
+        "NotoSansCJK",
+        include_bytes!("../../../assets/fonts/NotoSansCJKjp-Regular.otf"),
+    ),
+    (
+        "NotoSansDevanagari",
+        include_bytes!("../../../assets/fonts/NotoSansDevanagari.ttf"),
+    ),
+    (
+        "NotoSansTamil",
+        include_bytes!("../../../assets/fonts/NotoSansTamil.ttf"),
+    ),
+    (
+        "NotoSansThai",
+        include_bytes!("../../../assets/fonts/NotoSansThai.ttf"),
+    ),
+    (
+        "NotoSansArabic",
+        include_bytes!("../../../assets/fonts/NotoSansArabic.ttf"),
+    ),
+    (
+        "NotoSansSymbols",
+        include_bytes!("../../../assets/fonts/NotoSansSymbols.ttf"),
+    ),
+    (
+        "NotoSansSymbols2",
+        include_bytes!("../../../assets/fonts/NotoSansSymbols2.ttf"),
+    ),
+];
 
-mod native;
-
-pub fn install(ctx: &Context) -> Result<(), String> {
-    let mut fonts = FontDefinitions::default();
-    let result = load(&mut fonts);
-
-    // Preserve the existing Settings face when the editor font is installed.
-    let mut proportional = fonts.families[&FontFamily::Proportional].clone();
-    if fonts.font_data.contains_key("NativeNoto") {
-        proportional.retain(|name| name != "NativeNoto");
-        proportional.insert(0, "NativeNoto".into());
-    }
-    fonts
-        .families
-        .insert(FontFamily::Name("Settings".into()), proportional);
-
-    let mut heading = fonts.families[&FontFamily::Proportional].clone();
-    if fonts.font_data.contains_key("PrimaryBold") {
-        heading.insert(0, "PrimaryBold".into());
-    }
-    fonts
-        .families
-        .insert(FontFamily::Name("Transport".into()), heading.clone());
-    fonts
-        .families
-        .insert(FontFamily::Name("SectionTitle".into()), heading);
-    ctx.set_fonts(fonts);
-    result
-}
-
-fn load(fonts: &mut FontDefinitions) -> Result<(), String> {
-    let language = crate::i18n::language().key();
-    let installed = native::load(fonts);
-    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
-    let system = platform::load(fonts, language);
-    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
-    let system: Result<Vec<String>, String> = Ok(Vec::new());
-    let mut chain = system.as_ref().ok().cloned().unwrap_or_default();
-    chain.extend(installed);
-    // Keep egui's actual configured families; bundled fonts can differ by build.
-    fonts.families.entry(FontFamily::Proportional).or_default().splice(0..0, chain.clone());
-    fonts.families.entry(FontFamily::Monospace).or_default().extend(chain);
+pub fn install(ctx: &Context) {
+    let mut fonts = FontDefinitions::empty();
+    let mut faces: Vec<_> = FACES
+        .iter()
+        .map(|&(name, data)| {
+            fonts
+                .font_data
+                .insert(name.into(), FontData::from_static(data).into());
+            name.into()
+        })
+        .collect();
     #[cfg(windows)]
-    for fallback in windows::script_fallbacks(fonts) {
-        for family in [FontFamily::Proportional, FontFamily::Monospace] {
-            fonts.families.entry(family).or_default().push(fallback.clone());
-        }
+    faces.extend(windows::script_fallbacks(&mut fonts));
+    fonts
+        .families
+        .insert(FontFamily::Proportional, faces.clone());
+    for name in ["Settings", "Instrument", "Shortcut"] {
+        fonts
+            .families
+            .insert(FontFamily::Name(name.into()), faces.clone());
     }
-    system.map(|_| ())
+    let mut heading = (*fonts.font_data["NotoSans"]).clone();
+    heading.tweak.coords = VariationCoords::new([(b"wght", 600.0)]);
+    fonts
+        .font_data
+        .insert("NotoSansSemibold".into(), heading.into());
+    let mut headings = faces.clone();
+    headings[0] = "NotoSansSemibold".into();
+    for name in ["SectionTitle", "Transport"] {
+        fonts
+            .families
+            .insert(FontFamily::Name(name.into()), headings.clone());
+    }
+    fonts.font_data.insert(
+        "NotoSansMono".into(),
+        FontData::from_static(include_bytes!("../../../assets/fonts/NotoSansMono.ttf")).into(),
+    );
+    faces.insert(0, "NotoSansMono".into());
+    fonts.families.insert(FontFamily::Monospace, faces);
+    ctx.set_fonts(fonts);
 }
 
-pub(super) fn read_font(path: &Path, index: u32) -> Result<FontData, String> {
+#[cfg(windows)]
+pub(super) fn read_font(path: &std::path::Path, index: u32) -> Result<FontData, String> {
     let bytes = std::fs::read(path)
         .map_err(|error| format!("Cannot load UI font {}: {error}", path.display()))?;
     Ok(FontData {

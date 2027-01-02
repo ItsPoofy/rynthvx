@@ -26,13 +26,14 @@ impl Support {
         let entry = app.synthesis.library.entry(&key).ok_or("No voice loaded")?;
         let inventory = app.voice_inventory().ok_or("No voice loaded")?;
         let configuration = inventory.configuration.as_ref().ok_or("No voice loaded")?;
-        let (directory, _) = super::resources(app)?;
+        let (directory, format) = super::resources(app)?;
         let stamp = super::resources::source_stamp(app)?;
         let conversion = app.synthesis.library.settings.converter_for(entry)?;
         let id = Id::new((
             "phoneme-support",
             &inventory.source_identity,
             &directory,
+            format,
             stamp,
             conversion,
         ));
@@ -43,7 +44,7 @@ impl Support {
             let voice = inventory.prepare().map_err(|error| error.to_string())?;
             voice.phoneme_model().map_err(|error| error.to_string())?;
             let frontend =
-                LyricFrontend::for_voice_with_conversion(&directory, configuration, conversion)
+                LyricFrontend::for_voice_source(&directory, configuration, format, conversion)
                     .map_err(|error| error.to_string())?;
             Ok(Self {
                 frontend: Arc::new(frontend),

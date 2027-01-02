@@ -42,9 +42,9 @@ pub(in crate::ui::instruments) fn show(app: &mut App, ui: &mut Ui) {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let icon = if app.preferences.instrument_articulation_grid {
-                    Icon::ViewDetailed
+                    Icon::ArticulationGrid
                 } else {
-                    Icon::ViewCompact
+                    Icon::ArticulationList
                 };
                 if ui
                     .add(
@@ -61,7 +61,7 @@ pub(in crate::ui::instruments) fn show(app: &mut App, ui: &mut Ui) {
                     .add_enabled(
                         super::super::smart::can_toggle(app),
                         IconButton::new(
-                            Icon::SmartArticulation,
+                            Icon::ArticulationSmart,
                             crate::i18n::t("Smart Articulations"),
                         )
                         .size(vec2(22.0, 24.0))

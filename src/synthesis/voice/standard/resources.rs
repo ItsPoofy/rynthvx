@@ -52,11 +52,10 @@ pub(super) fn resolve(bank: &Discovered) -> Result<StdResources> {
     } else {
         PhonemeVersion::R2Std
     };
-    let roots = settings
+    let roots = settings.require_voice_phonemes(&bank.id(), bank.family, bank.revision).ok().map(|(dir, _)| dir).into_iter().chain(settings
         .phoneme_data
         .get(version)
-        .map(Path::to_owned)
-        .into_iter()
+        .map(Path::to_owned))
         .chain(settings.phoneme_sources.iter().cloned())
         .chain(crate::synthesis::install::phonemes_folder().ok())
         .chain(settings.scan_roots().into_iter().map(|(_, path)| path))
@@ -156,7 +155,7 @@ pub(super) fn shared_pitch(
         });
     let model_folders = crate::synthesis::install::pronunciation_models_root()
         .into_iter()
-        .chain(crate::synthesis::advanced_dictionary::registry::sources().unwrap_or_default())
+        .chain(crate::synthesis::advanced_dictionary::registry::sources().unwrap_or_default().packs)
         .filter(|path| path.is_dir());
     let candidates = model_folders
         .map(|dir| dir.join("f0.dnni"))

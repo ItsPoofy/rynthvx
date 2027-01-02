@@ -112,6 +112,23 @@ impl Editor {
             }))
     }
 
+    fn advanced_note_ids(&self) -> BTreeSet<u64> {
+        self.pronunciation_selection().filter_map(|(track, reference, note)| {
+            self.project.note_advanced_language(track, reference, note).map(|_| note.id)
+        }).collect()
+    }
+
+    pub fn set_pronunciation_auto(&mut self, enabled: bool) {
+        let ids = self.advanced_note_ids();
+        if ids.is_empty() {return;}
+        self.begin("RNNI Language Adjustments");
+        let groups = self.project.library.iter_mut().chain(self.project.tracks.iter_mut().map(|t| &mut t.main_group));
+        for note in groups.flat_map(|g| &mut g.notes).filter(|note| ids.contains(&note.id)) {
+            note.attributes.insert("advancedDictionaryAuto".into(), enabled.into());
+        }
+        self.finish();
+    }
+
     pub fn set_selected_pronunciation_adjustments(&mut self, setting: Option<bool>) {
         let ids = if self.group_focus && !self.selected_groups.is_empty() {
             self.pronunciation_selection().map(|(_, _, n)| n.id).collect::<BTreeSet<_>>()

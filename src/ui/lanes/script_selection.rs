@@ -16,6 +16,7 @@ pub fn script_points(app:&App)->Value{
     }Value::Object(result)
 }
 pub fn set_script_points(app:&mut App,value:&Value)->Result<(),String>{
+    app.parameter_lane.related = None;
     let value=value.as_object().ok_or("Invalid automation selection")?;let mut points=BTreeMap::new();
     for(key,times)in value{
         let parameter=parameter(key).ok_or("Unknown selection parameter")?;

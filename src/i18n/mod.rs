@@ -8,6 +8,7 @@ use serde::Deserialize;
 
 #[derive(Deserialize)]
 struct Catalogue {
+    control_hints: BTreeMap<String, BTreeMap<String, String>>,
     keys: BTreeMap<String, String>,
     locales: BTreeMap<String, BTreeMap<String, String>>,
 }
@@ -24,9 +25,19 @@ pub fn language() -> Language {
 
 pub fn t(text:&str)->&str {
     let data=catalogue();let key=data.keys.get(text).map_or(text,String::as_str);
-    if let Some(value)=data.locales.get(language().key()).and_then(|m|m.get(key).or_else(||m.get(text))) {return value;}
-    if language().key()=="zh-cn" && data.keys.contains_key(text) {return text;}
-    key
+    [language(), Language(0)]
+        .into_iter()
+        .filter_map(|language| data.locales.get(language.key()))
+        .find_map(|locale| locale.get(key).or_else(|| locale.get(text)).filter(|value| !value.is_empty()))
+        .map_or(key, String::as_str)
+}
+pub fn control_hint(text:&str)->&str {
+    let tables = &catalogue().control_hints;
+    [language(), Language(0)]
+        .into_iter()
+        .filter_map(|language| tables.get(language.key()).and_then(|table| table.get(text)))
+        .find(|value| !value.is_empty())
+        .map_or(text, String::as_str)
 }
 pub fn format(source:&str,rendered:String)->String {
     let exact=t(&rendered);

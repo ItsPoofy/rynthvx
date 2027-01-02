@@ -35,6 +35,13 @@ impl Dropdown {
         }
     }
 
+    pub fn icon(mut self, icon: crate::ui::icons::Icon) -> Self {
+        self.combo = self
+            .combo
+            .icon(move |ui, rect, visuals, _| icon.paint(ui, rect, visuals.fg_stroke.color));
+        self
+    }
+
     pub fn width(mut self, width: f32) -> Self {
         self.combo = self.combo.width(width);
         self

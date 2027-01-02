@@ -8,9 +8,9 @@ pub(super) const ICON_SIZE: f32 = 20.0;
 
 pub(super) fn tool(ui: &Ui, button: Rect, color: Color32, tool: CurveTool) {
     let icon = match tool {
-        CurveTool::Point => Icon::CurvePoint,
-        CurveTool::Pencil => Icon::CurvePencil,
-        CurveTool::Line => Icon::CurveLine,
+        CurveTool::Point => Icon::GraphPoint,
+        CurveTool::Pencil => Icon::GraphPencil,
+        CurveTool::Line => Icon::GraphLine,
     };
     icon.paint(
         ui,
@@ -21,9 +21,9 @@ pub(super) fn tool(ui: &Ui, button: Rect, color: Color32, tool: CurveTool) {
 
 pub(super) fn interpolation(ui: &Ui, button: Rect, color: Color32, mode: &str) {
     let icon = match mode {
-        "linear" => Icon::InterpolationLinear,
-        "cosine" => Icon::InterpolationCosine,
-        _ => Icon::InterpolationCubic,
+        "linear" => Icon::GraphLinear,
+        "cosine" => Icon::GraphCosine,
+        _ => Icon::GraphCubic,
     };
     icon.paint(
         ui,

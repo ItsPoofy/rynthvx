@@ -29,6 +29,7 @@ pub(super) fn section(
             vec2(22.0 + galley.size().x, 26.0),
             Sense::click(),
         );
+        let response = response.on_hover_cursor(CursorIcon::PointingHand);
         let icon = Rect::from_center_size(pos2(rect.left() + 7.0, rect.center().y), Vec2::splat(12.0));
         let tint = if response.hovered() { TEXT() } else { MUTED() };
         if open { Icon::ChevronDown } else { Icon::ChevronRight }.paint(ui, icon, tint);

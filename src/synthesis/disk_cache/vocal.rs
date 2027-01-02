@@ -30,7 +30,7 @@ use std::{
 
 const MAGIC: &[u8; 4] = b"RVV1";
 // Bump when cached render behavior or the stored representation changes.
-const VOCAL_CACHE_VERSION: u32 = 22;
+const VOCAL_CACHE_VERSION: u32 = 23;
 
 #[derive(Debug)]
 pub(crate) enum VocalCacheHit {
@@ -142,6 +142,7 @@ struct CachedPhone {
     dictionary_timing: bool,
     #[serde(default)]
     dictionary_pitch: bool,
+    donor_symbol: Option<String>,
 }
 
 struct WriteJob {
@@ -324,6 +325,7 @@ fn load_file(
                 dictionary_fallback: p.dictionary_fallback,
                 dictionary_timing: p.dictionary_timing,
                 dictionary_pitch: p.dictionary_pitch,
+                donor_symbol: p.donor_symbol.as_deref().map(Into::into),
                 error: p.error.map(|e| Arc::from(e.as_str())),
                 predicted_activity: p.predicted_activity,
                 predicted_position: p.predicted_position,
@@ -462,6 +464,7 @@ pub(crate) fn enqueue_write(key: u64, input: &OwnerInput, clip: &RenderedClip) {
                 dictionary_fallback: p.dictionary_fallback,
                 dictionary_timing: p.dictionary_timing,
                 dictionary_pitch: p.dictionary_pitch,
+                donor_symbol: p.donor_symbol.as_deref().map(Into::into),
             })
             .collect(),
     };
@@ -582,6 +585,7 @@ mod tests {
                 dictionary_fallback: false,
                 dictionary_timing: false,
                 dictionary_pitch: false,
+                donor_symbol: None,
             }],
         };
 

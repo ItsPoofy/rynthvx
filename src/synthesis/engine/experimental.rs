@@ -118,20 +118,18 @@ pub fn synthesize(voice:&PreparedVoice,identity:Option<u64>,input:&OwnerInput,
                 }
                 other.automation.retain(|key,_|!key.starts_with("vocalMode"));
             }
-            let version=crate::synthesis::settings::PhonemeVersion::family(target_voice.family,
-                source.voice.database_id.starts_with("flat:"),source.voice.revision)
-                .ok_or_else(||VoiceError::new(crate::i18n::t("PHONEME_DATA_REQUIRED")))?;
-            let settings=crate::synthesis::settings::SynthesisSettings::load().map_err(VoiceError::new)?;
-            let conversion = settings.phone_conversion_for(target_voice.family, source.voice.revision)
+            let settings = crate::synthesis::settings::SynthesisSettings::load().map_err(VoiceError::new)?;
+            let id = &source.voice.database_id;
+            let revision = source.voice.revision;
+            let (directory, format) = settings.require_voice_phonemes(id, target_voice.family, revision)
                 .map_err(VoiceError::new)?;
-            let directory_version = settings.phoneme_version_for(target_voice.family, version);
-            let directory = settings.require_phoneme_directory(directory_version).map_err(VoiceError::new)?;
-            let mut frontend = if conversion.is_some() || directory_version == crate::synthesis::settings::PhonemeVersion::R3Ai2
-                && version.format() == crate::model::PhonemeFormat::Original {
+            let conversion = settings.conversion_for_voice(id, target_voice.family, revision)
+                .map_err(VoiceError::new)?;
+            let mut frontend = if settings.converts_phones(id, target_voice.family, revision) {
                 let converter = crate::synthesis::phone_conversion::PhoneConversion::discover(&directory, conversion)?;
                 LyricFrontend::with_conversion(&directory, &source.default_language, &source.supported_languages, converter)?
             } else {
-                LyricFrontend::with_format(&directory, &source.default_language, &source.supported_languages, version.format())?
+                LyricFrontend::with_format(&directory, &source.default_language, &source.supported_languages, format)?
             };
             frontend.set_dictionary_voice(&source.voice.database_id,&source.voice.revision.to_string());
             let mut target_phrase=crate::synthesis::score::prepare_owner_for_voice(&other,&frontend,target_voice)?;

@@ -205,6 +205,16 @@ fn edit_menu_items(app: &mut App, ui: &mut Ui, ctx: &Context) {
     if item(ui, crate::i18n::t("Select All"), "Ctrl+A", true) {
         edit::select_all(app);
     }
+    let available = super::lanes::selection_available(app);
+    if item(ui, crate::i18n::t("Select All Parameters"), &app.preferences.shortcuts.id_label("select-parameters"), available) {
+        super::lanes::select_all_parameters(app);
+    }
+    if item(ui, crate::i18n::t("Select Note Parameters"), &app.preferences.shortcuts.id_label("note-parameters"), available && super::lanes::has_notes(app)) {
+        super::lanes::select_note_parameters(app);
+    }
+    if item(ui, crate::i18n::t("Join Notes"), &app.preferences.shortcuts.id_label("join-notes"), edit::notes_selected(app) && app.editor.can_join_notes()) {
+        app.editor.join_notes();
+    }
     ui.checkbox(&mut app.preferences.sync_note_parameters, crate::i18n::t("Sync Parameters with Note Movement"));
     if item(ui, crate::i18n::t("Unselect"), "Esc", true) {
         edit::clear(app);
@@ -226,6 +236,8 @@ fn edit_menu_items(app: &mut App, ui: &mut Ui, ctx: &Context) {
 }
 
 fn view_menu_items(app: &mut App, ui: &mut Ui) {
+    ui.checkbox(&mut app.preferences.show_other_tracks, crate::i18n::t("Show Notes from Other Tracks"));
+    ui.menu_button(crate::i18n::t("Grid"), |ui| super::grid::choices(ui, &mut app.view));
     ui.checkbox(&mut app.show_time_tracks, crate::i18n::t("Show Tempo and Time Signature Tracks"));
     if ui
         .checkbox(&mut app.view.arrangement_collapsed, crate::i18n::t("Collapse Arrangement"))
@@ -366,6 +378,8 @@ fn auto_process_menu_items(app: &mut App, ui: &mut Ui) {
         app.detect_track_tempo(track_id, ui.ctx());
     }
 }
+mod additional;
+
 pub fn shortcuts(app: &mut App, ctx: &Context) {
     if app.editor.has_performance_edit() {
         return;
@@ -418,6 +432,7 @@ pub fn shortcuts(app: &mut App, ctx: &Context) {
         }
         return;
     }
+    if additional::dispatch(app, ctx) { return; }
     if command(Key::S, shift) {
         app.save_project(true);
     } else if command(Key::S, ctrl) {

@@ -74,15 +74,12 @@ fn gender(entry: &VoiceCatalogEntry) -> &str {
 
 pub(super) fn show(app: &App, ui: &mut Ui, state: &mut super::State) {
     let count = state.filters.count();
-    let button = ui.add(
-        Button::new(if count == 0 {
-            crate::i18n::t("Filter").to_owned()
-        } else {
-            crate::lformat!("Filter · {count}")
-        })
-        .min_size(vec2(76.0, 36.0))
-        .corner_radius(4),
-    );
+    let label = if count == 0 {
+        crate::i18n::t("Filter").to_owned()
+    } else {
+        crate::lformat!("Filter · {count}")
+    };
+    let button = crate::ui::resource_manager::filter_button(ui, &label, state.filter_open || count > 0);
     if button.clicked() {
         state.filter_open = !state.filter_open;
     }

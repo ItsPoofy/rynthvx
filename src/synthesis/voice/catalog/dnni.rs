@@ -74,40 +74,46 @@ pub(super) fn revision(
     };
     match resource::configuration(&entry.directory, &FormatContext::dnni_v3()) {
         Ok(configuration) => {
-            entry.configuration = Some(configuration.metadata);
-            entry.model_version = Some(configuration.model_version);
-            let family = if configuration.model_version == 1 {
-                VoiceFamily::Sv2Compatible
-            } else {
-                VoiceFamily::Sv2
-            };
-            entry.family = Some(family);
-            let missing = configuration.models.missing(configuration.model_version);
-            if configuration.version.parse::<VoiceRevision>().ok() != Some(version) {
-                entry.availability =
-                    VoiceAvailability::Unsupported("Voice configuration revision does not match its directory revision".to_owned());
-            } else if missing == ["Duration"] {
-                use crate::synthesis::duration_models;
-                let provider_installed = duration_models::module_path().is_ok();
-                let validation = if duration_models::has_shared_files()
-                    || (family == VoiceFamily::Sv2Compatible && provider_installed)
-                {
-                    super::super::VoiceInventory::duration_availability(&entry.directory)
-                } else {
-                    Err(super::super::VoiceError::new(duration_models::MISSING))
-                };
-                entry.availability = match validation {
-                    Ok(availability) => availability,
-                    Err(_) if configuration.model_version == 2 && provider_installed => {
-                        VoiceAvailability::IndependentTiming
+            match configuration.metadata {
+                Ok(metadata) => {
+                    let generation = metadata.model_version;
+                    let family = metadata.family;
+                    entry.configuration = Some(metadata);
+                    entry.model_version = Some(generation);
+                    entry.family = Some(family);
+                    let missing = configuration.models.missing(generation);
+                    if configuration.models.has_conflicting_generation(generation) {
+                        entry.availability = VoiceAvailability::IncompatibleModel(format!(
+                            "Voice model generation {generation} disagrees with the installed pitch or timbre model"
+                        ));
+                    } else if configuration.version.parse::<VoiceRevision>().ok() != Some(version) {
+                        entry.availability =
+                            VoiceAvailability::Unsupported("Voice configuration revision does not match its directory revision".to_owned());
+                    } else if missing == ["Duration"] {
+                        use crate::synthesis::duration_models;
+                        let provider_installed = duration_models::module_path().is_ok();
+                        let validation = if duration_models::has_shared_files()
+                            || (family == VoiceFamily::Sv2Compatible && provider_installed)
+                        {
+                            super::super::VoiceInventory::duration_availability(&entry.directory)
+                        } else {
+                            Err(super::super::VoiceError::new(duration_models::MISSING))
+                        };
+                        entry.availability = match validation {
+                            Ok(availability) => availability,
+                            Err(_) if generation == 2 && provider_installed => {
+                                VoiceAvailability::IndependentTiming
+                            }
+                            Err(error) => VoiceAvailability::Unsupported(error.to_string()),
+                        };
+                    } else if !missing.is_empty() {
+                        entry.availability = VoiceAvailability::Unsupported(format!(
+                            "Local {} model is missing; the installed files cannot synthesize on this device",
+                            missing.join("、")
+                        ));
                     }
-                    Err(error) => VoiceAvailability::Unsupported(error.to_string()),
-                };
-            } else if !missing.is_empty() {
-                entry.availability = VoiceAvailability::Unsupported(format!(
-                    "Local {} model is missing; the installed files cannot synthesize on this device",
-                    missing.join("、")
-                ));
+                }
+                Err(error) => entry.availability = error.into(),
             }
             entry.display_name = configuration.name;
             entry.vendor = configuration.vendor;
@@ -131,7 +137,7 @@ pub(super) fn revision(
             }
         }
         Err(error) => {
-            entry.availability = VoiceAvailability::Unsupported(error.to_string());
+            entry.availability = error.into();
         }
     }
     Some(entry)

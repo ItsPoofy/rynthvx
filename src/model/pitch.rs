@@ -33,7 +33,7 @@ impl PitchCurve {
     pub fn valid(&self) -> bool {
         self.pitch.is_finite()
             && valid_id(&self.id)
-            && self.points.len() >= 2
+            && !self.points.is_empty()
             && self.points.windows(2).all(|p| p[0].0 < p[1].0)
             && self.points.iter().all(|(time, pitch)| {
                 self.pos.checked_add(*time).is_some()

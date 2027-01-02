@@ -42,12 +42,16 @@ pub struct MidiImport {
 
 impl App {
     pub fn begin_midi_import(&mut self, mode: MidiImportMode, ctx: &Context) {
+        self.choose_project_import(Some(mode), ctx);
+    }
+
+    pub fn choose_project_import(&mut self, mode: Option<MidiImportMode>, ctx: &Context) {
         ui::piano::cancel_audition(self);
         ui::tempo_input::finish(self);
         self.commit_lyric();
         self.editor.finish();
         let Some(path) = rfd::FileDialog::new()
-            .set_title(crate::i18n::t("Import Project"))
+            .set_title(crate::i18n::t("Project Import Picker"))
             .add_filter(
                 crate::i18n::t("Vocal Project"),
                 rynthvx::project_import::EXTENSIONS,
@@ -56,7 +60,7 @@ impl App {
         else {
             return;
         };
-        self.import_project_path(path, mode, ctx);
+        if let Some(mode) = mode { self.import_project_path(path, mode, ctx); } else { self.dropped_project = Some(path); }
     }
 
     pub(super) fn import_project_path(

@@ -42,10 +42,14 @@ fn unavailable_at(
     if app.editor.current_track().is_instrument() {
         return (component == RetakeComponent::Duration).then(|| crate::i18n::t("Unavailable"));
     }
-    if matches!(component, RetakeComponent::Pitch | RetakeComponent::PitchAndTimbre)
-        && has_manual_notes(app, target)
+    if matches!(
+        component,
+        RetakeComponent::Pitch | RetakeComponent::PitchAndTimbre
+    ) && has_manual_notes(app, target)
     {
-        return Some(crate::i18n::t("Pitch retakes are unavailable in Manual mode"));
+        return Some(crate::i18n::t(
+            "Pitch retakes are unavailable in Manual mode",
+        ));
     }
     let reason = match voice_family(app, target) {
         Some(VoiceFamily::R1Std | VoiceFamily::R2Std) => {
@@ -83,9 +87,15 @@ fn has_manual_notes(app: &App, target: Target<'_>) -> bool {
         crate::model::Sv1NoteMode::from_note(note) == crate::model::Sv1NoteMode::Manual
     };
     match target {
-        Target::Selection => app.editor.notes().iter()
+        Target::Selection => app
+            .editor
+            .notes()
+            .iter()
             .any(|note| app.editor.selected.contains(&note.id) && manual(note)),
-        Target::Note { reference, id } => app.editor.project.group(&reference.group_id)
+        Target::Note { reference, id } => app
+            .editor
+            .project
+            .group(&reference.group_id)
             .is_some_and(|group| group.notes.iter().any(|note| note.id == id && manual(note))),
     }
 }
@@ -272,38 +282,81 @@ pub fn choices_at(app: &mut App, ui: &mut Ui, selection: &RetakeSelection, targe
     ui.separator();
     for take in &selection.takes {
         let active = selection.active_take_id == Some(take.id);
-        let text = format!("{} {}", if active { "✓" } else { "  " }, label(take.id));
-        if ui.selectable_label(active, text).clicked() {
+        let row = ui.selectable_label(active, format!("     {}", label(take.id)));
+        if active {
+            crate::ui::icons::Icon::TakeCheck.paint(
+                ui,
+                Rect::from_center_size(row.rect.left_center() + vec2(10., 0.), Vec2::splat(13.)),
+                ui.visuals().text_color(),
+            );
+        }
+        if row.clicked() {
             select_at(app, take.id, target);
             ui.close();
         }
     }
 }
 
-pub fn selector(app: &mut App, ui: &mut Ui, selection: &RetakeSelection) {
+pub fn selector(app: &mut App, ui: &mut Ui, selection: Option<&RetakeSelection>) {
     ui.horizontal(|ui| {
+        if selection.is_none() {
+            ui.disable();
+        }
         ui.spacing_mut().item_spacing.x = 3.0;
-        crate::ui::theme::dropdown("retake-choice")
+        use crate::ui::icons::{Icon, IconButton};
+        let instrument = app.editor.current_track().is_instrument();
+        let down = if instrument {
+            Icon::InstrumentTakeDown
+        } else {
+            Icon::VoiceTakeDown
+        };
+        let name = match selection {
+            Some(s) => s.active_take_id.map_or_else(|| crate::i18n::t("Multiple Takes").into(), label),
+            None => label(0),
+        };
+        let response = crate::ui::theme::dropdown("retake-choice")
+            .icon(down)
             .width((ui.available_width() - 50.0).max(30.0))
-            .selected_text(
-                selection
-                    .active_take_id
-                    .map_or_else(|| crate::i18n::t("Multiple Takes").into(), label),
-            )
-            .show_ui(ui, |ui| choices(app, ui, selection))
-            .response
-            .on_hover_text(crate::lformat!(
+            .selected_text(name)
+            .show_ui(ui, |ui| {
+                if let Some(selection) = selection {
+                    choices(app, ui, selection);
+                }
+            })
+            .response;
+        if let Some(selection) = selection {
+            response.on_hover_text(crate::lformat!(
                 "Switch takes for {} selected notes",
                 selection.note_count
             ));
-        for (direction, text, tip) in [
-            (-1, "‹", crate::i18n::t("Previous Take")),
-            (1, "›", crate::i18n::t("Next Take")),
+        }
+        for (direction, icon, tip) in [
+            (
+                -1,
+                if instrument {
+                    Icon::InstrumentTakePrevious
+                } else {
+                    Icon::InspectorPrevious
+                },
+                crate::i18n::t("Previous Take"),
+            ),
+            (
+                1,
+                if instrument {
+                    Icon::InstrumentTakeNext
+                } else {
+                    Icon::InspectorNext
+                },
+                crate::i18n::t("Next Take"),
+            ),
         ] {
             if ui
                 .add_enabled(
-                    selection.can_step(direction),
-                    Button::new(text).min_size(vec2(22.0, 28.0)),
+                    selection.is_some_and(|s| s.can_step(direction)),
+                    IconButton::new(icon, tip)
+                        .size(vec2(22.0, 28.0))
+                        .icon_size(14.)
+                        .framed(),
                 )
                 .on_hover_text(tip)
                 .clicked()

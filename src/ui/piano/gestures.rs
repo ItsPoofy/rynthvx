@@ -129,7 +129,6 @@ pub(super) fn start_gesture(
         } else {
             NoteDrag::Move
         };
-        app.editor.begin(crate::i18n::t("Move Notes"));
         let mut selected: Vec<_> = app
             .editor
             .notes()
@@ -138,6 +137,7 @@ pub(super) fn start_gesture(
             .cloned()
             .collect();
         let duplicating = modifiers.alt && !modifiers.command && matches!(kind, NoteDrag::Move);
+        app.editor.begin_note_drag(duplicating);
         let baseline_neighbors: Vec<_> = app
             .editor
             .notes()
@@ -149,9 +149,7 @@ pub(super) fn start_gesture(
             app.editor.group().map(|group|Box::new(crate::editor::note_movement::NoteMovement::capture(group,&selected,duplicating)))
         }else{None};
         if duplicating {
-            for n in &mut selected {
-                n.renew_identity();
-            }
+            crate::editor::note_links::renew(&mut selected);
             app.editor.selected = selected.iter().map(|n| n.id).collect();
             app.editor
                 .group_mut()
@@ -161,6 +159,7 @@ pub(super) fn start_gesture(
         }
         let (origin_beat, origin_pitch) = world_origin(rect, &app.view, origin);
         app.gesture = Some(Gesture::Notes {
+            pressed_pitch: note.pitch.saturating_add(reference.pitch_offset),
             origin_beat,
             origin_pitch,
             notes: selected,
@@ -182,9 +181,9 @@ pub(super) fn start_gesture(
         })
         .max(0);
         let default_dur = ticks(app.view.step());
-        if let Some(id) =
-            app.create_editor_note(at, default_dur, pitch_at(app, rect, origin.y))
-        {
+        let pitch = pitch_at(app, rect, origin.y);
+        if let Some(id) = app.create_editor_note(at, default_dur, pitch) {
+            super::keyboard::audition_edit(app, ui.ctx(), pitch, None);
             // Creation can select another group. Only its existing notes
             // belong to the baseline restored on each drag update.
             let baseline_neighbors: Vec<_> = app.editor.notes().iter()
@@ -251,6 +250,7 @@ pub(super) fn update_gesture(app: &mut App, ui: &Ui, rect: Rect) {
     };
     match &gesture {
         Gesture::Notes {
+            pressed_pitch,
             origin_beat,
             origin_pitch,
             notes,
@@ -281,6 +281,9 @@ pub(super) fn update_gesture(app: &mut App, ui: &Ui, rect: Rect) {
             let min_pitch = notes.iter().map(|n| n.pitch).min().unwrap_or(0);
             let max_pitch = notes.iter().map(|n| n.pitch).max().unwrap_or(127);
             pitch = pitch.clamp(-min_pitch, 127 - max_pitch);
+            if matches!(kind, NoteDrag::Move) {
+                super::keyboard::audition_edit(app, ui.ctx(), *pressed_pitch + pitch, Some(*pressed_pitch));
+            }
             let min_onset = notes.iter().map(|n| n.onset).min().unwrap_or(0);
 
             let shortest = notes.iter().map(|n| n.duration).min().unwrap_or(minimum);
@@ -338,10 +341,7 @@ pub(super) fn update_gesture(app: &mut App, ui: &Ui, rect: Rect) {
                     _ => {}
                 }
             }
-            if app.preferences.editor.play_note_tone && matches!(kind, NoteDrag::Move)
-                && let Some(first) = notes.first() {
-                super::keyboard::set_note(app, Some((first.pitch + pitch + reference.pitch_offset).clamp(0, 127) as u8));
-            }
+
         }
         Gesture::Create {
             origin_beat,

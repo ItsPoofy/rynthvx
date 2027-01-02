@@ -45,7 +45,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     if app.view.arrangement_collapsed {
                         Icon::ChevronRight
                     } else {
-                        Icon::ChevronDown
+                        Icon::ArrangementFold
                     },
                     crate::i18n::t("Expand / Collapse Arrangement"),
                 )
@@ -59,7 +59,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         super::section_title(ui, crate::i18n::t("Arrangement"), DragPayload::Arrangement);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let create = ui.add(
-                IconButton::new(Icon::Plus, crate::i18n::t("Create Track"))
+                IconButton::new(Icon::ArrangementAdd, crate::i18n::t("Create Track"))
                     .control_hint(hint("Add Tracks", "Click here to add a new track."))
                     .size(vec2(23.0, 24.0))
                     .icon_size(17.0),
@@ -67,15 +67,18 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             Popup::menu(&create).show(|ui| super::instrumental::create_menu(app, ui));
             if ui
                 .add(
-                    IconButton::new(Icon::TempoTracks, crate::i18n::t("Show / Hide Tempo and Time Signature Tracks"))
-                        .control_hint(hint(
-                            "Tempo/Signature Lanes",
-                            "Click here to show/hide the tempo and time signature lanes.",
-                        ))
-                        .size(vec2(24.0, 24.0))
-                        .icon_size(17.0)
-                        .selected(app.show_time_tracks)
-                        .background(PANEL()),
+                    IconButton::new(
+                        Icon::TempoTracks,
+                        crate::i18n::t("Show / Hide Tempo and Time Signature Tracks"),
+                    )
+                    .control_hint(hint(
+                        "Tempo/Signature Lanes",
+                        "Click here to show/hide the tempo and time signature lanes.",
+                    ))
+                    .size(vec2(24.0, 24.0))
+                    .icon_size(17.0)
+                    .selected(app.show_time_tracks)
+                    .background(PANEL()),
                 )
                 .clicked()
             {
@@ -96,11 +99,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     } else {
         0.0
     };
-    let body = Rect::from_min_max(
-        pos2(ruler.left(), header.bottom()),
-        rect.max,
-    );
-    super::scripts::set_viewport(ui.ctx(),"arrangement",body);
+    let body = Rect::from_min_max(pos2(ruler.left(), header.bottom()), rect.max);
+    super::scripts::set_viewport(ui.ctx(), "arrangement", body);
     let pan = app.view_pan.drag(
         ui,
         super::view_pan::Target::Arrangement,
@@ -120,14 +120,23 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         pan.y
     } else if ui.rect_contains_pointer(header_scroll) {
         let delta = wheel_delta(ui, header_scroll.height()).y;
-        let offset = ui.ctx().data(|d| d.get_temp::<f32>(scroll_id).unwrap_or_default());
+        let offset = ui
+            .ctx()
+            .data(|d| d.get_temp::<f32>(scroll_id).unwrap_or_default());
         if super::track_header::scroll_volume(app, ui, header_scroll, offset, delta) {
             0.0
         } else {
             delta
         }
     } else {
-        scroll(ui, &response, body, &mut app.view.arrangement,2.0..=100.0, &app.preferences.editor)
+        scroll(
+            ui,
+            &response,
+            body,
+            &mut app.view.arrangement,
+            2.0..=100.0,
+            &app.preferences.editor,
+        )
     };
     let viewport_height = (body.height() - time_height).max(0.0);
     let tracks_height = app.editor.project.tracks.len() as f32 * 56.0;
@@ -187,8 +196,12 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         ARRANGEMENT_GRID,
     );
     if app.show_time_tracks {
-        let time_rect = Rect::from_min_size(body.min, vec2(body.width(), time_height)).intersect(body);
-        for (index, text) in [crate::i18n::t("Signature"), crate::i18n::t("Tempo")].into_iter().enumerate() {
+        let time_rect =
+            Rect::from_min_size(body.min, vec2(body.width(), time_height)).intersect(body);
+        for (index, text) in [crate::i18n::t("Signature"), crate::i18n::t("Tempo")]
+            .into_iter()
+            .enumerate()
+        {
             let y = header.bottom() + index as f32 * super::time_tracks::ROW_HEIGHT;
             let row_band = Rect::from_min_size(
                 pos2(rect.left(), y),
@@ -217,10 +230,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         }
         super::time_tracks::show(app, ui, time_rect);
     }
-    let tracks_rect = Rect::from_min_max(
-        pos2(rect.left(), header.bottom() + time_height),
-        rect.max,
-    );
+    let tracks_rect =
+        Rect::from_min_max(pos2(rect.left(), header.bottom() + time_height), rect.max);
     if tracks_rect.is_positive() {
         super::arrangement_tracks::show(
             app,
@@ -232,7 +243,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     // Row dividers go on top of every row fill so none is half covered and they all read the same.
     let rows = if app.show_time_tracks { 2 } else { 0 };
     for row in 0..=rows {
-        divider(ui.painter(), rect.x_range(), header.bottom() + row as f32 * super::time_tracks::ROW_HEIGHT);
+        divider(
+            ui.painter(),
+            rect.x_range(),
+            header.bottom() + row as f32 * super::time_tracks::ROW_HEIGHT,
+        );
     }
     let viewport_hovered = ui.rect_contains_pointer(rect);
     let scrollbar_area = body;
@@ -261,7 +276,13 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         );
     }
     if let Some(position) = hover_position {
-        hover_playhead(ui,Rect::from_min_max(ruler.min,body.max),ruler.bottom(),&app.view.arrangement,position);
+        hover_playhead(
+            ui,
+            Rect::from_min_max(ruler.min, body.max),
+            ruler.bottom(),
+            &app.view.arrangement,
+            position,
+        );
     }
     playhead(
         ui,
@@ -270,7 +291,12 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         &app.view.arrangement,
         app.playhead_position(),
     );
-    super::rendering_hint::show(ui,body,app.synthesis.is_synthesizing(),app.editor.current_track().is_instrument());
+    super::rendering_hint::show(
+        ui,
+        body,
+        app.synthesis.is_synthesizing(),
+        app.editor.current_track().is_instrument(),
+    );
     // The scrollbar fills belong below the card/lane divider and panel outline.
     ui.painter()
         .vline(ruler.left(), rect.y_range(), Stroke::new(1.0, EDGE()));

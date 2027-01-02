@@ -57,12 +57,17 @@ pub(super) fn build<T: SizedSample + FromSample<f32>>(
     let mut piano = PianoSynth::new(config.sample_rate, piano);
     let mut loop_range = None;
     let mut cb = CallbackState::default();
+    let mut first_buffer = true;
     device.build_output_stream(
         config,
         move |output: &mut [T], _| {
             if state.failure.load(Ordering::Acquire) != 0 {
                 output.fill(T::EQUILIBRIUM);
                 return;
+            }
+            if first_buffer {
+                state.started.store(true, Ordering::Release);
+                first_buffer = false;
             }
             piano.begin_buffer();
 

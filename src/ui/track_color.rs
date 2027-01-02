@@ -39,7 +39,7 @@ pub fn foreground(color: Color32) -> Color32 {
     let luminance =
         0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) + 0.0722 * linear(color.b());
     if luminance > 0.20 {
-        Color32::from_rgb(35, 35, 37)
+        CANVAS()
     } else {
         Color32::from_gray(240)
     }

@@ -7,15 +7,28 @@ pub(super) struct PhoneTables {
 }
 
 impl PreparedTree {
+    pub(crate) fn descriptors(&self) -> Result<Option<&super::super::PhoneticMap>> {
+        self.descriptors.get_or_init(|| {
+            let root=self.node(self.root_index())?;
+            let Some(&index)=root.children.first() else {return Ok(None)};
+            let [map,_,_]=self.node(index)?.children.as_slice() else {return Ok(None)};
+            if self.node(*map)?.type_id!=super::super::PHONETIC_MAP_TYPE_ID { return Ok(None); }
+            super::super::PhoneticMap::parse(&self.resource_bytes(*map)?).map(Some)
+        }).as_ref().map(Option::as_ref).map_err(Clone::clone)
+    }
+
     pub fn legacy_phone_table(&self, language: &str) -> Result<bool> {
+        if self.descriptors()?.is_some() {return Ok(true);}
         Ok(self.language_phone_set(language)?.is_some_and(|(_, table)|table.name.ends_with("-phones")))
     }
 
     pub fn declared_phones(&self, language: &str) -> Result<&[String]> {
+        if let Some(map)=self.descriptors()? {return Ok(map.symbols(language));}
         Ok(self.language_phone_set(language)?.map_or(&[], |(_, table)| table.symbols.as_slice()))
     }
 
     pub fn native_phone_token(&self, language: &str, token: &str) -> Result<String> {
+        if let Some(map)=self.descriptors()? {return Ok(map.resolve(language,token)?.unified_symbol.to_owned());}
         self.language_phone_set(language)?.and_then(|(_, table)|table.lookup(token))
             .map(|phone|phone.symbol.to_owned())
             .ok_or_else(||VoiceError::new(format!("Model has no {language} phoneme {token}")))
@@ -68,6 +81,7 @@ impl PreparedTree {
     }
 
     pub fn resolve_phone_alphabet(&self, language: &str, token: &str, xsampa: bool) -> Result<ResolvedPhone<'_>> {
+        if let Some(map)=self.descriptors()? {return map.resolve(language,token);}
         if !xsampa {return self.resolve_phone(language,token);}
         let (language_index,table)=self.language_phone_set(language)?
             .ok_or_else(||VoiceError::new(format!("Model has no language conditioning for {language}")))?;
@@ -75,6 +89,7 @@ impl PreparedTree {
     }
 
     pub fn model_phone_token(&self, language: &str, system: &str, xsampa: &str) -> Result<String> {
+        if let Some(map)=self.descriptors()? {return map.model_token(language,system,xsampa);}
         let (_,table)=self.language_phone_set(language)?
             .ok_or_else(||VoiceError::new(format!("Model has no {language} phone table")))?;
         let token=super::super::resource_phone_token(system,xsampa);
@@ -85,6 +100,7 @@ impl PreparedTree {
     }
 
     pub fn resolve_phone(&self, language: &str, token: &str) -> Result<ResolvedPhone<'_>> {
+        if let Some(map)=self.descriptors()? {return map.resolve(language,token);}
         if super::super::resource_phone_symbol(token).is_some() {
             let (index,table)=self.language_phone_set(language)?.ok_or_else(||VoiceError::new(format!("Model has no {language} phone table")))?;
             return super::super::phones::resource::resolve(index,table,self.phone_set(self.phone_tables()?.unified),token);

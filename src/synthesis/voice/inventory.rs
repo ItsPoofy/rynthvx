@@ -26,6 +26,8 @@ use super::{
 #[derive(Serialize)]
 pub struct VoiceInventory {
     #[serde(skip)]
+    pub(crate) mandarin: Option<crate::synthesis::score::MandarinReadings>,
+    #[serde(skip)]
     pub(crate) standard:Option<super::standard::StdVoice>,
     pub database_id: String,
     pub directory: PathBuf,
@@ -101,11 +103,15 @@ pub struct TensorSummary {
 }
 
 impl VoiceInventory {
+    pub fn mandarin_tone(&self, text: &str) -> Option<u8> {
+        self.mandarin.as_ref()?.tone(text)
+    }
+
     fn from_prepared(path:&Path,configuration:VoiceConfiguration,voice:PreparedVoice)->Result<Self> {
         let ready=OnceLock::new();let _=ready.set(Ok(Arc::new(voice)));
         Ok(Self {standard:None,database_id:super::nofs::database_id(path)?.replacen("sv1:","flat:",1),directory:path.to_owned(),
             display_name:configuration.name.clone(),source_identity:source_identity(path),cache_identity:None,resource_count:0,graph_count:4,tensor_count:0,
-            files:Vec::new(),configuration:Some(configuration),_models:Vec::new(),preparation:ready,duration_model:None,vocoder_override:None})
+            files:Vec::new(),configuration:Some(configuration),_models:Vec::new(),preparation:ready,duration_model:None,mandarin:None,vocoder_override:None})
     }
     fn prepare_base(&self, configuration: &VoiceConfiguration) -> Result<PreparedVoice> {
         let files = self._models.iter().zip(&self.files)
@@ -216,7 +222,7 @@ impl VoiceInventory {
             return Ok(Self {database_id:standard.database_id.clone(),directory:standard.profile.clone(),
                 display_name:standard.configuration.name.clone(),source_identity:source_identity(&standard.profile),cache_identity:None,
                 resource_count:0,graph_count:0,tensor_count:0,files:Vec::new(),configuration:Some(standard.configuration.clone()),
-                _models:Vec::new(),preparation:OnceLock::new(),duration_model:None,vocoder_override:None,standard:Some(standard)});
+                _models:Vec::new(),preparation:OnceLock::new(),duration_model:None,mandarin:None,vocoder_override:None,standard:Some(standard)});
         }
         if super::flat::is_profile(directory) {
             let (voice,configuration)=super::flat::load(directory)?;
@@ -291,6 +297,7 @@ impl VoiceInventory {
             _models: Vec::new(),
             preparation: OnceLock::new(),
             duration_model: None,
+            mandarin: None,
             vocoder_override: None,
         };
         let mut file_failure = None;

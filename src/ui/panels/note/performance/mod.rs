@@ -1,7 +1,7 @@
 mod interaction;
 mod manual;
-mod singing;
 mod rap;
+mod singing;
 pub(crate) mod spread;
 mod widgets;
 
@@ -171,17 +171,44 @@ fn segments(ui: &mut Ui, id: &str, buttons: &[(&str, bool, Option<&str>)]) -> Op
     let mut clicked = None;
     for (index, &(label, active, disabled)) in buttons.iter().enumerate() {
         let left = rect.left() + width * index as f32;
-        let area = Rect::from_min_max(pos2(left, rect.top()), pos2(left + width, rect.bottom())).shrink(3.0);
+        let area = Rect::from_min_max(pos2(left, rect.top()), pos2(left + width, rect.bottom()))
+            .shrink(3.0);
         let mut child = ui.new_child(UiBuilder::new().max_rect(area));
-        if disabled.is_some() { child.disable(); }
+        if disabled.is_some() {
+            child.disable();
+        }
         let response = child.interact(area, ui.id().with((id, index)), Sense::click());
         if active || response.hovered() {
-            ui.painter().rect_filled(area, 3, if response.hovered() { BUTTON_HOVER() } else { BUTTON() });
+            ui.painter().rect_filled(
+                area,
+                3,
+                if response.hovered() {
+                    BUTTON_HOVER()
+                } else {
+                    BUTTON()
+                },
+            );
         }
-        let color = if disabled.is_some() { MUTED().gamma_multiply(0.5) } else if active { TEXT() } else { MUTED() };
-        ui.painter().text(area.center(), Align2::CENTER_CENTER, label, FontId::proportional(12.0), color);
-        if response.clicked() { clicked = Some(index); }
-        if let Some(reason) = disabled { response.on_disabled_hover_text(crate::i18n::t(reason)); }
+        let color = if disabled.is_some() {
+            MUTED().gamma_multiply(0.5)
+        } else if active {
+            TEXT()
+        } else {
+            MUTED()
+        };
+        ui.painter().text(
+            area.center(),
+            Align2::CENTER_CENTER,
+            label,
+            FontId::proportional(12.0),
+            color,
+        );
+        if response.clicked() {
+            clicked = Some(index);
+        }
+        if let Some(reason) = disabled {
+            response.on_disabled_hover_text(crate::i18n::t(reason));
+        }
     }
     clicked
 }
@@ -228,8 +255,8 @@ pub(super) fn expression(app: &mut App, ui: &mut Ui) {
             "Expression coordinates are not supported for this voice",
         ));
     }
-    ui.add_space(8.0);
     if selected.is_none_or(|selection| selection.mode != Some(NoteMode::Rap)) {
+        ui.add_space((16.0 - ui.spacing().item_spacing.y).max(0.0));
         vibrato(
             app,
             ui,
@@ -239,6 +266,7 @@ pub(super) fn expression(app: &mut App, ui: &mut Ui) {
     }
     if let Some(selection) = selected.filter(|selection| selection.mode != Some(NoteMode::Singing))
     {
+        ui.add_space((16.0 - ui.spacing().item_spacing.y).max(0.0));
         rap::show(app, ui, selection, enabled && rap_supported);
         if !rap_supported {
             ui.weak(crate::i18n::t("Rap mode is not supported for this voice"));
@@ -259,32 +287,42 @@ fn vibrato(app: &mut App, ui: &mut Ui, selection: Option<&PerformanceSelection>,
         .unwrap_or(NotePerformance::default().vibrato);
     let current = selection.and_then(|selection| selection.vibrato);
     let mixed = selection.is_some() && current.is_none();
-    let minimum = NotePerformance::VIBRATO_MIN;
-    let span = NotePerformance::VIBRATO_MAX - minimum;
-    let mut value = (current.unwrap_or(inherited) - minimum) / span;
-    let response = ui
+    let source = current.unwrap_or(inherited);
+    let output = ui
         .add_enabled_ui(enabled, |ui| {
-            widgets::labeled_slider(
-                ui,
+            crate::ui::slider::Slider::new(
+                ui.id().with(("vibrato", app.editor.reference)),
                 crate::i18n::t("Vibrato Modulation"),
-                if mixed {
+                source * 100.0,
+                NotePerformance::VIBRATO_MIN * 100.0,
+                NotePerformance::VIBRATO_MAX * 100.0,
+                inherited * 100.0,
+            )
+            .live()
+            .numeric(true)
+            .step(1.0)
+            .format(&|value| {
+                if mixed && value == source * 100.0 {
                     crate::i18n::t("Multiple Values").into()
                 } else {
-                    format!("{:.0}%", current.unwrap_or(inherited) * 100.0)
-                },
-                &mut value,
-                mixed,
-                (inherited - minimum) / span,
-            )
+                    format!("{value:.0}%")
+                }
+            })
+            .show(ui)
         })
         .inner;
+    let mut response = output.response;
+    if enabled && response.clicked() {
+        response.mark_changed();
+    }
+    let value = output.change.map_or(source, |change| change.value / 100.0);
     interaction::apply(
         app,
         ui.ctx(),
         &response,
         PerformanceParameter::Vibrato,
         |editor| {
-            editor.update_performance_vibrato(minimum + value * span);
+            editor.update_performance_vibrato(value);
         },
     );
 }

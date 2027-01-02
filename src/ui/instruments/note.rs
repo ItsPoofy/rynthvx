@@ -6,9 +6,7 @@ use crate::{
 use eframe::egui::*;
 
 mod cards;
-mod header;
 mod takes;
-pub(in crate::ui) use header::{HEIGHT as HEADER_HEIGHT, show as show_header};
 use cards::show as cards;
 pub fn show(app: &mut App, ui: &mut Ui) {
     super::section(ui, crate::i18n::t("AI Retakes"), |ui| {

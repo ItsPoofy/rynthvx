@@ -75,6 +75,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, entry: &VoiceCatalogEntry) {
         feedback::status(app, ui, &selection);
     }
     feedback::diagnostics(app, ui, entry);
+    super::super::dictionaries::choice(app, ui, &selection);
     if entry.family.is_some_and(|family| family.requires_identity()) {
         super::super::duration_model::show(app, ui, entry);
     }

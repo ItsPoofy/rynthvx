@@ -215,6 +215,7 @@ impl Drop for Job {
 #[derive(Default)]
 pub struct Instruments {
     pub catalog: Catalog,
+    pub catalog_revision: u64,
     pub scan_error: Option<String>,
     pub errors: BTreeMap<u64, String>,
     pub outputs: BTreeMap<u64, Output>,
@@ -301,7 +302,10 @@ impl Instruments {
         let name = track.main_ref.database.get("name")?.as_str()?;
         let revision = track.main_ref.database.get("version")?.as_str()?.parse().ok()?;
         let mut ids = self.catalog.entries.iter().filter(|entry| entry.name == name)
-            .map(|entry| &entry.selection.database_id);
+            .map(|entry| &entry.selection.database_id)
+            .chain(self.catalog.unavailable.iter()
+                .filter(|failure| failure.display_name.as_deref() == Some(name))
+                .map(|failure| &failure.selection.database_id));
         let database_id = ids.next()?;
         ids.all(|id| id == database_id).then(|| crate::model::InstrumentSelection {
             database_id: database_id.clone(), revision,
@@ -319,6 +323,9 @@ impl Instruments {
     }
     pub fn is_scanning(&self) -> bool {
         self.scan.is_some()
+    }
+    pub fn scan_finished(&self) -> bool {
+        self.scan_started && self.scan.is_none()
     }
     pub fn busy(&self) -> bool {
         !self.jobs.is_empty() || !self.requests.is_empty() || self.mixer.busy()
@@ -357,6 +364,7 @@ impl Instruments {
         self.scan_started = true;
         self.reset();
         self.catalog = Catalog::default();
+        self.catalog_revision = self.catalog_revision.wrapping_add(1);
         self.scan_error = None;
         let settings = self.settings.clone();
         let ctx = ctx.clone();
@@ -377,9 +385,9 @@ impl Instruments {
         let performance = settings.local_performance != self.settings.local_performance;
         if settings != self.settings {
             self.settings = settings;
-            if scan {
+            if scan || performance {
                 self.rescan(ctx);
-            } else if waveform || performance {
+            } else if waveform {
                 self.reset();
             }
         }
@@ -394,7 +402,10 @@ impl Instruments {
             self.scan = None;
             self.sync_needed = true;
             match result {
-                Ok(c) => self.catalog = c,
+                Ok(c) => {
+                    self.catalog = c;
+                    self.catalog_revision = self.catalog_revision.wrapping_add(1);
+                }
                 Err(e) => self.scan_error = Some(e),
             };
             changed = true;
@@ -1282,7 +1293,7 @@ impl Instruments {
                     if reference.mute
                         || !project
                             .group(&reference.group_id)
-                            .is_some_and(|g| g.notes.iter().any(|n| !n.muted()))
+                            .is_some_and(|g| g.notes.iter().any(|n| !n.muted() && reference.note_range(n).is_some()))
                     {
                         continue;
                     }
@@ -1341,8 +1352,8 @@ impl Instruments {
                         "score_start":project.time.seconds_at(onset),
                         "score_end":project.time.seconds_at(end),
                         "duration_ticks":n.duration,
-                        "linked_before":ends.contains(&n.onset),
-                        "linked_after":onsets.contains(&(n.onset+n.duration)),
+                        "linked_before":ends.contains(&onset),
+                        "linked_after":onsets.contains(&end),
                         "time_dispersion":n.attributes.get("cTimeDispersion").cloned().unwrap_or(json!(1.0)),
                         "pitch_dispersion":n.attributes.get("cPitchDispersion").cloned().unwrap_or(json!(0.0)),
                         "dynamic":n.attributes.get("dynamic").cloned().unwrap_or(json!(0.5)),
@@ -1370,7 +1381,7 @@ impl Instruments {
                 if !self.settings.can_render(&entry){
                     self.outputs.remove(&id);self.pending.remove(&id);self.requests.remove(&id);
                     let error = self.load_error(selected).unwrap_or_else(||
-                        "Instrument auxiliary model is not installed in the selected version directory".into());
+                        self.settings.unavailable_reason().into());
                     self.errors.insert(id, error);
                     continue;
                 }

@@ -219,7 +219,7 @@ impl Runtime {
         self.instruments.reset();
         self.morphs.reset();
         self.effects=Default::default();
-        self.audition_key(None);
+        self.playback.stop_auditions();
         self.clear_voices();
         self.instrumentals = super::instrumental::AudioLibrary::default();
         self.recordings = mixer::RecordingMix::default();
@@ -265,6 +265,9 @@ impl Runtime {
     }
     pub fn project_error(&self) -> Option<&str> {
         self.project_error.as_deref()
+    }
+    pub fn audition_note(&self, note: u8) {
+        self.playback.audition_note(note);
     }
     pub fn audition_key(&self, note: Option<u8>) {
         self.playback.audition_key(note);
@@ -339,6 +342,8 @@ impl Runtime {
     pub fn status(&self) -> &'static str {
         if let Some(failure) = self.failure_status() {
             failure
+        } else if self.waiting_for_output() {
+            "Waiting for audio output"
         } else if self.instruments.busy(){
             "Rendering Instrument"
         } else if !self.recordings.pending.is_empty() {

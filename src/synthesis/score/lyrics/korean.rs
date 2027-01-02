@@ -7,6 +7,7 @@ use std::path::Path;
 pub(super) struct Korean {
     phones: PhoneTable,
     legacy: bool,
+    joint: Option<super::joint::Joint>,
 }
 
 impl Korean {
@@ -60,6 +61,7 @@ impl Korean {
                 false,
             )?,
             legacy,
+            joint: (!legacy).then(|| super::joint::Joint::load(&directory.join("korean-jsm.data"))).flatten(),
         })
     }
 
@@ -67,7 +69,16 @@ impl Korean {
         let mut output = Vec::new();
         for word in lyrics.split_whitespace() {
             let mut syllables = if word.is_ascii() {
-                self.phones.segment(&word.to_lowercase())?
+                let word = word.to_lowercase();
+                match self.phones.segment(&word) {
+                    Ok(syllables) => syllables,
+                    Err(error) => {
+                        let Some(model) = &self.joint else { return Err(error); };
+                        model.approximate(&word).map_or_else(Vec::new, |phones|
+                            super::dictionary::split_nuclei(phones,
+                                &["a","eo","o","u","eu","e","ae","i"].map(str::to_owned)))
+                    }
+                }
             } else {
                 let parts = phonology::syllables(word).ok_or_else(|| unknown(word))?;
                 let parts = phonology::rewrite(parts);
@@ -95,7 +106,7 @@ impl Korean {
             output.extend(syllables);
         }
         if output.is_empty() {
-            return Err(unknown(lyrics));
+            return if self.joint.is_some() { Ok(vec![vec!["sil".into()]]) } else { Err(unknown(lyrics)) };
         }
         Ok(output)
     }

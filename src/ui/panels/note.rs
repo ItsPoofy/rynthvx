@@ -14,6 +14,7 @@ pub(crate) use performance::end_frame as end_performance_frame;
 
 #[derive(Clone, Default)]
 struct PhonemeDraft {
+    donors: Vec<Option<crate::model::DonorPhone>>,
     group: String,
     selection: Vec<u64>,
     reference: Option<u64>,
@@ -100,16 +101,6 @@ fn language(app: &mut App, ui: &mut Ui, notes: &[Note]) {
             Choice::Inherit => app.editor.set_note_language(None),
         }
     }
-    if !mixed || clicked {
-        let model = match &selected {
-            Choice::Model(id) => Some(id.as_str()),
-            Choice::Inherit => inherited_model.as_deref(),
-            _ => None,
-        };
-        if let Some(id) = model {
-            super::advanced_reading(app, ui, id);
-        }
-    }
     dialect::show(app, ui, notes, inherited);
 }
 
@@ -142,7 +133,7 @@ fn phonemes(app: &mut App, ui: &mut Ui) {
         if still_current && !app.editor.is_editing() {
             app.commit_lyric();
             app.editor
-                .set_note_phonemes(&draft.group, &draft.selection, &draft.text);
+                .set_note_phonemes(&draft.group, &draft.selection, &draft.text, &draft.donors);
         }
     }
     let notes: Vec<_> = app
@@ -159,6 +150,7 @@ fn phonemes(app: &mut App, ui: &mut Ui) {
         || draft.source != source
     {
         draft = PhonemeDraft {
+            donors: notes.first().and_then(|note| crate::model::phone_donors(&note.attributes, &note.phonemes)).unwrap_or_default(),
             group: app
                 .editor
                 .group()
@@ -179,6 +171,7 @@ fn phonemes(app: &mut App, ui: &mut Ui) {
     let mixed = draft.source.windows(2).any(|pair| pair[0] != pair[1]);
     ui.weak(crate::i18n::t("Phonemes"));
     let mut visible = crate::ui::phoneme_text::display(&draft.text).into_owned();
+    let candidate_key = crate::ui::phoneme_candidates::input(ui, id.with("input"), selection_changed);
     let output = TextEdit::singleline(&mut visible)
             .id(id.with("input"))
             .hint_text(if mixed { crate::i18n::t("Multiple Values") } else { crate::i18n::t("Auto") })
@@ -188,11 +181,15 @@ fn phonemes(app: &mut App, ui: &mut Ui) {
     let language=notes.first().and_then(|note|crate::ui::phoneme_candidates::language(app,note));
     let xsampa=crate::ui::phoneme_candidates::xsampa_enabled(app) && notes.first().is_some_and(|note|
         !note.has_legacy_phonemes() && note.attributes.get("phoneset").and_then(serde_json::Value::as_str)==Some("xsampa"));
-    crate::ui::phoneme_candidates::spell_check(app, ui, &output, &draft.text, language, xsampa);
-    let mut candidates=crate::ui::phoneme_candidates::show(app,ui,&output,&mut visible,language,xsampa);
+    let advanced = app.editor.active_ref().is_some_and(|reference| notes.iter().all(|note|
+        app.editor.project.note_advanced_language(app.editor.current_track(), reference, note).is_some()));
+    if !advanced {
+        crate::ui::phoneme_candidates::spell_check(app, ui, &output, &draft.text, language, xsampa);
+    }
+    let mut candidates=crate::ui::phoneme_candidates::show_with_key(app,ui,&output,&mut visible,&draft.text,language,xsampa,advanced.then_some(draft.donors.as_slice()),candidate_key);
     if output.response.changed() || candidates.changed {
         let caret=output.cursor_range.map_or(usize::MAX,|r|r.primary.index.into());
-        crate::ui::phoneme_text::update(&mut draft.text,&visible,caret,candidates.picked.take());
+        crate::ui::phoneme_text::update(&mut draft.text,&visible,caret,candidates.picked.take(),advanced.then_some(&mut draft.donors));
     }
     let response=(*output.response).clone();
     draft.dirty |= candidates.changed;
@@ -213,7 +210,7 @@ fn phonemes(app: &mut App, ui: &mut Ui) {
     {
         app.commit_lyric();
         app.editor
-            .set_note_phonemes(&draft.group, &draft.selection, &draft.text);
+            .set_note_phonemes(&draft.group, &draft.selection, &draft.text, &draft.donors);
         draft.dirty = false;
         response.surrender_focus();
     }

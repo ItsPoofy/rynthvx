@@ -1,33 +1,35 @@
 use crate::model::{Note, QUARTER};
 
 /// Extend selections into neighboring gaps without crossing other notes.
-pub(in crate::editor) fn selected(mut notes: Vec<(Note, bool)>) -> Vec<(i64, i64)> {
-    notes.sort_by_key(|(n, _)| n.onset);
+pub(in crate::editor) fn selected(notes: Vec<(Note, bool)>) -> Vec<(i64, i64)> {
+    selected_bounds(notes.into_iter().map(|(n, chosen)| (n.onset, n.onset.saturating_add(n.duration), chosen)).collect())
+}
+
+pub(in crate::editor) fn selected_bounds(mut notes: Vec<(i64, i64, bool)>) -> Vec<(i64, i64)> {
+    notes.sort_by_key(|&(begin, _, _)| begin);
     let midpoint = |a: i64, b: i64| ((i128::from(a) + i128::from(b)) / 2) as i64;
     let mut ranges: Vec<(i64, i64)> = Vec::new();
-    for (index, (note, chosen)) in notes.iter().enumerate() {
+    for (index, &(begin, end, chosen)) in notes.iter().enumerate() {
         if !chosen {
             continue;
         }
-        let end = note.onset.saturating_add(note.duration);
-        let mut left = note.onset;
+        let mut left = begin;
         let mut right = end;
         if index == 0 {
             left = left.saturating_sub(QUARTER / 2);
         } else {
-            let previous = &notes[index - 1].0;
-            let previous_end = previous.onset.saturating_add(previous.duration);
+            let previous_end = notes[index - 1].1;
             if previous_end < left {
                 left = left
                     .saturating_sub(QUARTER / 2)
                     .max(midpoint(previous_end, left));
             }
         }
-        if let Some((next, _)) = notes.get(index + 1) {
-            if end < next.onset {
+        if let Some(&(next, _, _)) = notes.get(index + 1) {
+            if end < next {
                 right = end
                     .saturating_add(QUARTER / 2)
-                    .min(midpoint(end, next.onset));
+                    .min(midpoint(end, next));
             }
         } else {
             right = end.saturating_add(QUARTER / 2);
@@ -41,17 +43,16 @@ pub(in crate::editor) fn selected(mut notes: Vec<(Note, bool)>) -> Vec<(i64, i64
         }
     }
     let mut protected: Vec<(i64, i64)> = Vec::new();
-    for (note, chosen) in &notes {
-        if *chosen {
+    for &(begin, end, chosen) in &notes {
+        if chosen {
             continue;
         }
-        let end = note.onset.saturating_add(note.duration);
         if let Some(last) = protected.last_mut()
-            && note.onset <= last.1
+            && begin <= last.1
         {
             last.1 = last.1.max(end);
         } else {
-            protected.push((note.onset, end));
+            protected.push((begin, end));
         }
     }
     let mut result = Vec::new();

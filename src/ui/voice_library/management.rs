@@ -2,8 +2,8 @@ mod cards;
 mod catalog;
 mod details;
 mod feedback;
-mod toolbar;
 mod filters;
+mod toolbar;
 
 use super::{error_label, paths, text};
 use crate::{app::App, ui::theme::*};
@@ -17,7 +17,10 @@ struct State {
     sort: Sort,
     filters: filters::Filters,
     filter_open: bool,
-    versions: BTreeMap<crate::synthesis::voice::VoiceProductKey, crate::synthesis::settings::VoiceSelection>,
+    versions: BTreeMap<
+        crate::synthesis::voice::VoiceProductKey,
+        crate::synthesis::settings::VoiceSelection,
+    >,
     expanded: Option<String>,
     root: Option<PathBuf>,
     sv1_root: Option<PathBuf>,
@@ -108,7 +111,10 @@ fn empty(app: &mut App, ui: &mut Ui, state: &mut State) {
                         .font(section_title_font())
                         .size(16.0),
                 );
-                if ui.button(crate::i18n::t("Clear Search and Filters")).clicked() {
+                if ui
+                    .button(crate::i18n::t("Clear Search and Filters"))
+                    .clicked()
+                {
                     state.query.clear();
                     state.filters = filters::Filters::default();
                 }
@@ -124,4 +130,32 @@ fn empty(app: &mut App, ui: &mut Ui, state: &mut State) {
                 });
             }
         });
+}
+
+pub(in crate::ui) fn artwork(
+    ui: &Ui,
+    rect: Rect,
+    entry: &crate::synthesis::voice::VoiceCatalogEntry,
+) {
+    super::artwork::paint(ui, rect, entry.icon.as_ref());
+}
+pub(in crate::ui) fn choose_phonemes(
+    app: &mut App,
+    version: crate::synthesis::settings::PhonemeVersion,
+) {
+    super::paths::choose_phoneme_data(app, version);
+}
+pub(in crate::ui) fn details(
+    app: &mut App,
+    ui: &mut Ui,
+    entry: &crate::synthesis::voice::VoiceCatalogEntry,
+) {
+    details::show(app, ui, entry);
+}
+pub(in crate::ui) fn request_removal(
+    app: &App,
+    ctx: &Context,
+    entry: &crate::synthesis::voice::VoiceCatalogEntry,
+) {
+    cards::request_removal(app, ctx, entry);
 }

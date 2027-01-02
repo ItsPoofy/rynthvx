@@ -6,7 +6,7 @@ pub fn status(app: &App) -> &'static str {
     if let Some(failure) = app.synthesis.failure_status() {
         return failure;
     }
-    if !app.editor.current_track().is_instrument() {
+    if app.synthesis.waiting_for_output() || !app.editor.current_track().is_instrument() {
         return app.synthesis.status();
     }
     let library = &app.synthesis.instruments;

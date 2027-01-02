@@ -98,6 +98,14 @@ pub enum ToolRailDock {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct ViewState {
+    #[serde(skip)]
+    pub center_pitch: Option<i32>,
+    #[serde(skip)]
+    pub piano_span: Option<f32>,
+    #[serde(skip)]
+    pub opening_note: Option<f64>,
+    #[serde(skip)]
+    pub sidebar_focus: bool,
     pub columns: Vec<Column>,
     #[serde(skip)]
     pub auto_hidden: std::collections::HashSet<Column>,
@@ -118,6 +126,8 @@ pub struct ViewState {
     pub top_pitch: f32,
     pub row_height: f32,
     pub grid: i32,
+    #[serde(default)]
+    pub auto_grid: bool,
     pub triplet: bool,
     pub snap: bool,
     pub scale: ScaleDisplay,
@@ -158,6 +168,8 @@ impl ViewState {
 impl Default for ViewState {
     fn default() -> Self {
         Self {
+            center_pitch: Some(60), piano_span: None, opening_note: None, sidebar_focus: false,
+            auto_grid: false,
             columns: vec![Column::Editor],
             auto_hidden: Default::default(),
             focused_panel: None,
@@ -227,7 +239,12 @@ impl ViewState {
         }
     }
     pub fn step(&self) -> f64 {
-        4.0 / self.grid as f64 * if self.triplet { 2.0 / 3.0 } else { 1.0 }
+        if self.auto_grid {
+            let levels=(f64::from(self.piano.beat_width)/8.).log2().floor().clamp(0.,5.) as i32;
+            2f64.powi(-levels)
+        } else {
+            4. / self.grid as f64 * if self.triplet { 2. / 3. } else { 1. }
+        }
     }
     pub fn snap_beat(&self, beat: f64) -> f64 {
         if self.snap {

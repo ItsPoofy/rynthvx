@@ -1,4 +1,4 @@
-use super::{VoiceAvailability, VoiceCatalog, VoiceCatalogEntry, VoiceRevision};
+use super::{VoiceCatalog, VoiceCatalogEntry, VoiceRevision};
 use crate::{model::effective_singer_database, synthesis::settings::VoiceSelection};
 use serde_json::Value;
 
@@ -41,6 +41,17 @@ impl VoiceCatalog {
         track: &Value,
         instance: &Value,
     ) -> Result<Option<VoiceSelection>, String> {
+        let Some(entry) = self.assigned_entry(track, instance)? else { return Ok(None) };
+        if let Some(reason) = entry.availability.reason() {
+            return Err(format!(
+                "歌声 {}（版本 {}）不可用：{reason}",
+                entry.display_name, entry.revision,
+            ));
+        }
+        Ok(Some(entry.selection()))
+    }
+
+    pub fn assigned_entry(&self, track: &Value, instance: &Value) -> Result<Option<&VoiceCatalogEntry>, String> {
         let selected = effective_singer_database(track, instance);
         let database = selected
             .as_object()
@@ -92,12 +103,6 @@ impl VoiceCatalog {
                 }
             )
         })?;
-        if let VoiceAvailability::Unsupported(reason) = &entry.availability {
-            return Err(format!(
-                "Voice {} (revision {}) is unavailable: {reason}",
-                entry.display_name, entry.revision,
-            ));
-        }
-        Ok(Some(entry.selection()))
+        Ok(Some(entry))
     }
 }

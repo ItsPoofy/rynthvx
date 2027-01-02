@@ -43,6 +43,11 @@ pub(super) fn interaction(
         return;
     }
     let instrument = app.editor.current_track().is_instrument();
+    if response.hovered() && lane.tool == CurveTool::Pencil {
+        if instrument && app.piano_tool.erasing() || ui.input(|i| i.pointer.secondary_down()) {
+            crate::ui::edit_cursor::Tool::Eraser.show(ui.ctx());
+        } else { crate::ui::edit_cursor::Tool::Pencil.show(ui.ctx()); }
+    }
     let press = if lane.tool == CurveTool::Pencil {
         crate::ui::graph_surface::pencil_press(ui, response, clip)
     } else {

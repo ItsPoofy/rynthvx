@@ -1,5 +1,5 @@
 const __articulations=['Staccato','Tenuto','Accent','Slur','Portamento','Tremolo','Breath','Harmonics','Scoop','Doit','Fall','Open','Stopped','Straight','Cup','Stem','Senza Sordino','Con Sordino','Arco','C. Legno','Pizz.','Bridge','Center','Fingerb.','Trill Major','Trill Minor'];
-const __scales=['Major','NaturalMinor','HarmonicMinor','MelodicMinor','MajorPentatonic','MinorPentatonic','MajorBlues','MinorBlues','Dorian','Phrygian','Lydian','Mixolydian','Locrian','WholeTone','Octatonic'];
+const __scales=['Major','NaturalMinor','HarmonicMinor','MelodicMinor','MajorPentatonic','MinorPentatonic','MajorBlues','MinorBlues','Dorian','Phrygian','Lydian','Mixolydian','Locrian','WholeTone','Octatonic','PhrygianDominant','HungarianMinor','BebopDominant','MajorBebop','Hirajoshi','Insen'];
 const __scaleNotes=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 function __instrumentObject(o){
   for(let p=o;p;p=p.parent)if(p instanceof Track)return !!p.data.instrument;

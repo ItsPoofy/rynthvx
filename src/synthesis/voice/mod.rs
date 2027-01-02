@@ -3,6 +3,7 @@ pub(crate) mod cache_identity;
 mod catalog;
 pub(crate) use catalog::bank_id;
 pub(crate) use catalog::metadata::MetadataIndex;
+pub(crate) use catalog::names::installed as installed_names;
 mod config;
 pub(crate) mod r3_config;
 mod duration_frontend;
@@ -61,20 +62,31 @@ use std::{fmt, ops::Range};
 #[derive(Clone, Debug)]
 pub struct VoiceError {
     message: String,
-    session_decryption_exhausted: bool,
+    kind: ErrorKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ErrorKind {
+    Other,
+    IncompatibleModel,
+    SessionDecryptionExhausted,
 }
 
 impl VoiceError {
     pub(crate) fn new(message: impl Into<String>) -> Self {
-        Self { message: message.into(), session_decryption_exhausted: false }
+        Self { message: message.into(), kind: ErrorKind::Other }
+    }
+
+    fn incompatible_model(message: impl Into<String>) -> Self {
+        Self { message: message.into(), kind: ErrorKind::IncompatibleModel }
     }
 
     pub fn is_session_decryption_exhausted(&self) -> bool {
-        self.session_decryption_exhausted
+        self.kind == ErrorKind::SessionDecryptionExhausted
     }
 
     pub(crate) fn decryption_exhausted() -> Self {
-        Self { message: "Could not decrypt the selected session: all automatic decryption methods failed.".into(), session_decryption_exhausted: true }
+        Self { message: "Could not decrypt the selected session: all automatic decryption methods failed.".into(), kind: ErrorKind::SessionDecryptionExhausted }
     }
 
     pub(crate) fn with_context(mut self, context: &str) -> Self {

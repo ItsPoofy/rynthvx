@@ -15,7 +15,7 @@ impl Discovered {
     fn configuration(&self)->VoiceConfiguration {
         VoiceConfiguration::standard(self.family,self.name.clone(),self.version.clone(),self.vendor.clone(),self.language.clone())
     }
-    fn id(&self)->String {
+    pub(super) fn id(&self)->String {
         let identity=if self.family==VoiceFamily::R2Std{self.path.parent().unwrap_or(&self.path)}else{&self.path};
         let path=identity.to_string_lossy();
         let normalized=if cfg!(windows){path.to_uppercase()}else{path.into_owned()};

@@ -51,7 +51,7 @@ pub(super) fn show(app: &mut App, ctx: &Context, id: Id, tip: Tip, open: &mut bo
                     });
                     ui.add(Label::new(crate::i18n::t(tip.body())).wrap());
                     if matches!(tip, Tip::RenderFailure) {
-                        open_render = ui.link(crate::i18n::t("Open Render tab")).clicked();
+                        open_render = crate::ui::theme::action_link(ui, crate::i18n::t("Open Render tab")).clicked();
                     }
                     if matches!(tip, Tip::RenderFailure) {
                         ui.add_space(4.0);

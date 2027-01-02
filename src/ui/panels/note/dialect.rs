@@ -21,7 +21,6 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, notes: &[Note], inherited: Option
     let mixed = notes.iter().any(|note| VietnameseDialect::of(&note.attributes) != original);
     let mut selected = original;
     let label = if mixed { crate::i18n::t("Multiple Values") } else { crate::i18n::t(original.label()) };
-    ui.add_space(6.0);
     ui.label(crate::i18n::t("Dialect"));
     let mut clicked = false;
     crate::ui::theme::dropdown("note-vietnamese-dialect")

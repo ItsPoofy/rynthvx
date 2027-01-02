@@ -35,6 +35,7 @@ pub(super) fn materialize(
                 else { frontend.display_token(language, &token, false, tree)? };
             let stored=global.unwrap_or(&token);
             phones.push(ScorePhone {
+                model_bound: false,
                 dictionary: None,
                 separator:false,
                 xsampa:global.is_some(),

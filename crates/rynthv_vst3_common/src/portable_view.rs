@@ -1,7 +1,7 @@
 use crate::session::PluginSession;
 use egui_baseview::{
     EguiWindow, EguiWindowSettings, Frame,
-    baseview::{HandlerError, Window, dpi::LogicalSize},
+    baseview::{HandlerError, Window, dpi::NativeSize},
 };
 use raw_window_handle::{RawWindowHandle, WindowHandle};
 use rynthvx::{
@@ -182,7 +182,8 @@ impl IPlugViewTrait for PluginPlugView {
         let (w, h) = self.size.get();
         let settings = EguiWindowSettings::new()
             .with_parent(&handle)
-            .with_size(LogicalSize::new(w as f32, h as f32));
+            // ViewRect uses physical pixels on X11 and logical points on NSView.
+            .with_size(NativeSize::new(w, h));
         match EguiWindow::create(settings, Editor(self.session.clone(), self.resize.clone())) {
             Ok(window) => {
                 // The X11 child must be mapped before the host can display it.
@@ -252,7 +253,7 @@ impl IPlugViewTrait for PluginPlugView {
         };
         let (w, h) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
         if let Some(window) = self.window.borrow().as_ref()
-            && window.resize(LogicalSize::new(w as f32, h as f32)).is_err()
+            && window.resize(NativeSize::new(w, h)).is_err()
         {
             return kResultFalse;
         }

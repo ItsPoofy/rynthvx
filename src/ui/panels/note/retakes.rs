@@ -13,21 +13,14 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     if let Some(component) = clicked {
         retakes::create(app, component);
     }
-    ui.add_space(8.0);
+    ui.add_space((12.0 - ui.spacing().item_spacing.y).max(0.0));
     match app.editor.retake_selection() {
-        Ok(Some(selection)) => retakes::selector(app, ui, &selection),
-        Ok(None) => {
-            ui.add_enabled(
-                false,
-                Button::new(crate::i18n::t("Default Take")).min_size(vec2(ui.available_width(), 28.0)),
-            );
-        }
+        Ok(selection) => retakes::selector(app, ui, selection.as_ref()),
         Err(error) => {
             ui.weak(crate::i18n::message(&error));
         }
     }
     if let Some(reason) = reason {
-        ui.add_space(6.0);
         ui.weak(crate::i18n::message(reason));
     }
 }

@@ -207,7 +207,7 @@ pub(crate) fn dialog(app: &mut App, ctx: &Context) {
                     ui.label(t("RynthVX is up to date."));
                 }
                 let url = format!("{}/tag/v{}", release::REPO, update.version);
-                if ui.link(t("Release notes")).clicked() {
+                if crate::ui::theme::action_link(ui, t("Release notes")).clicked() {
                     if let Err(error) = open::that_detached(&url) {
                         app.error = Some(error.to_string());
                     }
@@ -281,7 +281,7 @@ pub(crate) fn dialog(app: &mut App, ctx: &Context) {
                 });
             } else if let Some(message) = &updater.message {
                 ui.label(message);
-                if ui.link(t("Release notes")).clicked() {
+                if crate::ui::theme::action_link(ui, t("Release notes")).clicked() {
                     if let Err(error) = open::that_detached(release::REPO) {
                         app.error = Some(error.to_string());
                     }

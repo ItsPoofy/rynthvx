@@ -80,6 +80,9 @@ fn options(app: &mut App, ui: &mut Ui, settings: &mut InstrumentSettings) {
                 Err(error) => app.error = Some(error),
             }
         }
+        if settings.room_pack.is_some() && ui.button(t("Reset")).clicked() {
+            settings.room_pack = None;
+        }
         if let Some(path) = settings.room_pack() {
             ui.add(Label::new(path.file_name().unwrap_or_default().to_string_lossy()).truncate())
                 .on_hover_text(path.display().to_string());

@@ -105,7 +105,7 @@ impl Runtime {
                     .ok_or(crate::i18n::t("PHONEME_DATA_REQUIRED"))?;
                 worker::Worker::spawn(
                     entry.directory.clone(),
-                    dictionaries,
+                    (dictionaries, self.library.settings.phoneme_source(entry).ok_or("Missing phoneme source")?.format()),
                     self.library.settings.converter_for(entry)?.map(ToOwned::to_owned),
                     self.library.settings.duration_key_override_for(&key),
                     self.library.settings.duration_model_for(&key).cloned(),

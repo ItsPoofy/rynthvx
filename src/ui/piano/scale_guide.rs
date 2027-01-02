@@ -8,7 +8,6 @@ use crate::{
     },
 };
 use eframe::egui::*;
-use serde_json::Value;
 
 pub(super) fn toggle(app: &mut App, ui: &mut Ui) {
     if ui
@@ -35,12 +34,10 @@ pub(super) fn effective(app: &App) -> ScaleGuide {
         .and_then(|group| group.extra.get("musicalScale"));
     let tonic = raw
         .and_then(|value| value.get("root"))
-        .and_then(Value::as_str)
-        .and_then(Tonic::from_native);
+        .map_or(Some(Tonic::C), |v| v.as_str().and_then(Tonic::from_native));
     let scale = raw
         .and_then(|value| value.get("type"))
-        .and_then(Value::as_str)
-        .and_then(Scale::from_native);
+        .map_or(Some(Scale::Major), |v| v.as_str().and_then(Scale::from_native));
     match (tonic, scale) {
         (Some(tonic), Some(scale)) => ScaleGuide {
             enabled: app.view.scale.enabled,

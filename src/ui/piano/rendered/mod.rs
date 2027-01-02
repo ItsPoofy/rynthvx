@@ -84,7 +84,17 @@ fn paint_pitch(
         {
             let painter = painter(ui, canvas, app, &piece.range);
             if painter.clip_rect().is_positive() {
-                draw_piece(app, &painter, canvas, group, &piece.snapshot);
+                let tempo = &piece.snapshot.input.tempo;
+                let clip = painter.clip_rect();
+                let from = seconds_at_x(app, tempo, canvas, clip.left());
+                let until = seconds_at_x(app, tempo, canvas, clip.right());
+                for span in group.pitch_windows.visible(from, until) {
+                    let left = x_at_seconds(app, tempo, canvas, span.start);
+                    let right = x_at_seconds(app, tempo, canvas, span.end);
+                    let bounds = Rect::from_min_max(pos2(left, clip.top()), pos2(right, clip.bottom()));
+                    let clipped = painter.with_clip_rect(bounds.intersect(clip));
+                    draw_piece(app, &clipped, canvas, group, &piece.snapshot);
+                }
             }
         }
     }

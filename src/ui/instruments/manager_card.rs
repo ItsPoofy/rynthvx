@@ -186,7 +186,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, entry: &Entry, state: &mut State)
                 if !available {
                     resource_manager::error_label(ui, crate::i18n::t("Failed to prepare synthesis"));
                     ui.collapsing(crate::i18n::t("Show Error Details"), |ui| {
-                        resource_manager::error_label(ui, "Instrument auxiliary model is not installed in the selected version directory");
+                        resource_manager::error_label(ui, app.synthesis.library.settings.instruments.unavailable_reason());
                     });
                 }
                 ui.label(crate::i18n::t("Instrument Resources"))

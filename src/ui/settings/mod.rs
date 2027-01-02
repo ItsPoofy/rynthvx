@@ -1,26 +1,28 @@
 mod editor;
+
 pub use editor::{
-    EditorPreferences, EraseBehavior, GroupPaste, ImportCleanupHandling, PastePosition, WheelModifier,
+    EditorPreferences, EraseBehavior, GroupPaste, ImportCleanupHandling, PastePosition,
+    WheelModifier,
 };
 pub mod appearance;
 mod audio;
 mod checkbox;
-mod pages;
+mod diagnostics;
 mod executables;
 mod experiments;
-mod diagnostics;
-mod override_controls;
-mod vocoder;
-mod waveform;
-mod preferences;
 mod graphics;
+mod heading;
+mod help;
+mod override_controls;
+mod pages;
+mod preferences;
 mod recording;
 mod resources;
-mod shortcuts;
 mod search;
-mod heading;
+mod shortcuts;
+mod vocoder;
+mod waveform;
 mod widgets;
-mod help;
 
 use crate::{
     app::App,
@@ -30,12 +32,12 @@ use crate::{
         theme::*,
     },
 };
-use eframe::egui::*;
 pub use appearance::Appearance;
-pub use preferences::Preferences;
-pub use graphics::{GraphicsBackend, GraphicsInfo};
 pub(crate) use audio::device_rows;
+use eframe::egui::*;
+pub use graphics::{GraphicsBackend, GraphicsInfo};
 pub(crate) use pages::{default_track_row, language_row, scaling_row};
+pub use preferences::Preferences;
 
 fn settings_font(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("Settings".into()))
@@ -89,7 +91,16 @@ const PAGE_ID: &str = "settings-page";
 
 /// Opens Settings on the Resources page.
 pub fn open_resources(app: &mut App, ctx: &Context) {
-    ctx.data_mut(|data| data.insert_temp(Id::new(PAGE_ID), Page::Resources));
+    open_resource_tab(app, ctx, false);
+}
+
+pub(crate) fn open_resource_tab(app: &mut App, ctx: &Context, instruments: bool) {
+    let id = Id::new(PAGE_ID);
+    ctx.data_mut(|data| {
+        data.insert_temp(id, Page::Resources);
+        data.remove::<String>(id.with("search"));
+    });
+    resources::select_tab(ctx, instruments);
     app.settings = true;
 }
 
@@ -242,10 +253,14 @@ const NAV_HEIGHT: f32 = 32.0;
 const NAV_RADIUS: u8 = 4;
 
 fn navigation(ui: &mut Ui, page: Page, selected: bool) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), NAV_HEIGHT), Sense::click());
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), NAV_HEIGHT), Sense::click());
     if selected || response.hovered() {
-        ui.painter()
-            .rect_filled(rect, NAV_RADIUS, if selected { BUTTON_ACTIVE() } else { BUTTON() });
+        ui.painter().rect_filled(
+            rect,
+            NAV_RADIUS,
+            if selected { BUTTON_ACTIVE() } else { BUTTON() },
+        );
     }
     let icon = Rect::from_center_size(rect.left_center() + vec2(19.0, 0.0), Vec2::splat(18.0));
     match page {
@@ -265,8 +280,13 @@ fn navigation(ui: &mut Ui, page: Page, selected: bool) -> Response {
     }
     let painter = ui.painter();
     let label = painter.layout_no_wrap(page.label().to_owned(), settings_font(13.0), TEXT());
-    let cap = painter.layout_no_wrap("H".to_owned(), settings_font(13.0), TEXT()).mesh_bounds;
-    let origin = pos2(rect.left() + 37.0, (rect.center().y - cap.center().y).round());
+    let cap = painter
+        .layout_no_wrap("H".to_owned(), settings_font(13.0), TEXT())
+        .mesh_bounds;
+    let origin = pos2(
+        rect.left() + 37.0,
+        (rect.center().y - cap.center().y).round(),
+    );
     painter.galley(origin, label, TEXT());
     response.widget_info(|| {
         WidgetInfo::selected(WidgetType::SelectableLabel, true, selected, page.label())

@@ -75,36 +75,10 @@ pub fn pencil_selected(app: &App) -> bool {
     matches!(app.piano_tool, Tool::NoteDraw | Tool::PitchDraw)
 }
 
-// Instrument X 0x108eb10 specifies the two 24-unit cursors and hotspots.
 pub fn pencil_cursor(app: &App, ui: &Ui) {
-    let Some(pos) = ui.ctx().pointer_hover_pos() else {
-        return;
-    };
-    let erasing = app.piano_tool.erasing()
-        || (pencil_selected(app) && ui.input(|i| i.pointer.secondary_down()));
-    let (image, hotspot) = if erasing {
-        (
-            include_image!("../../../assets/icons/instrument-eraser-cursor.svg"),
-            vec2(5.0, 15.0),
-        )
-    } else {
-        (
-            include_image!("../../../assets/icons/instrument-pencil-cursor.svg"),
-            vec2(9.0, 16.0),
-        )
-    };
-    let size = Vec2::splat(24.0);
-    let cursor = Image::new(image).fit_to_exact_size(size);
-    if let Ok(load::TexturePoll::Ready { texture }) = cursor.load_for_size(ui.ctx(), size) {
-        ui.ctx().set_cursor_icon(CursorIcon::None);
-        let layer = LayerId::new(Order::Tooltip, Id::new("instrument-pencil-cursor"));
-        ui.ctx().layer_painter(layer).image(
-            texture.id,
-            Rect::from_min_size(pos - hotspot, size),
-            Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
-            Color32::WHITE,
-        );
-    }
+    let erasing = app.piano_tool.erasing() || (pencil_selected(app) && ui.input(|i| i.pointer.secondary_down()));
+    if erasing { crate::ui::edit_cursor::Tool::Eraser.show(ui.ctx()); }
+    else { crate::ui::edit_cursor::Tool::Pencil.show(ui.ctx()); }
 }
 
 pub fn drawing(app: &App, ui: &Ui) -> bool {

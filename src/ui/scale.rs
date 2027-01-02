@@ -106,10 +106,19 @@ pub enum Scale {
     MajorPentatonic,
     MinorPentatonic,
     Blues,
+    MajorBlues,
+    PhrygianDominant,
+    HungarianMinor,
+    WholeTone,
+    Diminished,
+    BebopDominant,
+    MajorBebop,
+    Hirajoshi,
+    Insen,
 }
 
 impl Scale {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 21] = [
         Self::Major,
         Self::NaturalMinor,
         Self::HarmonicMinor,
@@ -122,6 +131,15 @@ impl Scale {
         Self::MajorPentatonic,
         Self::MinorPentatonic,
         Self::Blues,
+        Self::MajorBlues,
+        Self::PhrygianDominant,
+        Self::HungarianMinor,
+        Self::WholeTone,
+        Self::Diminished,
+        Self::BebopDominant,
+        Self::MajorBebop,
+        Self::Hirajoshi,
+        Self::Insen,
     ];
 
     pub fn label(self) -> &'static str {
@@ -137,7 +155,16 @@ impl Scale {
             Self::Locrian => crate::i18n::t("Locrian"),
             Self::MajorPentatonic => crate::i18n::t("Maj. Pentatonic"),
             Self::MinorPentatonic => crate::i18n::t("Min. Pentatonic"),
+            Self::MajorBlues => crate::i18n::t("Major Blues"),
             Self::Blues => crate::i18n::t("Blues Scale"),
+            Self::PhrygianDominant => crate::i18n::t("Phrygian Dominant"),
+            Self::HungarianMinor => crate::i18n::t("Hungarian Minor"),
+            Self::WholeTone => crate::i18n::t("Whole Tone"),
+            Self::Diminished => crate::i18n::t("Diminished (whole-half)"),
+            Self::BebopDominant => crate::i18n::t("Bebop Dominant"),
+            Self::MajorBebop => crate::i18n::t("Major Bebop"),
+            Self::Hirajoshi => crate::i18n::t("Hirajoshi"),
+            Self::Insen => crate::i18n::t("Insen"),
         }
     }
 
@@ -155,6 +182,15 @@ impl Scale {
             Self::MajorPentatonic => "MajorPentatonic",
             Self::MinorPentatonic => "MinorPentatonic",
             Self::Blues => "MinorBlues",
+            Self::MajorBlues => "MajorBlues",
+            Self::PhrygianDominant => "PhrygianDominant",
+            Self::HungarianMinor => "HungarianMinor",
+            Self::WholeTone => "WholeTone",
+            Self::Diminished => "Octatonic",
+            Self::BebopDominant => "BebopDominant",
+            Self::MajorBebop => "MajorBebop",
+            Self::Hirajoshi => "Hirajoshi",
+            Self::Insen => "Insen",
         }
     }
 
@@ -177,7 +213,16 @@ impl Scale {
             Self::Locrian => &[0, 1, 3, 5, 6, 8, 10],
             Self::MajorPentatonic => &[0, 2, 4, 7, 9],
             Self::MinorPentatonic => &[0, 3, 5, 7, 10],
+            Self::MajorBlues => &[0, 2, 3, 4, 7, 9],
             Self::Blues => &[0, 3, 5, 6, 7, 10],
+            Self::PhrygianDominant => &[0, 1, 4, 5, 7, 8, 10],
+            Self::HungarianMinor => &[0, 2, 3, 6, 7, 8, 11],
+            Self::WholeTone => &[0, 2, 4, 6, 8, 10],
+            Self::Diminished => &[0, 2, 3, 5, 6, 8, 9, 11],
+            Self::BebopDominant => &[0, 2, 4, 5, 7, 9, 10, 11],
+            Self::MajorBebop => &[0, 2, 4, 5, 7, 8, 9, 11],
+            Self::Hirajoshi => &[0, 2, 3, 7, 8],
+            Self::Insen => &[0, 1, 5, 7, 10],
         }
     }
 }

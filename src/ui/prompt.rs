@@ -249,3 +249,17 @@ pub fn notice(ctx: &Context, title: &str, message: &str) -> bool {
         });
     accepted || (response.is_top_modal && !response.any_popup_open && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)))
 }
+
+pub(super) fn confirm_row(ui:&mut Ui,enabled:bool,stretch:bool)->(bool,bool) {
+    let width=((ui.available_width()-8.)/2.).max(40.);
+    let size=vec2(if stretch{width}else{width.min(100.)},32.);
+    ui.horizontal(|ui|{
+        ui.spacing_mut().item_spacing.x=8.;
+        ui.add_space((ui.available_width()-size.x*2.-8.).max(0.));
+        let cancel=ui.add_sized(size,Button::new(crate::i18n::t("Cancel")).corner_radius(4)).clicked();
+        let ink=accent(ui);
+        let ok=Button::new(RichText::new(crate::i18n::t("OK")).color(CANVAS())).corner_radius(4);
+        let apply=action_button(ui,ok,size,enabled,ink).clicked();
+        (apply,cancel)
+    }).inner
+}

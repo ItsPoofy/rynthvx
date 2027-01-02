@@ -24,7 +24,6 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui) {
         interaction::apply(app,ui.ctx(),&response,parameter,|editor| {
             editor.update_choir_spread(parameter,(value*40.).round()/20.);
         });
-        ui.add_space(8.);
     }
     if let Err(error)=selection {ui.weak(crate::i18n::message(&error));}
 }

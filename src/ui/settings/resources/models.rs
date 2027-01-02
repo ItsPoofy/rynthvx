@@ -35,7 +35,20 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
             ui,
             crate::synthesis::install::pronunciation_models_root(),
         );
-        let mut sources = match app.synthesis.library.dictionary_sources.clone() {
+        let manual = app.synthesis.library.dictionary_target();
+        let target = manual.or_else(|| app.synthesis.library.detected_dictionary_target());
+        use crate::ui::resource_manager::paths::{self, Edit};
+        let change_target = match paths::location(ui, t("Target clf-data2 folder"), target, manual.is_none()) {
+            Some(Edit::Browse) => super::pick_folder(target).map(Some),
+            Some(Edit::Clear) => Some(None),
+            None => None,
+        };
+        if let Some(path) = change_target
+            && let Err(error) = app.synthesis.set_dictionary_target(path)
+        {
+            app.error = Some(error);
+        }
+        let mut sources = match app.synthesis.library.dictionary_sources().map(<[_]>::to_vec) {
             Ok(sources) => sources,
             Err(error) => {
                 crate::ui::resource_manager::error_label(ui, crate::i18n::message(&error));
@@ -88,6 +101,11 @@ fn models(app: &App, ui: &mut Ui) {
     for model in app.synthesis.library.dictionary_models() {
         ui.push_id(&model.id, |ui| {
             CollapsingHeader::new(model.label()).show(ui, |ui| {
+                if !model.has_target() {
+                    ui.weak(t("No matching clf-data2 target dictionary"));
+                }
+                let languages: Vec<_> = model.required_languages().map(|l| t(l.label())).collect();
+                ui.weak(format!("{} · {}", t("Required voice languages"), languages.join(" · ")));
                 ui.add(
                     Label::new(
                         RichText::new(model.path.display().to_string())

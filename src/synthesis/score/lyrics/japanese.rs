@@ -12,6 +12,8 @@ pub(super) struct Japanese {
     kanji: Option<KanjiJsm>,
     codas: HashMap<String, String>,
     fricatives: std::collections::HashSet<String>,
+    joint: Option<super::joint::Joint>,
+    system: bool,
 }
 
 impl Japanese {
@@ -57,6 +59,10 @@ impl Japanese {
             words,
             kanji,
             codas,
+            system: catalog.uses_system_symbols(),
+            joint: catalog.uses_system_symbols().then(|| super::joint::Joint::load(
+                &directory.join("japanese-romaji-jsm.data")
+            )).flatten(),
             fricatives: catalog.for_language(crate::model::Language::Japanese)
                 .filter(|p|p.category == "fricative").map(|p|p.symbol.clone()).collect(),
         })
@@ -121,7 +127,18 @@ impl Japanese {
             }
         }
         if result.is_empty() {
-            return Err(unknown(lyrics));
+            return if self.joint.is_some() { Ok(vec![vec!["sil".into()]]) } else { Err(unknown(lyrics)) };
+        }
+        if self.system {
+            let mut index=1;
+            while index<result.len() {
+                if result[index].as_slice()==["N"]
+                    && result[index-1].last().is_some_and(|p| matches!(p.as_str(),"a"|"i"|"u"|"e"|"o"))
+                {
+                    result[index-1].push("-N".into());
+                    result.remove(index);
+                } else { index+=1; }
+            }
         }
         Ok(result)
     }

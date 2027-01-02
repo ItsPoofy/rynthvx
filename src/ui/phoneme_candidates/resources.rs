@@ -48,7 +48,7 @@ fn snapshot(app: &App) -> Result<Arc<Resources>, String> {
             .library
             .entry(voice)
             .ok_or("No voice loaded")?;
-        let version = settings.phoneme_version(entry).ok_or("No voice loaded")?;
+        let version = settings.phoneme_source(entry).ok_or("No voice loaded")?;
         let directory = app
             .synthesis
             .dictionaries_for(voice)
@@ -87,6 +87,10 @@ pub(in crate::ui) fn resources(app: &App) -> Result<(PathBuf, PhonemeFormat), St
 }
 
 pub(in crate::ui) fn catalog(app: &App, ctx: &Context) -> Result<Arc<PhonemeCatalog>, String> {
+    catalog_for(app, ctx, true)
+}
+
+pub(super) fn catalog_for(app: &App, ctx: &Context, aliases: bool) -> Result<Arc<PhonemeCatalog>, String> {
     let resources = snapshot(app)?;
     let mut catalog = resources.catalog.clone()?;
     let Some(inventory) = app.voice_inventory() else {
@@ -98,7 +102,7 @@ pub(in crate::ui) fn catalog(app: &App, ctx: &Context) -> Result<Arc<PhonemeCata
     else {
         return Ok(catalog);
     };
-    if !catalog.uses_system_symbols()
+    if !aliases || !catalog.uses_system_symbols()
         || app
             .synthesis
             .library
@@ -153,6 +157,8 @@ pub(in crate::ui) fn catalog(app: &App, ctx: &Context) -> Result<Arc<PhonemeCata
 
 pub(in crate::ui) fn xsampa_enabled(app: &App) -> bool {
     !super::standard_voice(app)
+        && !app.voice_selection().and_then(|key| app.synthesis.library.entry(&key))
+            .is_some_and(|entry| crate::synthesis::settings::PhonemeVersion::entry(entry) == Some(crate::synthesis::settings::PhonemeVersion::R3Ai2Earlier))
         && snapshot(app)
             .ok()
             .and_then(|resources| resources.catalog.clone().ok())

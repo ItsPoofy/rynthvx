@@ -1,4 +1,5 @@
 mod actions;
+pub(in crate::ui) use actions::request_removal;
 use super::{
     super::{artwork, family_name, language_name},
     ACCENT, INK, State, catalog, details,
@@ -224,14 +225,6 @@ fn badge(ui: &Ui, app: &App, entry: &VoiceCatalogEntry, current: bool, rect: Rec
     ui.painter()
         .galley(pos2(x, point.y - galley.size().y / 2.0), galley, color);
     if check {
-        let c = pos2(x - 12.0, point.y);
-        ui.painter().add(Shape::line(
-            vec![
-                c + vec2(-4.0, 0.0),
-                c + vec2(-1.0, 3.0),
-                c + vec2(6.0, -4.0),
-            ],
-            Stroke::new(1.8, color),
-        ));
+        crate::ui::icons::Icon::OwnedTick.paint(ui, Rect::from_center_size(pos2(x - 12., point.y), Vec2::splat(14.)), color);
     }
 }

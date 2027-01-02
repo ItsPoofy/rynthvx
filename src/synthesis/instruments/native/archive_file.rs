@@ -1,8 +1,4 @@
-use super::{
-    Result,
-    archive::{ArchiveProfile, Layout},
-    fail,
-};
+use super::archive::{ArchiveProfile, Layout, ModelError, ModelResult};
 use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
@@ -19,10 +15,9 @@ fn pair(left: &[u8; 32], right: &[u8; 32]) -> [u8; 32] {
     *hash.finalize().as_bytes()
 }
 
-pub(super) fn read_at(file: &mut File, offset: usize, bytes: &mut [u8]) -> Result<()> {
+pub(super) fn read_at(file: &mut File, offset: usize, bytes: &mut [u8]) -> std::io::Result<()> {
     file.seek(SeekFrom::Start(offset as u64))
         .and_then(|_| file.read_exact(bytes))
-        .map_err(|error| error.to_string())
 }
 
 struct DigestTree {
@@ -60,25 +55,25 @@ pub(super) fn read_index(
     layout: Layout,
     length: usize,
     strict: bool,
-) -> Result<(Vec<u8>, Option<ArchiveProfile>)> {
+) -> ModelResult<(Vec<u8>, Option<ArchiveProfile>)> {
     if !strict {
         let mut index = vec![0; length];
         read_at(file, 0, &mut index)?;
         return Ok((index, None));
     }
     if layout.digest_bytes > MAX_DIGEST_TABLE {
-        return fail("DNNI-v4 digest table exceeds read limit");
+        return Err(ModelError::Other("DNNI-v4 digest table exceeds read limit".into()));
     }
     let mut nodes = vec![0; layout.digest_bytes];
     read_at(file, layout.end, &mut nodes)?;
     let root: [u8; 32] = nodes[nodes.len() - 32..].try_into().unwrap();
     let mut footer = [0; 256];
-    file.read_exact(&mut footer).map_err(|error| error.to_string())?;
-    let profile = super::archive::signature(&footer, &root)?;
+    file.read_exact(&mut footer)?;
+    let profile = super::archive::signature(&footer, &root).map_err(ModelError::Incompatible)?;
     let tree = DigestTree { nodes, leaves: layout.leaves, root };
     let mut index = Vec::with_capacity(length);
     let mut buffer = vec![0; layout.block_size.min(layout.end).min(BLOCK_READ_BUFFER)];
-    file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+    file.seek(SeekFrom::Start(0))?;
     for (block, start) in (0..length).step_by(layout.block_size).enumerate() {
         let stop = (start + layout.block_size).min(layout.end);
         let mut hash = blake3::Hasher::new();
@@ -86,12 +81,12 @@ pub(super) fn read_index(
         for position in (start..stop).step_by(buffer.len()) {
             let count = (stop - position).min(buffer.len());
             let chunk = &mut buffer[..count];
-            file.read_exact(chunk).map_err(|e| e.to_string())?;
+            file.read_exact(chunk)?;
             hash.update(chunk);
             index.extend_from_slice(&chunk[..length.saturating_sub(position).min(count)]);
         }
         if !tree.prove(block, *hash.finalize().as_bytes()) {
-            return fail("DNNI-v4 digest mismatch");
+            return Err(ModelError::Incompatible("DNNI-v4 digest mismatch".into()));
         }
     }
     Ok((index, Some(profile)))

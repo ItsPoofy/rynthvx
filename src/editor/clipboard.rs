@@ -27,7 +27,7 @@ impl Editor {
         if self.group_focus {
             self.capture_groups()
         } else {
-            self.capture_note_selection(parameters)
+            self.capture_note_selection(parameters, &self.selected)
         }
     }
     pub(crate) fn note_paste_target(&self) -> NotePasteTarget {
@@ -165,7 +165,8 @@ impl Editor {
         Ok(count)
     }
     pub fn duplicate_selected(&mut self, parameters: bool) -> Result<usize, String> {
-        let Some(data) = self.capture_note_selection(parameters)? else {
+        let selection = self.history.repeat_selection(self.reference, &self.selected);
+        let Some(data) = self.capture_note_selection(parameters, selection)? else {
             return Ok(0);
         };
         let reference = self.active_ref().ok_or("Select a note group first.")?;
@@ -186,7 +187,25 @@ impl Editor {
         self.finish();
         self.begin("Duplicate Notes");
         let count = plan.apply(self);
+        let copies = (count > 1).then(|| self.selected.clone());
         self.finish();
+        if let (Some(reference), Some(all)) = (self.reference, copies)
+            && !self.selected.is_empty() && self.selected.len() < all.len()
+        {
+            self.history.mark_repeat(reference, &self.selected, all);
+        }
         Ok(count)
+    }
+}
+
+impl Editor {
+    pub(crate) fn selected_automation_ranges(&self) -> Vec<(i64, i64)> {
+        let Some(reference) = self.active_ref() else { return Vec::new() };
+        let offset = reference.blick_offset;
+        let notes = self.notes().iter().filter_map(|note| {
+            let (begin, end) = reference.note_range(note)?;
+            Some((begin.saturating_sub(offset), end.saturating_sub(offset), self.selected.contains(&note.id)))
+        }).collect();
+        regions::selected_bounds(notes)
     }
 }

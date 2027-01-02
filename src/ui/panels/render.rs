@@ -279,20 +279,6 @@ fn folder_button(ui: &mut Ui) -> Response {
         Stroke::new(0.6, BUTTON()),
         StrokeKind::Inside,
     );
-    let c = rect.center();
-    let points = [
-        (-5.5, -3.0),
-        (-5.5, -5.0),
-        (-1.0, -5.0),
-        (1.0, -3.0),
-        (5.5, -3.0),
-        (5.5, 5.0),
-        (-5.5, 5.0),
-        (-5.5, -3.0),
-    ];
-    ui.painter().add(Shape::line(
-        points.into_iter().map(|(x, y)| c + vec2(x, y)).collect(),
-        Stroke::new(1.1, MUTED()),
-    ));
+    crate::ui::icons::Icon::RenderFolder.paint(ui, Rect::from_center_size(rect.center(), Vec2::splat(16.)), MUTED());
     response.on_hover_text(crate::i18n::t("Select Destination Folder"))
 }

@@ -3,10 +3,16 @@
 use rynthvx::{app, crash_log, synthesis, ui};
 
 fn main() -> eframe::Result {
-    if synthesis::phone_conversion::run_extraction_helper() { return Ok(()); }
+    if synthesis::phone_conversion::run_extraction_helper() {
+        return Ok(());
+    }
     crash_log::install();
-    if std::env::args_os().nth(1).is_some_and(|arg| arg == "--register-rvp") {
-        let result = std::env::current_exe().map_err(|error| error.to_string())
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--register-rvp")
+    {
+        let result = std::env::current_exe()
+            .map_err(|error| error.to_string())
             .and_then(|path| rynthvx::platform::file_association::register(&path));
         if let Err(error) = result {
             eprintln!("RVP registration failed: {error}");
@@ -24,8 +30,12 @@ fn main() -> eframe::Result {
     let mut path = None;
     let mut graphics_backend = preferences.graphics_backend;
     for argument in std::env::args_os().skip(1) {
-        if let Some(value) = argument.to_str().and_then(|arg| arg.strip_prefix("--graphics=")) {
-            match ui::settings::GraphicsBackend::parse(value).filter(|backend| backend.supported()) {
+        if let Some(value) = argument
+            .to_str()
+            .and_then(|arg| arg.strip_prefix("--graphics="))
+        {
+            match ui::settings::GraphicsBackend::parse(value).filter(|backend| backend.supported())
+            {
                 Some(backend) => graphics_backend = backend,
                 None => {
                     eprintln!("Unsupported graphics backend: {value}");
@@ -42,6 +52,11 @@ fn main() -> eframe::Result {
     {
         gpu.instance_descriptor.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::Fxc;
     }
+    let window_size = preferences
+        .window_size
+        .filter(|[w, h]| w.is_finite() && h.is_finite() && *w >= 820. && *h >= 560.)
+        .unwrap_or([1360., 860.]);
+    let maximized = preferences.maximized && preferences.window_size.is_some();
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_icon(
@@ -50,7 +65,8 @@ fn main() -> eframe::Result {
                 ))
                 .expect("embedded app icon must be a valid PNG"),
             )
-            .with_inner_size([1360.0, 860.0])
+            .with_inner_size(window_size)
+            .with_maximized(maximized && !cfg!(windows))
             .with_min_inner_size([820.0, 560.0]),
         renderer: eframe::Renderer::Wgpu,
         wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
@@ -68,8 +84,17 @@ fn main() -> eframe::Result {
         "RynthVX",
         options,
         Box::new(move |cc| {
+            // On Windows, maximizing a hidden window calls ShowWindow before the first paint.
+            #[cfg(windows)]
+            if maximized {
+                cc.egui_ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Maximized(true));
+            }
             Ok(Box::new(app::App::new(
-                cc, path, preferences, preferences_error, graphics_backend,
+                cc,
+                path,
+                preferences,
+                preferences_error,
+                graphics_backend,
             )))
         }),
     )

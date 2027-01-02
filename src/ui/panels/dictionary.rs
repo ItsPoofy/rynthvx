@@ -11,7 +11,7 @@ use crate::{
 };
 use eframe::egui::*;
 mod advanced;
-pub(crate) use advanced::show as advanced_reading;
+pub(crate) use advanced::{show as advanced_reading, singing_default};
 
 #[derive(Clone, Default)]
 struct State {
@@ -167,14 +167,15 @@ fn ordinary(app:&mut App,ui:&mut Ui,viewport_height:f32,model:Option<&str>,resou
             field(ui, &mut state.word);
             ui.weak(crate::i18n::t("Phonemes"));
             let mut visible = crate::ui::phoneme_text::display(&state.phones).into_owned();
+            let candidate_key = crate::ui::phoneme_candidates::input(ui, ui.id().with("dictionary-phonemes"), false);
             let output = TextEdit::singleline(&mut visible)
                 .id(ui.id().with("dictionary-phonemes"))
                 .desired_width(ui.available_width()).show(ui);
             crate::ui::phoneme_candidates::spell_check(app, ui, &output, &state.phones, language, state.xsampa);
-            let candidates = crate::ui::phoneme_candidates::show(app, ui, &output, &mut visible, language, state.xsampa);
+            let candidates = crate::ui::phoneme_candidates::show_with_key(app, ui, &output, &mut visible, &state.phones, language, state.xsampa, None, candidate_key);
             if output.response.changed() || candidates.changed {
                 let caret = output.cursor_range.map_or(usize::MAX, |r| r.primary.index.into());
-                crate::ui::phoneme_text::update(&mut state.phones, &visible, caret, candidates.picked);
+                crate::ui::phoneme_text::update(&mut state.phones, &visible, caret, candidates.picked, None);
             }
             let enabled=ui.is_enabled() && crate::ui::phoneme_candidates::xsampa_enabled(app);
             let mut xsampa=enabled && state.xsampa;

@@ -106,10 +106,10 @@ pub fn show(
                 match drag.part {
                     Part::Start => transport
                         .loop_region
-                        .set_start(position(beats(drag.start) + delta, step)),
+                        .place_start(position(beats(drag.start) + delta, step)),
                     Part::End => transport
                         .loop_region
-                        .set_end(position(beats(drag.end) + delta, step)),
+                        .place_end(position(beats(drag.end) + delta, step)),
                     Part::Body => transport
                         .loop_region
                         .move_to(position(beats(drag.start) + delta, step)),

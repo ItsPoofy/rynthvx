@@ -8,9 +8,9 @@ use eframe::egui::*;
 
 pub fn show(app: &mut App, ui: &mut Ui) {
     ui.spacing_mut().item_spacing.y = 0.0;
-    Frame::new().inner_margin(16).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 8.0;
+    Frame::new().inner_margin(20).show(ui, |ui| {
+        crate::ui::panels::controls::constrain(ui);
+        ui.spacing_mut().item_spacing.y = 12.0;
         selector::selected_card(app, ui);
         weak(ui, crate::i18n::t("Version"));
         version(app, ui);
@@ -101,7 +101,12 @@ fn status(app: &mut App, ui: &mut Ui) {
             .button(RichText::new(crate::i18n::t("Loading error · Manage Voices...")).color(Color32::from_rgb(218, 142, 126)))
             .clicked()
         {
-            app.voice_manager = true;
+            let entry = selected_entry(app).cloned();
+            if let Some(entry) = entry.as_ref() {
+                app.resources.voice_issues(entry);
+            } else {
+                crate::ui::settings::open_resources(app, ui.ctx());
+            }
         }
     } else if app.synthesis.library.catalog_error().is_some() {
         if ui.button(crate::i18n::t("Directory error · Manage Voices...")).clicked() {
@@ -113,41 +118,7 @@ fn status(app: &mut App, ui: &mut Ui) {
 }
 
 fn section(ui: &mut Ui, title: &str, content: impl FnOnce(&mut Ui)) {
-    let y = ui.next_widget_position().y;
-    ui.painter().hline(
-        ui.available_rect_before_wrap().x_range(),
-        y,
-        Stroke::new(1.0, EDGE()),
-    );
-    Frame::new()
-        .inner_margin(Margin {
-            left: 16,
-            right: 16,
-            top: 12,
-            bottom: 16,
-        })
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 12.0;
-            if title == crate::i18n::t("Vocal Mode") {
-                let mut toggle = false;
-                let mut header = collapsing_header::CollapsingState::load_with_default_open(
-                    ui.ctx(),ui.make_persistent_id(("voice-section",title)),true)
-                    .show_header(ui,|ui| {
-                        toggle = ui.add(Label::new(RichText::new(title).font(section_title_font()))
-                            .sense(Sense::click())).clicked();
-                        super::mode_controls::snap_button(ui);
-                    });
-                if toggle {header.toggle();}
-                header.body_unindented(|ui| {ui.set_width(ui.available_width());content(ui);});
-            } else {
-                CollapsingHeader::new(RichText::new(title).font(section_title_font()))
-                .id_salt(("voice-section", title))
-                .default_open(true)
-                .show_unindented(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    content(ui);
-                });
-            }
-        });
+    let action = (title == crate::i18n::t("Vocal Mode"))
+        .then_some(super::mode_controls::snap_button as fn(&mut Ui));
+    crate::ui::panels::controls::section_with_action(ui, title, action, content);
 }

@@ -183,6 +183,16 @@ pub struct Player {
 }
 
 impl Player {
+    pub(crate) fn stream_started(&self) -> bool {
+        self.state.started.load(Ordering::Acquire)
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn endpoint_id(&self) -> Option<cpal::DeviceId> {
+        use cpal::traits::DeviceTrait;
+        self.device.id().ok()
+    }
+
     pub(crate) fn new(
         settings: &OutputSettings,
         piano: PianoControl,

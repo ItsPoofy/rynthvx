@@ -3,7 +3,7 @@ use eframe::egui::*;
 
 pub(super) fn expression(ui: &mut Ui, value: &mut [f64; 2], mixed: bool) -> Response {
     let (rect, mut response) =
-        ui.allocate_exact_size(Vec2::splat(ui.available_width()), Sense::click_and_drag());
+        ui.allocate_exact_size(vec2(ui.available_width(), 200.0), Sense::click_and_drag());
     let bounds = rect.shrink(9.0);
     if ui.is_enabled() {
         let original = *value;
@@ -106,6 +106,7 @@ pub(super) fn slider(
             max: 1.,
             default,
             step: 0.,
+            fixed_step_keys: false,
         },
         crate::ui::slider::Appearance::Voice,
         false,

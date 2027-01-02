@@ -2,6 +2,22 @@ use super::{Runtime, playback::midi};
 use crate::synthesis::audio::output::OutputSettings;
 
 impl Runtime {
+    pub fn take_output_disconnect(&self, device: &str) -> bool {
+        !device.is_empty() && self.playback.take_disconnect(device)
+    }
+
+    pub fn reconnect_output(&self) {
+        self.playback.reconnect();
+    }
+
+    pub fn output_device_revision(&self) -> u64 {
+        self.playback.snapshot().device_revision
+    }
+
+    pub fn waiting_for_output(&self) -> bool {
+        self.playback.snapshot().waiting_for_output
+    }
+
     /// Applies the output device settings, reopening the stream and reloading the
     /// project when the device, sample rate or buffer size changed.
     pub fn configure_output(&mut self, settings: &OutputSettings) {

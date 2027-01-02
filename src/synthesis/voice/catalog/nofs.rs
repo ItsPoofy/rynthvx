@@ -62,8 +62,16 @@ pub(super) fn entry(path: &Path) -> Result<VoiceCatalogEntry> {
         }
         nofs::describe_with_metadata(&mut archive, fields)
     });
-    if let Err(error) = description {
-        entry.availability = VoiceAvailability::Unsupported(error.to_string());
+    match description {
+        Ok(description) => {
+            let configuration = description.configuration;
+            entry.languages = configuration.singing_languages();
+            entry.configuration = Some(configuration);
+        }
+        Err(error) => {
+            // Keep any readable identity and native language for damaged revisions.
+            entry.availability = VoiceAvailability::Unsupported(error.to_string());
+        }
     }
     Ok(entry)
 }

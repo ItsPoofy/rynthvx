@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 
 #[derive(Default)]
 pub struct ParameterSelection {
+    pub(super) related: Option<(super::range_selection::Scope, EntityId, u64, BTreeSet<EntityId>)>,
     pub(super) owner: Option<Owner>,
     pub(super) selected: BTreeSet<i64>,
     pub(super) others:std::collections::BTreeMap<String,BTreeSet<i64>>,
@@ -155,6 +156,7 @@ pub(super) fn activate(app: &mut App, lane: &Lane) {
         app.parameter_lane = Default::default();
     }
     app.parameter_lane.owner = Some(owner);
+    app.parameter_lane.related = None;
     app.parameter_lane.focused = true;
     app.phoneme_focus = None;
 }

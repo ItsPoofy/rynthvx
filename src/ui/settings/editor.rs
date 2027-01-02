@@ -3,7 +3,8 @@ use super::widgets::*;
 use crate::app::App;
 use eframe::egui::*;
 pub use preferences::{
-    EditorPreferences, EraseBehavior, GroupPaste, ImportCleanupHandling, PastePosition, WheelModifier,
+    EditorPreferences, EraseBehavior, GroupPaste, ImportCleanupHandling, PastePosition,
+    WheelModifier,
 };
 
 pub(super) fn show(app: &mut App, ui: &mut Ui) {
@@ -21,18 +22,25 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
             ],
         );
     });
-    row(ui, crate::i18n::t("Short Silences and Overlaps on Import"), |ui| {
-        choose(
-            ui,
-            "import-overlap-handling",
-            &mut app.preferences.editor.import_overlap_handling,
-            &[
-                (ImportCleanupHandling::AlwaysAsk, "Always Ask"),
-                (ImportCleanupHandling::AlwaysCleanUp, "Clean Up Automatically"),
-                (ImportCleanupHandling::KeepManual, "Process Manually"),
-            ],
-        );
-    });
+    row(
+        ui,
+        crate::i18n::t("Short Silences and Overlaps on Import"),
+        |ui| {
+            choose(
+                ui,
+                "import-overlap-handling",
+                &mut app.preferences.editor.import_overlap_handling,
+                &[
+                    (ImportCleanupHandling::AlwaysAsk, "Always Ask"),
+                    (
+                        ImportCleanupHandling::AlwaysCleanUp,
+                        "Clean Up Automatically",
+                    ),
+                    (ImportCleanupHandling::KeepManual, "Process Manually"),
+                ],
+            );
+        },
+    );
     section(ui, crate::i18n::t("Transport"));
     toggle(
         ui,
@@ -49,8 +57,17 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     row(ui, crate::i18n::t("Horizontal Scroll Speed"), |ui| {
         let mut percent = settings.horizontal_scroll_speed * 100.0;
         if crate::ui::slider::value(
-            ui, "horizontal-scroll-speed", &mut percent, 25.0, 400.0, 100.0, 5.0, "%",
-        ).changed() {
+            ui,
+            "horizontal-scroll-speed",
+            &mut percent,
+            25.0,
+            400.0,
+            100.0,
+            5.0,
+            "%",
+        )
+        .changed()
+        {
             settings.horizontal_scroll_speed = percent / 100.0;
         }
     });
@@ -64,7 +81,11 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     {
         let control_wheel = {
             let label = crate::i18n::t("Ctrl + Mouse Wheel");
-            if cfg!(target_os = "macos") { label.replace("Ctrl", "⌘") } else { label.to_owned() }
+            if cfg!(target_os = "macos") {
+                label.replace("Ctrl", "⌘")
+            } else {
+                label.to_owned()
+            }
         };
         let control_wheel = control_wheel.as_str();
         let mut bindings = [
@@ -128,7 +149,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         crate::i18n::t("Prevent Note Overlap During Dragging/Note Creation"),
         &mut app.preferences.prevent_note_overlap_drag,
     );
-    row(ui, crate::i18n::t("Default Pasting Behavior"), |ui| {
+    row(ui, crate::i18n::t("Voice Default Pasting Behavior"), |ui| {
         choose(
             ui,
             "note-pasting",
@@ -143,6 +164,25 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
             ],
         );
     });
+    row(
+        ui,
+        crate::i18n::t("Instrument Default Pasting Behavior"),
+        |ui| {
+            choose(
+                ui,
+                "instrument-note-pasting",
+                &mut app.preferences.editor.instrument_paste_position,
+                &[
+                    (PastePosition::NotSet, "Not Set"),
+                    (PastePosition::Playhead, "Paste at Playhead"),
+                    (
+                        PastePosition::ScreenPosition,
+                        "Paste at the Same Screen Position",
+                    ),
+                ],
+            );
+        },
+    );
     row(ui, crate::i18n::t("Default Lyrics"), |ui| {
         text_field(
             ui,
@@ -181,7 +221,9 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     toggle_hint(
         ui,
         crate::i18n::t("Show Instrument Note Names"),
-        Some(crate::i18n::t("Show pitch names such as C2 and F2 on instrument notes in the Piano Roll.")),
+        Some(crate::i18n::t(
+            "Show pitch names such as C2 and F2 on instrument notes in the Piano Roll.",
+        )),
         &mut app.preferences.editor.show_instrument_note_names,
     );
     toggle(
@@ -190,11 +232,23 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         &mut app.preferences.editor.split_lyrics_by_spaces,
     );
     section(ui, crate::i18n::t("Groups"));
-    row(ui, crate::i18n::t("Pasting Groups"), |ui| {
+    row(ui, crate::i18n::t("Voice Pasting Groups"), |ui| {
         choose(
             ui,
             "group-pasting",
             &mut app.preferences.editor.group_paste,
+            &[
+                (GroupPaste::Copies, "Separate Copies"),
+                (GroupPaste::Linked, "Linked Groups"),
+                (GroupPaste::NotSet, "Always Ask"),
+            ],
+        );
+    });
+    row(ui, crate::i18n::t("Instrument Pasting Groups"), |ui| {
+        choose(
+            ui,
+            "instrument-group-pasting",
+            &mut app.preferences.editor.instrument_group_paste,
             &[
                 (GroupPaste::Copies, "Separate Copies"),
                 (GroupPaste::Linked, "Linked Groups"),
@@ -300,8 +354,9 @@ fn choose<T: PartialEq + Clone>(ui: &mut Ui, id: &str, value: &mut T, options: &
         .find(|(choice, _)| choice == value)
         .map_or("", |(_, label)| *label);
     crate::ui::theme::dropdown(id)
-        .width(ui.available_width()).truncate()
-            .selected_text(crate::i18n::t(text))
+        .width(ui.available_width())
+        .truncate()
+        .selected_text(crate::i18n::t(text))
         .show_ui(ui, |ui| {
             for (choice, label) in options {
                 ui.selectable_value(value, choice.clone(), crate::i18n::t(label));

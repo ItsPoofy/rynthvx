@@ -12,6 +12,7 @@ pub(crate) struct Range {
     pub max: f64,
     pub default: f64,
     pub step: f64,
+    pub fixed_step_keys: bool,
 }
 impl Range {
     pub fn quantize(self, value: f64) -> f64 {
@@ -34,7 +35,10 @@ impl Range {
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "Immediate-mode widget contract keeps identity, geometry, value and presentation explicit")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Immediate-mode widget contract keeps identity, geometry, value and presentation explicit"
+)]
 pub(crate) fn rail(
     ui: &mut Ui,
     id: Id,
@@ -88,9 +92,13 @@ pub(crate) fn rail(
                     } else {
                         (range.max - range.min) / 100.
                     };
-                    *value = (*value
-                        + f64::from(delta) * step * if i.modifiers.shift { 0.1 } else { 1. })
-                    .clamp(range.min, range.max);
+                    let fine = i.modifiers.shift && !range.fixed_step_keys;
+                    let next = *value + f64::from(delta) * step * if fine { 0.1 } else { 1. };
+                    *value = if range.fixed_step_keys {
+                        range.quantize(next)
+                    } else {
+                        next.clamp(range.min, range.max)
+                    };
                 }
                 if i.key_pressed(Key::Home) {
                     *value = range.default;

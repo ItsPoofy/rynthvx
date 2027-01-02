@@ -3,6 +3,7 @@ pub(crate) mod legato;
 pub(crate) mod gaps;
 mod automation;
 pub(in crate::synthesis) mod lyrics;
+pub(in crate::synthesis) use lyrics::joint::Joint as ClfJoint;
 mod options;
 mod owner;
 mod model_phones;
@@ -22,7 +23,8 @@ mod voice_options;
 mod render_input;
 
 pub use lyrics::LyricFrontend;
-pub use pronunciation::special::spelling as dictionary_spelling;
+pub(crate) use lyrics::MandarinReadings;
+pub use pronunciation::{donors::donor_phones, special::spelling as dictionary_spelling};
 pub(crate) use lyrics::StandardLexicon;
 pub use owner::{prepare_owner, prepare_owner_for_voice};
 pub use performance::PreparedPerformanceControls;

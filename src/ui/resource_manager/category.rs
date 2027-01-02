@@ -17,31 +17,14 @@ impl Category {
 }
 
 pub fn dialogs(app: &mut App, ctx: &Context) {
-    if app.voice_manager || app.instrument_manager {
-        let close = super::dialog(
-            ctx,
-            "product-manager",
-            app,
-            |app, ui, rect| {
-                let action = super::header(ui, rect, crate::i18n::t("Close Product Manager"));
-                if action.resources {
-                    crate::ui::settings::open_resources(app, ui.ctx());
-                }
-                action.close || action.resources
-            },
-            |app, ui| {
-                if app.instrument_manager {
-                    crate::ui::instruments::manager_content(app, ui);
-                } else {
-                    crate::ui::voice_library::manager_content(app, ui);
-                }
-            },
-        );
-        if close {
-            app.voice_manager = false;
-            app.instrument_manager = false;
-        }
+    if app.instrument_manager {
+        app.instrument_manager = false;
+        app.resources.instruments();
+    } else if app.voice_manager {
+        app.voice_manager = false;
+        app.resources.voices();
     }
+    super::show(app, ctx);
     crate::ui::voice_library::dialogs(app, ctx);
     crate::ui::product_removal::dialog(app, ctx);
 }

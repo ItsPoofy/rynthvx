@@ -56,11 +56,7 @@ fn toolbar(app: &mut App, ui: &mut Ui, state: &mut State) {
     }
 }
 fn actions(app: &mut App, ui: &mut Ui, state: &mut State) {
-    let filter = ui.add(
-        Button::new(crate::i18n::t("Filter"))
-            .min_size(vec2(76., 36.))
-            .corner_radius(4),
-    );
+    let filter = resource_manager::filter_button(ui, crate::i18n::t("Filter"), state.available_only);
     Popup::from_toggle_button_response(&filter)
         .width(240.)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -164,4 +160,46 @@ fn body(app: &mut App, ui: &mut Ui, state: &mut State) {
             }
         });
     }
+}
+
+pub(in crate::ui) fn artwork(ui: &Ui, rect: Rect, entry: Option<&Entry>) {
+    super::selector::artwork(ui, rect, entry);
+}
+
+pub(in crate::ui) fn details(app: &App, ui: &mut Ui, entry: &Entry) {
+    let data = &app.synthesis.instruments;
+    let mut reasons = Vec::new();
+    let settings = &app.synthesis.library.settings.instruments;
+    if !settings.can_render(entry) {
+        reasons.push(settings.unavailable_reason());
+    }
+    for item in data.catalog.unavailable.iter().filter(|e| e.selection == entry.selection) {
+        reasons.extend(item.errors.iter().map(String::as_str));
+    }
+    if super::current(app).is_some_and(|e| e.selection == entry.selection) {
+        reasons.extend(
+            app.editor
+                .current_track()
+                .references()
+                .filter_map(|r| data.errors.get(&r.id).map(String::as_str)),
+        );
+    }
+    reasons.sort_unstable();
+    reasons.dedup();
+    for reason in reasons {
+        crate::ui::resource_manager::error_label(ui, reason);
+    }
+    ui.collapsing(crate::i18n::t("Diagnostics"), |ui| {
+        ui.add(Label::new(entry.main.display().to_string()).wrap().selectable(true));
+        if let Some(file) = &entry.auxiliary {
+            ui.add(Label::new(file.display().to_string()).wrap().selectable(true));
+        }
+        if let Some([lo, hi]) = entry.pitch_range {
+            ui.weak(format!("MIDI {lo}–{hi}"));
+        }
+    });
+}
+
+pub(in crate::ui) fn version(app: &mut App, ui: &mut Ui, key: &crate::model::InstrumentSelection) {
+    if let Some(entry) = app.synthesis.instruments.entry(key).cloned() { super::settings::version(app, ui, &entry); }
 }

@@ -43,7 +43,7 @@ pub(super) fn dialog_title(ui: &Ui, header: Rect, title: &str) {
         pos2(header.left() + 26.5, header.center().y),
         Vec2::splat(17.0),
     );
-    crate::ui::icons::Icon::Settings.paint(ui, icon, crate::ui::theme::MUTED());
+    crate::ui::icons::Icon::SettingsTitle.paint(ui, icon, crate::ui::theme::MUTED());
     painter.galley(
         pos2(
             header.left() + 43.0,

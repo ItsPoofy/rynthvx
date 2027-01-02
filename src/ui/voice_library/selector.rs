@@ -128,7 +128,7 @@ fn voice_picker(anchor: &Response, catalog: Option<&VoiceCatalog>, selected: Opt
             ui.ctx().data_mut(|data| data.insert_temp(filter_id, filter));
             separator(ui);
             if track_actions {
-                if menu_row(ui, crate::i18n::t("Manage Voices"), Some(Icon::Product), true).clicked() {
+                if menu_row(ui, crate::i18n::t("Manage Voices"), Some(Icon::Cloud), true).clicked() {
                     choice = Some(Choice::Manage);
                     ui.close();
                 }
@@ -265,7 +265,7 @@ fn card(ui: &mut Ui, entry: &VoiceCatalogEntry, selected: bool, compact: bool) -
             Align2::LEFT_TOP,
             match &entry.availability {
                 VoiceAvailability::Loadable | VoiceAvailability::IndependentTiming => source_hint(entry),
-                VoiceAvailability::Unsupported(reason) => reason.clone(),
+                VoiceAvailability::Unsupported(reason) | VoiceAvailability::IncompatibleModel(reason) => reason.clone(),
             },
             FontId::proportional(12.0),
             MUTED(),
@@ -302,7 +302,7 @@ fn card(ui: &mut Ui, entry: &VoiceCatalogEntry, selected: bool, compact: bool) -
                 entry.revision,
                 format!("{}\n{}",entry.localized_vendor(),entry.directory.display())
             ),
-            VoiceAvailability::Unsupported(reason) => format!("{}\n{reason}\n{}", entry.localized_display_name(), entry.directory.display()),
+            VoiceAvailability::Unsupported(reason) | VoiceAvailability::IncompatibleModel(reason) => format!("{}\n{reason}\n{}", entry.localized_display_name(), entry.directory.display()),
         })
 }
 

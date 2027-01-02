@@ -80,7 +80,7 @@ pub(super) fn row_sized(
     control.with_layout(Layout::right_to_left(Align::Center), content);
 }
 
-pub(super) fn toggle(ui: &mut Ui, label: &str, value: &mut bool) {
+pub(crate) fn toggle(ui: &mut Ui, label: &str, value: &mut bool) {
     toggle_hint(ui, label, None, value);
 }
 

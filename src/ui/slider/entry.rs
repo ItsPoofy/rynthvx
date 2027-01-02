@@ -66,7 +66,8 @@ pub(super) fn show(
             ui.ctx().request_repaint();
         }
         let escape = ui.input(|i| i.key_pressed(Key::Escape));
-        if escape || ui.input(|i| i.key_pressed(Key::Enter)) || edit.lost_focus() {
+        let tab = ui.input(|i| i.key_pressed(Key::Tab));
+        if escape || tab || ui.input(|i| i.key_pressed(Key::Enter)) || edit.lost_focus() {
             if !escape
                 && let Ok(number) = entry.text.trim().parse::<f64>()
                 && number.is_finite()

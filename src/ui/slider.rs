@@ -51,6 +51,7 @@ impl<'a> Slider<'a> {
                 max,
                 default,
                 step: 0.,
+                fixed_step_keys: false,
             },
             suffix: "",
             appearance: Appearance::Voice,
@@ -64,6 +65,11 @@ impl<'a> Slider<'a> {
         self.range.step = step;
         self
     }
+    pub fn fixed_step_keys(mut self) -> Self {
+        self.range.fixed_step_keys = true;
+        self
+    }
+
     pub fn suffix(mut self, suffix: &'a str) -> Self {
         self.suffix = suffix;
         self
@@ -202,7 +208,10 @@ impl<'a> Slider<'a> {
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "Immediate-mode widget contract keeps identity, geometry, value and presentation explicit")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Immediate-mode widget contract keeps identity, geometry, value and presentation explicit"
+)]
 pub(crate) fn value<N: emath::Numeric>(
     ui: &mut Ui,
     label: &str,

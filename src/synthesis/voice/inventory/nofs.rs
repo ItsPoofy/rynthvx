@@ -76,6 +76,7 @@ pub(super) fn load(path: &Path) -> Result<VoiceInventory> {
         _models: vec![LoadedModel::Nofs { trees }],
         preparation: OnceLock::new(),
         duration_model: None,
+        mandarin: None,
         vocoder_override: None,
     };
     let names = inventory.embedded_style_names()?;

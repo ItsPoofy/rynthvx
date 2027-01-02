@@ -100,11 +100,20 @@ pub fn dropdown(id_salt: impl AsIdSalt) -> dropdown::Dropdown {
     dropdown::Dropdown::new(id_salt)
 }
 
+pub fn action_link(ui: &mut Ui, label: &str) -> Response {
+    ui.scope(|ui| {
+        ui.style_mut().interaction.selectable_labels = false;
+        ui.link(label)
+    })
+    .inner
+}
+
 pub fn install(ctx: &Context) {
     let mut style = Style {
         visuals: Visuals::dark(),
         ..Default::default()
     };
+    style.visuals.interact_cursor = Some(CursorIcon::PointingHand);
     style.spacing.item_spacing = vec2(6.0, 6.0);
     style.spacing.button_padding = vec2(7.0, 4.0);
     style.spacing.interact_size.y = 24.0;

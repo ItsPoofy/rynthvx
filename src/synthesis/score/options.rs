@@ -81,8 +81,8 @@ fn attribute_supported(key: &str, value: &Value, family: VoiceFamily) -> bool {
             .is_some_and(|id| id.is_empty() || Language::parse(id).is_some()),
 
         "phoneset" | "advancedDictionary" => value.is_string(),
-        "advancedDictionarySinging" => value.is_boolean(),
-        "advancedDictionaryPronunciation" => value.is_object(),
+        "advancedDictionarySinging" | "advancedDictionaryAuto" => value.is_boolean(),
+        "advancedDictionaryPronunciation" | "advancedDictionaryPhones" => value.is_object(),
         crate::model::VIETNAMESE_DIALECT_ATTRIBUTE => value
             .as_str()
             .is_some_and(|id| crate::model::VietnameseDialect::parse(id).is_some()),
@@ -194,7 +194,7 @@ fn validate_phone_set(value: Option<&Value>, language: Language) -> Result<()> {
         Some(Value::String(id)) if id.is_empty() || id == "system" || id == "xsampa" || id == language.phoneme_alphabet() => Ok(()),
         Some(value) => Err(VoiceError::new(format!(
             "{} requires phoneme set {}, but the current value is {value}",
-            language.label(),
+            crate::i18n::t(language.label()),
             language.phoneme_alphabet()
         ))),
     }

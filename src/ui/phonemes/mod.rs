@@ -26,7 +26,7 @@ struct Cell {
 }
 pub fn show(app: &mut App, ui: &mut Ui) {
     let rect = ui.max_rect();
-    let(canvas,response)=crate::ui::graph_surface::canvas(ui,rect,Some(Icon::Phonemes),"phoneme-canvas");
+    let(canvas,response)=crate::ui::graph_surface::canvas(ui,rect,Some(Icon::LanePhonemes),"phoneme-canvas");
     if app.preferences.show_status_bar && response.contains_pointer() {
         super::status_bar::target(ui, super::status_bar::Target::Phonemes);
     }

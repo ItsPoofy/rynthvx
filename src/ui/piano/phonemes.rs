@@ -81,3 +81,9 @@ pub(super) fn draw(app:&App,ui:&Ui,canvas:Rect,groups:&[SceneGroup]) {
         }
     }
 }
+
+pub(super) fn edit(app: &App, ctx: &Context, reference: &GroupRef, note: &Note) -> super::LyricEdit {
+    let text = text(app, ctx, reference, note);
+    let donors = crate::model::phone_donors(&note.attributes, &text).unwrap_or_default();
+    super::LyricEdit::new(note.id, text, true, donors)
+}

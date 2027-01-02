@@ -29,7 +29,7 @@ pub(super) fn card(app: &mut App, ui: &mut Ui) {
         FontId::proportional(15.0),
         TEXT(),
     );
-    Icon::ChevronDown.paint(
+    Icon::InstrumentTakeDown.paint(
         ui,
         Rect::from_center_size(rect.max - vec2(20.0, 25.0), Vec2::splat(12.0)),
         MUTED(),
@@ -161,7 +161,7 @@ fn pick(
                 if crate::ui::resource_picker::menu_row(
                     ui,
                     crate::i18n::t("Manage Instruments"),
-                    Some(Icon::Product),
+                    Some(Icon::Cloud),
                     true,
                 ).clicked() {
                     app.instrument_manager = true;

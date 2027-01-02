@@ -37,7 +37,7 @@ use crate::synthesis::inference::{
 };
 
 use super::{
-    DURATION_ROOT_TYPE_ID, DurationConfiguration, Result, VoiceError,
+    DurationConfiguration, Result, VoiceError,
     archive::Archive,
     array, hex,
     phones::{PHONE_SET_TYPE_ID, PhoneSet},
@@ -48,6 +48,7 @@ use super::{
 pub struct PreparedTree {
     pub(crate) r3: super::r3_config::Settings,
     phone_tables: OnceLock<Result<phones::PhoneTables>>,
+    descriptors: OnceLock<Result<Option<super::PhoneticMap>>>,
     pub(crate) acoustic_signature: OnceLock<Result<[u8; 32]>>,
     pub(super) cache_fingerprint: OnceLock<Result<[u8; 32]>>,
     legacy_numeric: bool,
@@ -216,7 +217,7 @@ impl PreparedTree {
                 module,
             });
         }
-        let duration_input = if nodes[root].type_id == DURATION_ROOT_TYPE_ID {
+        let duration_input = if DurationConfiguration::is_root(nodes[root].type_id) {
             let bytes = source.read(nodes[root].resource_index)?;
             Some(DurationInputLayout::prepare(
                 DurationConfiguration::parse(&bytes)?,
@@ -229,6 +230,7 @@ impl PreparedTree {
         Ok(Self {
             r3: Default::default(),
             phone_tables: OnceLock::new(),
+            descriptors: OnceLock::new(),
             acoustic_signature: OnceLock::new(),
             cache_fingerprint: OnceLock::new(),
             legacy_numeric,

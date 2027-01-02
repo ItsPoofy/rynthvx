@@ -1,7 +1,8 @@
+pub(super) mod dictionaries;
 mod experiments;
 pub(crate) mod artwork;
 mod language;
-mod management;
+pub(in crate::ui) mod management;
 mod panel;
 mod parameters;
 pub(crate) use parameters::control as parameter_control;
@@ -44,7 +45,7 @@ fn selected_entry(app: &App) -> Option<&VoiceCatalogEntry> {
     app.synthesis.library.entry(&app.voice_selection()?)
 }
 
-fn family_name(entry: &VoiceCatalogEntry) -> &'static str {
+pub(in crate::ui) fn family_name(entry: &VoiceCatalogEntry) -> &'static str {
     match entry.family {
         Some(VoiceFamily::R1Std) => "R1 STD",
         Some(VoiceFamily::R2Std) => "R2 STD",
@@ -80,7 +81,7 @@ fn language_code(language: &str) -> &str {
     }
 }
 
-fn language_name(language: &str) -> &str {
+pub(in crate::ui) fn language_name(language: &str) -> &str {
     match language_code(language) {
         "ZH" => crate::i18n::t("Mandarin Chinese"),
         "EN" => crate::i18n::t("English"),

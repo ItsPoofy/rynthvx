@@ -109,7 +109,7 @@ impl Worker {
     #[expect(clippy::too_many_arguments, reason = "Worker boundary forwards separate model resources, event channels and cancellation state")]
     pub fn spawn(
         path: PathBuf,
-        dictionaries: PathBuf,
+        dictionaries: (PathBuf, crate::model::PhonemeFormat),
         phone_conversion: Option<PathBuf>,
         duration_key_override: Option<u64>,
         duration_model: Option<crate::synthesis::settings::DurationModel>,

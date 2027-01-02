@@ -1,12 +1,14 @@
+mod audition;
+mod cache;
+mod edit;
 pub(crate) mod preset;
 pub(crate) mod voice;
-mod cache;
 pub(crate) mod score;
 
 use preset::NotePreset;
 use std::sync::{
     Arc,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicU64, AtomicU8, Ordering},
 };
 use voice::Voice;
 
@@ -23,9 +25,22 @@ pub struct PianoControl {
 struct ControlState {
     event: AtomicU64,
     consumed: AtomicU64,
+    strikes: audition::Queue,
+    edit: AtomicU8,
 }
 
 impl PianoControl {
+    pub(crate) fn strike(&self, note: u8) { self.state.strikes.push(note); }
+
+    pub(crate) fn preview_note(&self, note: u8) {
+        self.state.edit.store(note.min(127) + 1, Ordering::Release);
+    }
+
+    pub(crate) fn stop_strikes(&self) {
+        self.state.strikes.stop();
+        self.state.edit.store(u8::MAX, Ordering::Release);
+    }
+
     pub fn set_note(&self, note: Option<u8>) {
         if let Some(note) = note {
             let _ = self
@@ -47,6 +62,8 @@ impl PianoControl {
 pub(super) struct PianoSynth {
     control: PianoControl,
     presets: Box<[NotePreset]>,
+    keys: audition::Keys,
+    edit: edit::EditTone,
     voices: [Voice; VOICES],
     serial: u64,
     pressed: Option<usize>,
@@ -63,6 +80,8 @@ impl PianoSynth {
         let serial = control.state.consumed.load(Ordering::Acquire);
         Self {
             control,
+            keys: audition::Keys::new(sample_rate),
+            edit: edit::EditTone::new(sample_rate),
             presets: (0..=127)
                 .map(|note| NotePreset::new(note, sample_rate))
                 .collect(),
@@ -76,6 +95,14 @@ impl PianoSynth {
     }
 
     pub fn begin_buffer(&mut self) {
+        self.keys.begin_buffer(&self.control.state.strikes);
+        if self.control.state.edit.load(Ordering::Acquire) != 0 {
+            match self.control.state.edit.swap(0, Ordering::AcqRel) {
+                0 => {}
+                u8::MAX => self.edit.stop(),
+                key => self.edit.start(key-1),
+            }
+        }
         for voice in &mut self.voices {
             voice.prune_partials();
         }
@@ -114,6 +141,6 @@ impl PianoSynth {
         self.voices
             .iter_mut()
             .map(|voice| voice.sample(self.attack_frames, self.minimum_frames, self.release_decay))
-            .sum()
+            .sum::<f32>() + self.keys.sample() + self.edit.sample()
     }
 }

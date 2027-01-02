@@ -21,14 +21,18 @@ struct Devices {
 struct PageState {
     devices: Option<Arc<Devices>>,
     last_frame: u64,
+    device_revision: u64,
 }
 
 /// Device lists for the page or panel with `id`, rescanned when it reopens or the device changes.
-fn scanned(ui: &Ui, id: Id, settings: &OutputSettings) -> Arc<Devices> {
+fn scanned(ui: &Ui, id: Id, app: &App) -> Arc<Devices> {
+    let settings = &app.preferences.audio;
+    let revision = app.synthesis.output_device_revision();
     let mut state: PageState = ui.ctx().data_mut(|d| d.get_temp(id)).unwrap_or_default();
     let frame = ui.ctx().cumulative_frame_nr();
     let key = (settings.host.clone(), settings.device.clone());
-    let reopened = state.last_frame + 1 < frame;
+    let reopened = state.last_frame + 1 < frame || state.device_revision != revision;
+    state.device_revision = revision;
     if reopened || state.devices.as_ref().is_none_or(|d| d.scanned_for != key) {
         state.devices = Some(Arc::new(scan(settings, reopened || state.devices.is_none(), state.devices.as_deref())));
     }
@@ -41,7 +45,7 @@ fn scanned(ui: &Ui, id: Id, settings: &OutputSettings) -> Arc<Devices> {
 /// The output device and MIDI input rows, as first-run setup shows them.
 pub(crate) fn device_rows(app: &mut App, ui: &mut Ui) {
     if !app.host.is_plugin() {
-        let devices = scanned(ui, Id::new("setup-audio-devices"), &app.preferences.audio);
+        let devices = scanned(ui, Id::new("setup-audio-devices"), app);
         let before = app.preferences.audio.device.clone();
         device_row(ui, &mut app.preferences.audio, &devices);
         if app.preferences.audio.device != before {
@@ -53,8 +57,6 @@ pub(crate) fn device_rows(app: &mut App, ui: &mut Ui) {
 }
 
 pub(super) fn show(app: &mut App, ui: &mut Ui) {
-    let devices = scanned(ui, Id::new("settings-audio-page"), &app.preferences.audio);
-
     let before = app.preferences.audio.clone();
     if app.host.is_plugin() {
         let mut gain_db = before.gain_db;
@@ -166,6 +168,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
             }
         }
     } else {
+        let devices = scanned(ui, Id::new("settings-audio-page"), app);
         let audio = &mut app.preferences.audio;
         row(ui, crate::i18n::t("Master Monitor Gain"), |ui| {
             crate::ui::slider::value(
@@ -191,11 +194,16 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         } else if audio.device != before.device {
             audio.sample_rate = 0;
         }
-        if !super::search::active(ui) && let Err(error) = &devices.capabilities {
+        if !super::search::active(ui) && !app.synthesis.waiting_for_output() && let Err(error) = &devices.capabilities {
             ui.colored_label(ERROR, crate::i18n::message(error));
         }
         if !super::search::active(ui) && let Some(error) = app.synthesis.playback_error() {
             ui.colored_label(ERROR, crate::i18n::message(&error));
+        }
+        if !super::search::active(ui) && app.synthesis.waiting_for_output()
+            && ui.button(crate::i18n::t("Reconnect Audio Output")).clicked()
+        {
+            app.synthesis.reconnect_output();
         }
         if app.preferences.audio != before {
             app.synthesis.configure_output(&app.preferences.audio);
@@ -318,7 +326,7 @@ fn device_row(ui: &mut Ui, audio: &mut OutputSettings, devices: &Devices) {
                 .iter()
                 .find(|d| d.id == audio.device)
                 .map(|d| d.name.clone())
-                .unwrap_or_else(|| crate::i18n::t("Not Connected (Using System Default)").to_owned())
+                .unwrap_or_else(|| crate::i18n::t("Not Connected").to_owned())
         };
         crate::ui::theme::dropdown("settings-output-device")
             .width(ui.available_width()).truncate()

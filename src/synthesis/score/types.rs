@@ -14,6 +14,8 @@ use crate::synthesis::{
 #[serde(deny_unknown_fields)]
 pub struct ScorePhone {
     #[serde(skip)]
+    pub(crate) model_bound: bool,
+    #[serde(skip)]
     pub(crate) dictionary: Option<crate::synthesis::advanced_dictionary::prosody::Mark>,
     #[serde(default)]
     pub separator: bool,

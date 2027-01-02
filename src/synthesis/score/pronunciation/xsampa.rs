@@ -35,6 +35,13 @@ pub(in crate::synthesis) fn transcribe(token: &str, class: &str) -> Option<Vec<S
             continue;
         }
         let split = [
+            ("b_<", "ɓ"),
+            ("d_<", "ɗ"),
+            ("J\\_<", "ʄ"),
+            ("g_<", "ɠ"),
+            ("G\\_<", "ʛ"),
+            ("@\u{60}", "ɚ"),
+            ("3\u{60}", "ɝ"),
             ("r\\\u{60}", "ɻ"),
             ("J\\", "ɟ"),
             ("G\\", "ɢ"),

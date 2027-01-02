@@ -82,7 +82,7 @@ impl PhoneTable {
         self.first(key)
     }
 
-    fn first(&self, key: &str) -> Result<Phones> {
+    pub(super) fn first(&self, key: &str) -> Result<Phones> {
 
         self.entries.get(key).and_then(|readings| readings.alternatives.first()).cloned()
             .ok_or_else(|| unknown(key))
@@ -121,6 +121,7 @@ pub(in crate::synthesis) struct Dictionary {
     words: WordReadings,
     english_jsm: Option<JsmModel>,
     classes: HashMap<String, String>,
+    joint: Option<super::joint::Joint>,
 }
 
 impl Dictionary {
@@ -142,12 +143,16 @@ impl Dictionary {
         } else {
             None
         };
+        let joint = (!legacy).then(|| super::joint::Joint::load(
+            &directory.join(format!("{}-jsm.data", language.id()))
+        )).flatten();
         let classes = catalog.classes(language);
         Ok(Self {
             language,
             phones,
             words,
             english_jsm,
+            joint,
             classes,
         })
     }
@@ -198,9 +203,13 @@ impl Dictionary {
                 Ok(super::english::split(phones,&classes))
             },
             Language::Cantonese => {
-                Ok(vec![self.phones.first(
-                    token.trim_end_matches(['1', '2', '3', '4', '5', '6']),
-                )?])
+                let token = token.trim_end_matches(['1', '2', '3', '4', '5', '6']);
+                let phones = self.phones.first(token).or_else(|missing| {
+                    self.joint.as_ref().map(|model| model.approximate(token)
+                        .filter(|phones| phones.iter().all(|p| self.classes.contains_key(p)))
+                        .unwrap_or_else(|| vec!["sil".into()])).ok_or(missing)
+                })?;
+                Ok(vec![phones])
             }
 
             _ => unreachable!("dedicated language adapters"),

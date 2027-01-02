@@ -64,7 +64,7 @@ pub(crate) fn show(app: &mut App, ctx: &Context) {
         || app.about
         || app.pending.is_some()
         || app.error.is_some()
-        || app.voice_manager
+        || app.resources.is_open() || app.voice_manager
         || app.instrument_manager
         || app.first_run.is_some()
         || app.recording.has_dialog()

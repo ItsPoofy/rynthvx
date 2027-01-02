@@ -17,6 +17,12 @@ pub struct RetakeSelection {
     pub can_step_next: bool,
 }
 
+enum TakeEdit {
+    Create,
+    Audition,
+    Prune,
+}
+
 struct SelectedTakes {
     group: String,
     sets: Vec<(EntityId, TakeSet)>,
@@ -148,11 +154,11 @@ impl Editor {
             RetakeComponent::Pitch => "Retake Pitch",
             RetakeComponent::Timbre => "Retake Timbre",
         };
-        Ok(self.write_take_sets(label, &group, sets))
+        Ok(self.write_take_sets(TakeEdit::Create, label, &group, sets))
     }
 
     pub fn select_retake(&mut self, id: u32) -> Result<usize, String> {
-        self.edit_retakes("Change Retake", |set| set.select(id))
+        self.edit_retakes(TakeEdit::Audition, "Change Retake", |set| set.select(id))
     }
 
     pub fn select_note_retake(
@@ -162,7 +168,7 @@ impl Editor {
         id: u32,
     ) -> Result<usize, String> {
         let sets = self.note_take_set(group_id, note_id)?;
-        self.edit_take_sets("Change Retake", sets, |set| set.select(id))
+        self.edit_take_sets(TakeEdit::Audition, "Change Retake", sets, |set| set.select(id))
     }
 
     pub fn step_retake(&mut self, direction: i32) -> Result<usize, String> {
@@ -175,7 +181,7 @@ impl Editor {
         if !selection.can_step(direction) {
             return Ok(0);
         }
-        self.edit_retakes("Change Retake", |set| {
+        self.edit_retakes(TakeEdit::Audition, "Change Retake", |set| {
             if let Some(next_id) = set.adjacent_id(direction) {
                 set.select(next_id)?;
             }
@@ -188,7 +194,7 @@ impl Editor {
 
 
     pub fn prune_retakes(&mut self) -> Result<usize, String> {
-        self.edit_retakes("Trim to Active Takes", |set| {
+        self.edit_retakes(TakeEdit::Prune, "Trim to Active Takes", |set| {
             set.retain_current();
             Ok(())
         })
@@ -202,7 +208,7 @@ impl Editor {
         note_id: EntityId,
     ) -> Result<usize, String> {
         let sets = self.note_take_set(group_id, note_id)?;
-        self.edit_take_sets("Trim to Active Takes", sets, |set| {
+        self.edit_take_sets(TakeEdit::Prune, "Trim to Active Takes", sets, |set| {
             set.retain_current();
             Ok(())
         })
@@ -212,15 +218,17 @@ impl Editor {
 
     fn edit_retakes(
         &mut self,
+        action: TakeEdit,
         label: &str,
         edit: impl FnMut(&mut TakeSet) -> Result<(), String>,
     ) -> Result<usize, String> {
         let sets = self.selected_take_sets()?;
-        self.edit_take_sets(label, sets, edit)
+        self.edit_take_sets(action, label, sets, edit)
     }
 
     fn edit_take_sets(
         &mut self,
+        action: TakeEdit,
         label: &str,
         sets: Option<SelectedTakes>,
         mut edit: impl FnMut(&mut TakeSet) -> Result<(), String>,
@@ -231,7 +239,7 @@ impl Editor {
         for (_, set) in &mut sets {
             edit(set)?;
         }
-        Ok(self.write_take_sets(label, &group, sets))
+        Ok(self.write_take_sets(action, label, &group, sets))
     }
 
     fn note_take_set(
@@ -277,6 +285,7 @@ impl Editor {
 
     fn write_take_sets(
         &mut self,
+        action: TakeEdit,
         label: &str,
         group_id: &str,
         sets: Vec<(EntityId, TakeSet)>,
@@ -285,7 +294,15 @@ impl Editor {
             .into_iter()
             .map(|(id, set)| (id, set.to_value()))
             .collect();
-        self.begin(label);
+        let preview = matches!(action, TakeEdit::Audition)
+            && !self.is_editing()
+            && self.history.auditioning(group_id, values.keys().copied());
+        if !preview {
+            self.begin(label);
+            if matches!(action, TakeEdit::Create) {
+                self.history.mark_retake(group_id, values.keys().copied());
+            }
+        }
         let mut changed = 0;
         if let Some(group) = self.project.group_mut(group_id) {
             for note in &mut group.notes {
@@ -297,7 +314,12 @@ impl Editor {
                 }
             }
         }
-        self.finish();
+        if !preview {
+            self.finish();
+        } else if changed > 0 {
+            self.history.advance();
+            self.revision += 1;
+        }
         changed
     }
 }

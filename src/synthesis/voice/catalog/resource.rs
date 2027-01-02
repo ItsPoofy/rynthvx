@@ -20,8 +20,7 @@ const MAX_INDEX_BYTES: usize = 16 * 1024 * 1024;
 const MAX_CONFIGURATION_BYTES: usize = 64 * 1024;
 
 pub(super) struct Configuration {
-    pub metadata: super::super::config::VoiceConfiguration,
-    pub model_version: u8,
+    pub metadata: Result<super::super::config::VoiceConfiguration>,
     pub name: String,
     pub vendor: String,
     pub version: String,
@@ -64,6 +63,11 @@ impl ModelPresence {
         .filter_map(|(present, role)| (!present).then_some(role))
         .collect()
     }
+
+    pub(super) fn has_conflicting_generation(&self, model_version: u8) -> bool {
+        let expected = usize::from(model_version - 1);
+        [self.f0, self.timbre].iter().any(|roles| !roles[expected] && roles[1 - expected])
+    }
 }
 
 pub(super) fn configuration(directory: &Path, context: &FormatContext) -> Result<Configuration> {
@@ -105,7 +109,7 @@ pub(super) fn configuration(directory: &Path, context: &FormatContext) -> Result
         }
     }
     let mut configuration = configuration.ok_or_else(|| file_failure.clone().unwrap_or_else(|| VoiceError::new("The voice lacks a name configuration resource")))?;
-    if let Some(error) = file_failure && models.missing(configuration.model_version).iter().any(|role| *role != "Duration") {
+    if let Some(error) = file_failure && let Ok(metadata) = &configuration.metadata && models.missing(metadata.model_version).iter().any(|role| *role != "Duration") {
         return Err(error);
     }
     configuration.models = models;
@@ -133,12 +137,7 @@ fn parse_configuration(bytes: &[u8]) -> Result<Configuration> {
             .ok_or_else(|| VoiceError::new(format!("Voice configuration is missing {key}")))
     };
     Ok(Configuration {
-        metadata: super::super::config::VoiceConfiguration::parse(bytes)?,
-        model_version: match fields.get("model-version").copied() {
-            None | Some("1") => 1,
-            Some("2") => 2,
-            _ => return Err(VoiceError::new("Unsupported voice model generation")),
-        },
+        metadata: super::super::config::VoiceConfiguration::parse(bytes),
         name: required("name")?,
         vendor: required("vendor")?,
         version: required("version")?,
@@ -192,7 +191,7 @@ fn read_metadata(
         .filter(|length| *length <= MAX_INDEX_BYTES)
         .ok_or_else(|| VoiceError::new("The voice resource index exceeds the scan size limit"))?;
     if (HEADER_BYTES + table_length) as u64 > file_length {
-        return Err(VoiceError::new("The voice resource index is truncated"));
+        return Err(VoiceError::incompatible_model("The voice resource index is truncated"));
     }
     let mut table = vec![0u8; table_length];
     file.read_exact(&mut table)?;
@@ -210,7 +209,7 @@ fn read_metadata(
     digest.update(&material);
     digest.update(&nonce);
     if digest.digest128().to_le_bytes() != header[8..24] {
-        return Err(VoiceError::new("Voice resource index checksum failed"));
+        return Err(VoiceError::incompatible_model("Voice resource index checksum failed"));
     }
     let table = stream::decode(&table, &context.constants, &material, &nonce, 4)?;
     let mut identities = HashSet::with_capacity(count);
@@ -222,7 +221,7 @@ fn read_metadata(
         let offset = u32_at(record, 48)? as u64;
         let length = u32_at(record, 52)? as u64;
         if flag > 1 || !identities.insert(id) || offset + length > file_length {
-            return Err(VoiceError::new("Invalid voice resource index contents"));
+            return Err(VoiceError::incompatible_model("Invalid voice resource index contents"));
         }
         if id == CONFIGURATION_ID.0 {
             metadata.configuration=Some(payload::read(&mut file,record,&material,context,MAX_CONFIGURATION_BYTES)?);
@@ -259,7 +258,7 @@ fn verify_signature(header: &[u8], context: &FormatContext) -> Result<()> {
     let count = decoded.len().min(low.len());
     low[..count].copy_from_slice(&decoded[..count]);
     if low != xxh3_128(&message).to_le_bytes() {
-        return Err(VoiceError::new("Voice file header checksum failed"));
+        return Err(VoiceError::incompatible_model("Voice file header checksum failed"));
     }
     Ok(())
 }

@@ -10,6 +10,7 @@ const MAX_METADATA_BYTES: u64 = 64 * 1024;
 pub(crate) struct DisplayMetadata {
     pub genres: Vec<String>,
     pub gender: Option<String>,
+    pub instrument_category: Option<String>,
     pub pitch_range: Option<String>,
     pub languages: Vec<String>,
     pub icon_path: Option<PathBuf>,
@@ -32,6 +33,8 @@ struct Entry {
 struct MetadataFile {
     name: String,
     vendor: String,
+    #[serde(default)]
+    instrument_category: serde_json::Value,
     #[serde(default)]
     genres: Vec<String>,
     #[serde(default)]
@@ -106,6 +109,8 @@ fn read_entry(path: &Path) -> Option<Entry> {
         display: DisplayMetadata {
             genres: metadata.genres,
             gender: metadata.gender.filter(|value| !value.is_empty()),
+            instrument_category: metadata.instrument_category.as_str().map(str::trim)
+                .filter(|s| !s.is_empty()).map(str::to_owned),
             pitch_range: metadata.pitch_range.filter(|range| !range.is_empty()),
             languages: metadata.languages,
             icon_path: icon_path.is_file().then_some(icon_path),

@@ -45,7 +45,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         let control = selection.controls.get(&name).cloned().unwrap_or_else(PublicModeControl::default);
         let changes = mode_controls::show(ui,
             selected_voice.as_deref().unwrap_or("unavailable"),selection.reference_id,slot,
-            &name,&control,reason.as_deref(),independent,hidden.contains(&name));
+            &name,&control,reason.as_deref(),independent,hidden.contains(&name), app.preferences.scroll_vocal_modes);
         if !changes.is_empty() {actions.push((name,changes));}
     }
     for (name,changes) in actions {

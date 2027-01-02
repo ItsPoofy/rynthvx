@@ -63,6 +63,8 @@ pub struct EditorPreferences {
     pub vertical_navigation_reversed: bool,
     pub two_dimensional_scroll: bool,
     pub paste_position: PastePosition,
+    pub instrument_paste_position: PastePosition,
+    pub instrument_group_paste: GroupPaste,
     pub default_lyrics: String,
     pub default_rap: bool,
     pub reset_pitch_to_manual: bool,
@@ -95,7 +97,9 @@ impl Default for EditorPreferences {
             vertical_navigation: WheelModifier::None,
             vertical_navigation_reversed: false,
             two_dimensional_scroll: cfg!(target_os = "macos"),
-            paste_position: PastePosition::NotSet,
+            paste_position: PastePosition::Playhead,
+            instrument_paste_position: PastePosition::NotSet,
+            instrument_group_paste: GroupPaste::NotSet,
             default_lyrics: "la".into(),
             default_rap: false,
             reset_pitch_to_manual: false,
@@ -103,7 +107,7 @@ impl Default for EditorPreferences {
             play_note_tone: false,
             show_instrument_note_names: true,
             split_lyrics_by_spaces: false,
-            group_paste: GroupPaste::NotSet,
+            group_paste: GroupPaste::Copies,
             prevent_group_overlap_drag: false,
             prevent_group_overlap_resize: false,
             parameter_erase: EraseBehavior::SetToZero,
@@ -137,5 +141,22 @@ mod tests {
         assert!(!WheelModifier::None.matches(Modifiers::CTRL));
         assert!(!WheelModifier::None.matches(Modifiers::SHIFT));
         assert!(!WheelModifier::Shift.matches(Modifiers::COMMAND.plus(Modifiers::SHIFT)));
+    }
+}
+
+impl EditorPreferences {
+    pub fn paste_position_for(&self, instrument: bool) -> PastePosition {
+        if instrument {
+            self.instrument_paste_position
+        } else {
+            self.paste_position
+        }
+    }
+    pub fn group_paste_for(&self, instrument: bool) -> GroupPaste {
+        if instrument {
+            self.instrument_group_paste
+        } else {
+            self.group_paste
+        }
     }
 }

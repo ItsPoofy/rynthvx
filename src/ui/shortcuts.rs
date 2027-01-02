@@ -47,6 +47,13 @@ impl Shortcuts {
             ctx.input_mut(|input| input.consume_key(binding.modifiers(), binding.key))
         })
     }
+    pub(crate) fn consume_action(&self, ctx: &Context, actions: &[&'static str]) -> Option<&'static str> {
+        if !ctx.input(|input| input.events.iter().any(|event| matches!(event, eframe::egui::Event::Key { pressed: true, .. }))) {
+            return None;
+        }
+        actions.iter().copied().find(|id| self.consume_id(ctx, id))
+    }
+
     pub(crate) fn consume_id(&self, ctx: &Context, id: &str) -> bool {
         ALL.iter()
             .find(|shortcut| shortcut.id == id)

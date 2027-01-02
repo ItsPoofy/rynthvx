@@ -29,7 +29,7 @@ pub use pitch_anchor::{
 };
 pub use pitch_anchor::{
     anchor_clear, anchor_copy, anchor_create_points, anchor_cut, anchor_has_selection,
-    anchor_paste_text, anchor_snap_to_grid, anchor_transpose,
+    anchor_paste_content, anchor_paste_text, anchor_snap_to_grid, anchor_transpose,
     sample_pitch_deviation_segments,
 };
 pub use pitch_edit::end_pitch_frame;
@@ -68,6 +68,20 @@ pub struct LyricEdit {
     pub original: String,
     pub focus: bool,
     pub phonemes: bool,
+    donors: Vec<Option<crate::model::DonorPhone>>,
+    original_donors: Vec<Option<crate::model::DonorPhone>>,
+}
+
+impl LyricEdit {
+    pub fn new(id: EntityId, text: String, phonemes: bool, donors: Vec<Option<crate::model::DonorPhone>>) -> Self {
+        Self { id, original:text.clone(), text, focus:true, phonemes, original_donors:donors.clone(), donors }
+    }
+
+    pub fn commit(self, editor: &mut crate::editor::Editor) {
+        if self.text == self.original && self.donors == self.original_donors {return;}
+        if self.phonemes { editor.set_phonemes(self.id, self.text, self.donors); }
+        else { editor.set_lyric(self.id,self.text); }
+    }
 }
 #[derive(Clone, Copy)]
 pub enum NoteDrag {
@@ -84,6 +98,7 @@ pub enum Gesture {
     Anchor(Box<pitch_anchor::AnchorGesture>),
     Pitch(Box<pitch_edit::PitchGesture>),
     Notes {
+        pressed_pitch: i32,
         origin_beat: f64,
         origin_pitch: f32,
         notes: Vec<Note>,

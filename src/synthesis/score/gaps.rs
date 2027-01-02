@@ -89,6 +89,7 @@ pub(super) fn absorb(notes: &mut [ScoreNote], seconds: f64) -> bool {
 
 pub(super) fn separator(language: &str) -> ScorePhone {
     ScorePhone {
+        model_bound: false,
         dictionary: None,
         separator: true,
         xsampa: false,

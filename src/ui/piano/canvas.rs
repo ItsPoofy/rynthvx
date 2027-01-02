@@ -137,6 +137,12 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     {
         let instrument = app.editor.current_track().is_instrument();
         let erase = instrument && app.piano_tool.erasing();
+        if ui.rect_contains_pointer(canvas) && !app.view_pan.is_active() {
+            if erase { crate::ui::edit_cursor::Tool::Eraser.show(ui.ctx()); }
+            else if matches!(app.piano_tool, super::Tool::NoteDraw | super::Tool::PitchDraw) {
+                crate::ui::edit_cursor::Tool::Pencil.show(ui.ctx());
+            }
+        }
         let pitch_pencil = instrument && app.piano_tool == super::Tool::PitchDraw;
         if !erase && !pitch_pencil {
             super::context_menu::prepare(app, ui, &response, canvas, &groups);
@@ -311,7 +317,7 @@ fn interaction(
             let text=super::phonemes::text(app,ui.ctx(),&reference,&note);
             app.editor.select_reference(app.editor.track,reference.id);
             app.editor.selected=BTreeSet::from([note.id]);
-            app.lyric=Some(super::LyricEdit {id:note.id,original:text.clone(),text,focus:true,phonemes:true});
+            app.lyric=Some(super::LyricEdit::new(note.id, text.clone(), true, phone_donors(&note.attributes, &text).unwrap_or_default()));
         } else if let Some((reference, note)) = hit {
             app.editor.select_reference(app.editor.track, reference.id);
             app.editor.selected = BTreeSet::from([note.id]);
@@ -321,9 +327,10 @@ fn interaction(
         } else {
             app.editor.begin(crate::i18n::t("Create Notes"));
             let at = ticks(app.view.snap_beat(beat_at(canvas, &app.view.piano, p.x))).max(0);
-            if app.create_editor_note(at, QUARTER, pitch_at(app, canvas, p.y))
-                .is_none()
-            {
+            let pitch = pitch_at(app, canvas, p.y);
+            if app.create_editor_note(at, QUARTER, pitch).is_some() {
+                super::keyboard::audition_edit(app, ui.ctx(), pitch, None);
+            } else {
                 app.status = crate::i18n::t("Create notes within the note group, or insert a new note group in the arrangement").into();
             }
             app.editor.finish();
@@ -364,6 +371,11 @@ fn interaction(
         update_gesture(app, ui, canvas);
     }
     if response.drag_stopped_by(PointerButton::Primary) {
+        if let Some(super::Gesture::Notes { notes, .. }) = &app.gesture
+            && let Some(group) = app.editor.group_mut()
+        {
+            crate::editor::note_links::finish_drag(&mut group.notes, notes);
+        }
         app.editor.finish();
         app.gesture = None;
     }

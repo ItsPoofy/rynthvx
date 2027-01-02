@@ -31,7 +31,7 @@ pub(super) fn queue(
     };
     let ask_position = placement.is_none()
         && !content.notes.is_empty()
-        && app.preferences.editor.paste_position == PastePosition::NotSet;
+        && app.preferences.editor.paste_position_for(app.editor.current_track().is_instrument()) == PastePosition::NotSet;
     let merges_groups = match target {
         crate::editor::NotePasteTarget::Group(_) => true,
         crate::editor::NotePasteTarget::AtPosition => app
@@ -42,7 +42,7 @@ pub(super) fn queue(
     };
     let ask_groups = !content.groups.is_empty()
         && !merges_groups
-        && app.preferences.editor.group_paste == GroupPaste::NotSet;
+        && app.preferences.editor.group_paste_for(app.editor.current_track().is_instrument()) == GroupPaste::NotSet;
     if !ask_position && !ask_groups {
         return false;
     }
@@ -63,8 +63,8 @@ pub(super) fn queue(
         playhead: placement.unwrap_or(app.editor.transport.position),
         screen,
         use_screen: placement.is_none()
-            && app.preferences.editor.paste_position == PastePosition::ScreenPosition,
-        linked: app.preferences.editor.group_paste == GroupPaste::Linked,
+            && app.preferences.editor.paste_position_for(app.editor.current_track().is_instrument()) == PastePosition::ScreenPosition,
+        linked: app.preferences.editor.group_paste_for(app.editor.current_track().is_instrument()) == GroupPaste::Linked,
         target,
     };
     ctx.data_mut(|data| data.insert_temp(id(), pending));

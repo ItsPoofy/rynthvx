@@ -4,10 +4,14 @@ use crate::{
 };
 use eframe::egui::*;
 
-pub(super) fn show(ui: &mut Ui, duration_unavailable: Option<&str>, pitch_unavailable: Option<&str>) -> Option<RetakeComponent> {
+pub(super) fn show(
+    ui: &mut Ui,
+    duration_unavailable: Option<&str>,
+    pitch_unavailable: Option<&str>,
+) -> Option<RetakeComponent> {
     let width = ((ui.available_width() - 4.0) * 0.5).max(1.0);
     let mut clicked = None;
-    ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+    ui.spacing_mut().item_spacing = Vec2::splat(4.0);
     for row in [
         [RetakeComponent::All, RetakeComponent::Duration],
         [RetakeComponent::Pitch, RetakeComponent::Timbre],
@@ -67,87 +71,20 @@ fn button(ui: &mut Ui, width: f32, component: RetakeComponent) -> Response {
         StrokeKind::Inside,
     );
     let ink = if enabled { TEXT() } else { MUTED() };
-    let center = pos2(rect.center().x, rect.top() + 34.0);
-    match component {
-        RetakeComponent::Duration | RetakeComponent::Pitch => {
-            let icon = if component == RetakeComponent::Duration {
-                Icon::Phonemes
-            } else {
-                Icon::Notes
-            };
-            icon.paint(ui, Rect::from_center_size(center, Vec2::splat(25.0)), ink);
-        }
-        RetakeComponent::All | RetakeComponent::PitchAndTimbre => sparkles(ui, center, ink),
-        RetakeComponent::Timbre => lips(ui, center, ink),
-    }
+    let center = pos2(rect.center().x, rect.top() + 36.0);
+    let icon = match component {
+        RetakeComponent::All | RetakeComponent::PitchAndTimbre => Icon::RetakeAll,
+        RetakeComponent::Duration => Icon::RetakeTiming,
+        RetakeComponent::Pitch => Icon::RetakePitch,
+        RetakeComponent::Timbre => Icon::RetakeTimbre,
+    };
+    icon.paint(ui, Rect::from_center_size(center, Vec2::splat(28.)), ink);
     ui.painter().text(
-        pos2(center.x, rect.bottom() - 12.0),
-        Align2::CENTER_BOTTOM,
+        pos2(center.x, rect.top() + 70.0),
+        Align2::CENTER_CENTER,
         label,
         FontId::proportional(12.0),
         ink,
     );
     response.on_hover_text(crate::lformat!("Retake {label}"))
-}
-
-fn lips(ui: &Ui, center: Pos2, ink: Color32) {
-    let contour = [
-        (-11.0, -1.0),
-        (-5.0, -6.0),
-        (0.0, -4.0),
-        (5.0, -6.0),
-        (11.0, -1.0),
-        (7.0, 5.0),
-        (0.0, 8.0),
-        (-7.0, 5.0),
-        (-11.0, -1.0),
-    ];
-    ui.painter().add(Shape::line(
-        contour
-            .into_iter()
-            .map(|(x, y)| center + vec2(x, y))
-            .collect(),
-        Stroke::new(1.3, ink),
-    ));
-    ui.painter().add(Shape::line(
-        [
-            (-10.0, -1.0),
-            (-4.0, 1.0),
-            (0.0, 0.0),
-            (4.0, 1.0),
-            (10.0, -1.0),
-        ]
-        .into_iter()
-        .map(|(x, y)| center + vec2(x, y))
-        .collect(),
-        Stroke::new(1.2, ink),
-    ));
-}
-
-fn sparkles(ui: &Ui, center: Pos2, ink: Color32) {
-    for (offset, radius) in [
-        (vec2(-4.0, 0.0), 9.0),
-        (vec2(8.0, -8.0), 3.5),
-        (vec2(9.0, 8.0), 3.0),
-    ] {
-        let center = center + offset;
-        let outline = [
-            (0.0, -1.0),
-            (0.3, -0.3),
-            (1.0, 0.0),
-            (0.3, 0.3),
-            (0.0, 1.0),
-            (-0.3, 0.3),
-            (-1.0, 0.0),
-            (-0.3, -0.3),
-            (0.0, -1.0),
-        ];
-        ui.painter().add(Shape::line(
-            outline
-                .into_iter()
-                .map(|(x, y)| center + vec2(x, y) * radius)
-                .collect(),
-            Stroke::new(1.3, ink),
-        ));
-    }
 }

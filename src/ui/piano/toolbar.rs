@@ -74,43 +74,7 @@ fn contents(app: &mut App, ui: &mut Ui) {
         ui.add_space(7.0);
         ui.label(RichText::new(crate::i18n::t("Grid")).color(MUTED()));
         ui.add_space(8.0);
-        crate::ui::theme::dropdown("grid")
-            .width(96.0)
-            .selected_text(crate::lformat!(
-                "1/{} {}",
-                app.view.grid,
-                if app.view.triplet {
-                    crate::i18n::t("Triplet")
-                } else {
-                    crate::i18n::t("Notes")
-                }
-            ))
-            .show_ui(ui, |ui| {
-                for value in [4, 8, 16, 32, 64, 128] {
-                    if ui
-                        .selectable_label(
-                            app.view.grid == value && !app.view.triplet,
-                            crate::lformat!("1/{value} note"),
-                        )
-                        .clicked()
-                    {
-                        app.view.grid = value;
-                        app.view.triplet = false;
-                    }
-                }
-                for value in [8, 16, 32, 64] {
-                    if ui
-                        .selectable_label(
-                            app.view.grid == value && app.view.triplet,
-                            crate::lformat!("1/{value} triplet"),
-                        )
-                        .clicked()
-                    {
-                        app.view.grid = value;
-                        app.view.triplet = true;
-                    }
-                }
-            });
+        crate::ui::grid::picker(ui, &mut app.view, 96.0);
         ui.add_space(9.0);
         if ui
             .add(

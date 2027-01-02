@@ -8,7 +8,7 @@ impl App {
     }
 
     pub(crate) fn paste_content(&mut self, data: Content, at: i64) -> Result<usize, String> {
-        let linked = self.preferences.editor.group_paste == crate::ui::settings::GroupPaste::Linked;
+        let linked = self.preferences.editor.group_paste_for(self.editor.current_track().is_instrument()) == crate::ui::settings::GroupPaste::Linked;
         self.paste_content_with_group_mode(data, at, linked)
     }
 

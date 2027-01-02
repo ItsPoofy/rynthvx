@@ -32,7 +32,7 @@ impl AudioFileFormat {
 
     pub fn from_id(id: &str) -> Result<Self, String> {
         Self::ALL.into_iter().find(|format| format.id() == id)
-            .ok_or_else(|| "Select a valid file format".into())
+            .ok_or_else(|| "Select a valid file format.".into())
     }
 
     pub fn converter(self, configured: Option<&Path>) -> Result<Option<PathBuf>, String> {
@@ -41,20 +41,23 @@ impl AudioFileFormat {
             return path.is_file().then(|| path.to_owned()).map(Some)
                 .ok_or_else(|| "Invalid converter path. Choose FFmpeg in Settings.".into());
         }
+        Self::detect_converter().map(Some).ok_or_else(|| "FFmpeg was not found. Choose an audio converter in Settings.".into())
+    }
+
+    pub fn detect_converter() -> Option<PathBuf> {
         let name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
         let bundled = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.join(name)));
-        let path = bundled.into_iter().chain(
+        bundled.into_iter().chain(
             std::env::var_os("PATH").into_iter().flat_map(|paths|
                 std::env::split_paths(&paths).map(|p| p.join(name)).collect::<Vec<_>>())
-        ).find(|p| p.is_file());
-        path.map(Some).ok_or_else(|| "FFmpeg was not found. Choose an audio converter in Settings.".into())
+        ).filter(|p| p.is_file()).find_map(|p| std::path::absolute(p).ok())
     }
 
     pub fn save(self, path: &Path, audio: &RenderedAudio, wave: WaveFormat, converter: Option<&Path>) -> Result<(), String> {
         if self == Self::Wav { return save_wav_as(path, audio, wave).map_err(|e| e.to_string()); }
         let converter = converter.ok_or("FFmpeg was not found. Choose an audio converter in Settings.")?;
-        let parent = path.parent().ok_or("Invalid export path")?;
-        let stage = parent.join(format!(".rynthvx-export-{}", uuid::Uuid::new_v4()));
+        let parent = path.parent().ok_or("Invalid export path.")?;
+        let stage = parent.join(format!(".rynthv-export-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&stage).map_err(|e| e.to_string())?;
         let temporary = ConversionFiles { wave: stage.join("input.wav"), output: stage.join(format!("output.{}", self.id())), directory: stage };
         save_wav_as(&temporary.wave, audio, wave).map_err(|e| e.to_string())?;
@@ -79,12 +82,12 @@ impl AudioFileFormat {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x08000000);
         }
-        let result = command.output().map_err(|e| format!("Cannot start the audio converter: {e}"))?;
+        let result = command.output().map_err(|e| format!("Could not start the audio converter: {e}"))?;
         if !result.status.success() {
             return Err(format!("Audio conversion failed: {}", String::from_utf8_lossy(&result.stderr).trim()));
         }
         if fs::metadata(&temporary.output).map_err(|e| e.to_string())?.len() == 0 {
-            return Err("The audio converter did not produce a valid file".into());
+            return Err("The audio converter did not produce a valid file.".into());
         }
         fs::rename(&temporary.output, path).map_err(|e| e.to_string())
     }

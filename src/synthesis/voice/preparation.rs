@@ -182,7 +182,7 @@ impl PreparedVoice {
                 if !self.uses_independent_timing() {
                     let duration = self.model("duration")?;
                     let root = duration.node(duration.root_index())?;
-                    if root.type_id != super::DURATION_ROOT_TYPE_ID || root.children.len() != 14 {
+                    if !super::DurationConfiguration::is_root(root.type_id) || root.children.len() != 14 {
                         return Err(VoiceError::new("Unsupported duration stage structure"));
                     }
                     super::DurationConfiguration::parse(&duration.resource_bytes(duration.root_index())?)?;

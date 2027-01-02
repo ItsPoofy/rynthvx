@@ -2,10 +2,7 @@ use super::pitch;
 use crate::{
     app::App,
     model::{beats, ticks},
-    ui::{
-        group_geometry::{clip_rect, visible_note_rect},
-        piano::scene::SceneGroup,
-    },
+    ui::{group_geometry::visible_note_rect, piano::scene::SceneGroup},
 };
 use eframe::egui::*;
 
@@ -29,7 +26,7 @@ pub(super) fn draw(app: &App, ui: &Ui, canvas: Rect, groups: &[SceneGroup], fore
             continue;
         };
         let active = app.editor.reference == Some(group.reference.id);
-        let clip = clip_rect(&group.reference, canvas, &app.view.piano).intersect(ui.clip_rect());
+        let clip = canvas.intersect(ui.clip_rect());
         let painter = ui.painter().with_clip_rect(clip);
         if !clip.is_positive() {
             continue;
@@ -74,16 +71,41 @@ pub(super) fn draw(app: &App, ui: &Ui, canvas: Rect, groups: &[SceneGroup], fore
                     pitch::curve_ink(),
                     alpha * fade * if active { 1.0 } else { 0.52 },
                 );
-                curve(
-                    app,
-                    &painter,
-                    canvas,
-                    output,
-                    players,
-                    voice,
-                    Stroke::new(1.0, color),
-                    fade * if active { 1.0 } else { 0.52 },
-                );
+                let time = &app.editor.project.time;
+                let seconds = |x| {
+                    time.seconds_at(ticks(crate::ui::timeline::beat_at(
+                        canvas,
+                        &app.view.piano,
+                        x,
+                    )))
+                };
+                let x = |seconds| {
+                    crate::ui::timeline::x_at(
+                        canvas,
+                        &app.view.piano,
+                        beats(time.position_at(seconds)),
+                    )
+                };
+                for span in group
+                    .pitch_windows
+                    .visible(seconds(clip.left()), seconds(clip.right()))
+                {
+                    let bounds = Rect::from_min_max(
+                        pos2(x(span.start), clip.top()),
+                        pos2(x(span.end), clip.bottom()),
+                    );
+                    let clipped = painter.with_clip_rect(bounds.intersect(clip));
+                    curve(
+                        app,
+                        &clipped,
+                        canvas,
+                        output,
+                        players,
+                        voice,
+                        Stroke::new(1.0, color),
+                        fade * if active { 1.0 } else { 0.52 },
+                    );
+                }
             }
         }
     }

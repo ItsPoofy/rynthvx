@@ -10,7 +10,7 @@ pub(crate) mod separators;
 pub mod diagnostic;
 
 use crate::synthesis::voice::{
-    DURATION_ROOT_TYPE_ID, DurationConfiguration, PreparedModule, PreparedTree, Result, VoiceError,
+    DurationConfiguration, PreparedModule, PreparedTree, Result, VoiceError,
 };
 
 use serde::{Deserialize, Serialize};
@@ -59,7 +59,7 @@ impl<'a> DurationStage<'a> {
         #[cfg(feature = "synth-profile")]
         let _profile = crate::synthesis::profiling::span("duration.prepare");
         let root = tree.node(tree.root_index())?;
-        if root.type_id != DURATION_ROOT_TYPE_ID {
+        if !DurationConfiguration::is_root(root.type_id) {
             return Err(VoiceError::new(
                 "The supplied tree is not the local duration model",
             ));

@@ -143,8 +143,8 @@ impl NotePerformance {
     }
 
     pub fn write_expression(note: &mut Note, x: f64, y: f64) {
-        write_number(&mut note.attributes, "expValueX", x, 0.0);
-        write_number(&mut note.attributes, "expValueY", y, 0.0);
+        write_optional(&mut note.attributes, "expValueX", Some(x as f32));
+        write_optional(&mut note.attributes, "expValueY", Some(y as f32));
     }
 
     /// `inherited` is the voice default the note uses when it has no value.

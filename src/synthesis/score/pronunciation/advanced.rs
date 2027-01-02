@@ -8,7 +8,7 @@ use crate::{
         voice::{PreparedTree, Result, VoiceError},
     },
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 fn tag(language: Language) -> &'static str {
     match language {
@@ -30,7 +30,6 @@ fn inventory(
     frontend: &LyricFrontend,
     tree: &PreparedTree,
     model: &DictionaryModel,
-    preferred: Language,
     available: &[Language],
 ) -> Result<Vec<Sound>> {
     let hints: BTreeMap<_, _> = model
@@ -38,37 +37,11 @@ fn inventory(
         .map(|(lang, set, symbol, ipa)| ((lang, set, symbol), ipa))
         .collect();
     let mut sounds = Vec::new();
-    for lang in std::iter::once(preferred).filter(|l| available.contains(l))
-        .chain(available.iter().copied().filter(|l| *l != preferred)) {
-        let table = tree.declared_phones(lang.id())?;
-        if table.is_empty() {
-            continue;
-        }
-        let mut seen = BTreeSet::new();
-        let raw = table.iter().map(|s| (s.as_str(), Some(s.clone()), None));
-        let resources = frontend.catalog.for_language(lang).map(|entry| {
-            (
-                entry.symbol.as_str(),
-                tree.model_phone_token(lang.id(), &entry.symbol, &entry.xsampa)
-                    .ok(),
-                Some(entry),
-            )
-        });
-        for (symbol, token, entry) in resources.chain(raw) {
-            let Some(token) = token else {
-                continue;
-            };
-            if seen.contains(symbol) {
-                continue;
-            }
-            let Ok(resolved) = tree.resolve_phone(lang.id(), &token) else {
-                continue;
-            };
-            if resolved.used_silence_fallback
-                || matches!(resolved.source_class, None | Some("silence" | "breath"))
-            {
-                continue;
-            }
+    let descriptors = tree.descriptors()?.is_some();
+    for &lang in available {
+        let declared = tree.declared_phones(lang.id())?;
+        for phone in super::donors::sources(&frontend.catalog, tree, lang)? {
+            let super::donors::Source {symbol,token,entry,resolved} = phone;
             let class = resolved.source_class.unwrap_or_default();
             let system = entry.is_some() && frontend.catalog.uses_system_symbols();
             let legacy = !frontend.catalog.uses_system_symbols()
@@ -111,31 +84,41 @@ fn inventory(
                 .or(mapped)
                 .or(native)
                 .unwrap_or_default();
-            seen.insert(symbol);
-            sounds.push(Sound {
+            if ipa.is_empty() {
+                continue;
+            }
+            let scoped = !descriptors || entry.is_some_and(|e| e.language == Some(lang))
+                || declared.iter().any(|native| native == resolved.unified_symbol);
+            sounds.push(((!scoped).then_some(resolved.unified_phone_index), Sound {
                 language: lang.id().into(),
+                scoped,
                 symbol: symbol.to_owned(),
                 ipa,
                 vowel: matches!(class, "vowel" | "diphthong"),
                 token,
                 xsampa: false,
-            });
+            }));
         }
     }
-    Ok(sounds)
+    sounds.sort_unstable_by(|(_, a), (_, b)| {
+        (!a.scoped, &a.symbol, &a.token, &a.language).cmp(&(!b.scoped, &b.symbol, &b.token, &b.language))
+    });
+    let mut shared = std::collections::BTreeSet::new();
+    Ok(sounds.into_iter().filter_map(|(index, sound)| {
+        index.is_none_or(|index| shared.insert((index, sound.ipa.clone()))).then_some(sound)
+    }).collect())
 }
 
 #[derive(Clone, Default)]
 pub(super) struct Plan {
     pub row: Option<ResolvedNote>,
-    pub fallback: bool,
     pub manual: bool,
 }
 
 pub(super) fn plan(
     notes: &[&NoteInput], languages: &mut [Language], routes: &[Option<&str>],
     input: &OwnerInput, frontend: &LyricFrontend, tree: &PreparedTree,
-    family: crate::synthesis::voice::VoiceFamily, european: bool,
+    family: crate::synthesis::voice::VoiceFamily,
 ) -> Vec<Plan> {
     use std::collections::HashMap;
     let mut rows = vec![Plan::default(); notes.len()];
@@ -183,23 +166,18 @@ pub(super) fn plan(
             let singing = singing.unwrap_or_else(|| input.voice.auto_pronunciation_adjustments
                 || dictionary.is_some_and(|d| d.apply_suggested_singing));
             let display_xsampa = frontend.xsampa(note.attributes.get("phoneset").and_then(|v| v.as_str()) == Some("xsampa"));
-            let picked = words.entry((id, preferred, text, reading, singing, display_xsampa)).or_insert_with(|| {
+            let picked = words.entry((id, text, reading, singing, display_xsampa)).or_insert_with(|| {
                 let Some(units) = model.reading_for(text, reading)? else { return Ok(None) };
-                let sounds = inventories.entry((id, preferred)).or_insert_with(|| inventory(frontend, tree, model, preferred, &available))
+                let sounds = inventories.entry(id).or_insert_with(|| inventory(frontend, tree, model, &available))
                     .as_ref().map_err(ToString::to_string)?;
                 select_word(model, &units, singing, sounds, frontend, tree, display_xsampa).map(Some)
             });
-            if matches!(picked, Ok(None)) {
-                if let Some(lang) = model.target_language().filter(|&l| l != preferred
-                    && available.contains(&l)
-                    && frontend.resolve_for_model(l, text, european, tree).is_ok()) {
-                    languages[index] = lang;
-                }
-            }
             picked.clone()
         })();
         rows[index].row = match result {
-            Ok(None) => { rows[index].fallback = !rows[index].manual; None },
+            Ok(None) if rows[index].manual => None,
+            Ok(None) => Some(ResolvedNote::new(preferred, Err(VoiceError::new(
+                format!("No dictionary reading for {text}")))).map(Phone::Stock)),
             Ok(Some(syllables)) => {
                 let mut row=ResolvedNote::new(preferred, Ok(Vec::new())).map(Phone::Stock);
                 row.syllables=syllables;
@@ -207,6 +185,9 @@ pub(super) fn plan(
             }
             Err(error) => Some(ResolvedNote::new(preferred, Err(VoiceError::new(error))).map(Phone::Stock)),
         };
+        if let Some(row) = &mut rows[index].row && row.error.is_some() {
+            row.placeholder_language = Some(frontend.default_language());
+        }
     }
     rows
 }
@@ -255,6 +236,7 @@ fn select_word(
                     }
                 } else { sound.symbol.clone() };
                 Ok::<_, String>(Phone::Selected(Box::new(ScorePhone {
+                    model_bound: true,
                     separator: false,
                     xsampa: sound.xsampa,
                     language: sound.language.clone(),

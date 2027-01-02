@@ -63,8 +63,16 @@ fn request(app: &mut App, ctx: &Context, request: Request) {
 pub(crate) fn clipboard_events(app: &mut App, ctx: &Context) -> bool {
     // Label selections do not focus a TextEdit. Leave their clipboard event
     // for egui's selection plugin instead of copying/cutting editor notes.
-    if ctx.plugin::<eframe::egui::text_selection::LabelSelectionState>().lock().has_selection()
-        && ctx.input(|input| input.events.iter().any(|event| matches!(event, Event::Copy | Event::Cut)))
+    if ctx
+        .plugin::<eframe::egui::text_selection::LabelSelectionState>()
+        .lock()
+        .has_selection()
+        && ctx.input(|input| {
+            input
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::Copy | Event::Cut))
+        })
     {
         return true;
     }
@@ -127,7 +135,10 @@ fn paste_text(app: &mut App, ctx: &Context, text: &str) {
             return;
         }
         let linked = request.linked.unwrap_or(
-            app.preferences.editor.group_paste == crate::ui::settings::GroupPaste::Linked,
+            app.preferences
+                .editor
+                .group_paste_for(app.editor.current_track().is_instrument())
+                == crate::ui::settings::GroupPaste::Linked,
         );
         let result = app.paste_content_into(content, request.at, linked, request.target);
         super::report_paste(app, result);
@@ -136,7 +147,10 @@ fn paste_text(app: &mut App, ctx: &Context, text: &str) {
     let target = app.editor.note_paste_target();
     if !app.editor.group_focus
         && crate::ui::lanes::parameter_active(app)
-        && content.parameters.values().any(|curve| !curve.points.is_empty())
+        && content
+            .parameters
+            .values()
+            .any(|curve| !curve.points.is_empty())
     {
         crate::ui::lanes::parameter_paste_text(app, text);
     } else if !content.notes.is_empty() || !content.groups.is_empty() {

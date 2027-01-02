@@ -33,7 +33,7 @@ pub(super) fn show(ui:&mut Ui,settings:&UnisonSettings,plan:&SeatingPlan,speaker
     if speakers.is_empty(){return false}
     let icon=Rect::from_min_size(rect.right_top()+vec2(-25.0,5.0),vec2(20.0,20.0));
     let response=ui.interact(icon,ui.id().with("shuffle-seating"),Sense::click());
-    Image::new(include_image!("../../../../assets/icons/choir-shuffle.svg"))
+    Image::new(include_image!("../../../../assets/icons/rynthv/choir-shuffle.svg"))
         .tint(if response.hovered(){TEXT()}else{MUTED()}).paint_at(ui,icon.shrink(2.0));
     response
         .control_hint(

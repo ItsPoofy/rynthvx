@@ -62,29 +62,9 @@ pub fn show(app: &mut App, ctx: &Context) {
                             crate::i18n::t("Snap Nearby Note Boundaries to 1/32 Beat"),
                         );
                     } else {
-                        ui.label(crate::i18n::t("Audio2Score Model Folder"));
-                        ui.horizontal(|ui| {
-                            if ui.button(crate::i18n::t("Choose Folder")).clicked() {
-                                let mut dialog = rfd::FileDialog::new();
-                                if let Some(path) = &app.preferences.audio2score_model_directory {
-                                    dialog = dialog.set_directory(path);
-                                }
-                                if let Some(path) = dialog.pick_folder() {
-                                    app.preferences.audio2score_model_directory = Some(path);
-                                    state.error = None;
-                                }
-                            }
-                            if app.preferences.audio2score_model_directory.is_some()
-                                && ui.button(crate::i18n::t("Reset")).clicked()
-                            {
-                                app.preferences.audio2score_model_directory = None;
-                                state.error = None;
-                            }
-                        });
-                        ui.weak(app.preferences.audio2score_model_directory.as_deref()
-                            .map(|path| path.display().to_string())
-                            .unwrap_or_else(|| crate::i18n::t("Auto").to_owned()));
-                        ui.weak("audio2score.dnni + audio2score-b.bin");
+                        if model_folder(app, ui) {
+                            state.error = None;
+                        }
                         ui.horizontal(|ui| {
                             ui.label(crate::i18n::t("Note Detection Sensitivity"));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -184,4 +164,32 @@ pub fn show(app: &mut App, ctx: &Context) {
     if start_extraction {
         app.begin_extract_notes(ctx);
     }
+}
+
+pub(super) fn model_folder(app: &mut App, ui: &mut Ui) -> bool {
+    let mut changed = false;
+    ui.label(crate::i18n::t("Audio2Score Model Folder"));
+    ui.horizontal(|ui| {
+        if ui.button(crate::i18n::t("Choose Folder")).clicked() {
+            let mut dialog = rfd::FileDialog::new();
+            if let Some(path) = &app.preferences.audio2score_model_directory {
+                dialog = dialog.set_directory(path);
+            }
+            if let Some(path) = dialog.pick_folder() {
+                app.preferences.audio2score_model_directory = Some(path);
+                changed = true;
+            }
+        }
+        if app.preferences.audio2score_model_directory.is_some()
+            && ui.button(crate::i18n::t("Reset")).clicked()
+        {
+            app.preferences.audio2score_model_directory = None;
+            changed = true;
+        }
+    });
+    ui.weak(app.preferences.audio2score_model_directory.as_deref()
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|| crate::i18n::t("Auto").to_owned()));
+    ui.weak("audio2score.dnni + audio2score-b.bin");
+    changed
 }

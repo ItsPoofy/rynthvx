@@ -99,7 +99,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         _ => None,
     };
     if let Some(id) = active_model {
-        crate::ui::panels::advanced_reading(app, ui, id);
+        crate::ui::panels::advanced_reading(app, ui, id, !app.editor.is_editing());
     }
     let pronunciation = match effective {
         Some(Language::English) => Some(("relaxedPronunciation", crate::i18n::t("Use relaxed consonants"), true)),

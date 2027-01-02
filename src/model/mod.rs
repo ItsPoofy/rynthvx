@@ -55,6 +55,6 @@ pub(crate) mod shared_json {
     }
 }
 mod advanced_note;
-pub use advanced_note::advanced_note_options;
+pub use advanced_note::{DonorPhone, advanced_note_options, automatic_pronunciation, phone_donors};
 mod singer;
 pub use singer::{singer_database,effective_singer_database};

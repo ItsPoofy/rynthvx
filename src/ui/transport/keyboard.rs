@@ -78,7 +78,7 @@ pub fn shortcuts(app: &mut App, ctx: &Context) {
                 app.editor.transport.stop();
             }
             Action::Record => {
-                if !app.settings && !app.about && !app.voice_manager && !app.instrument_manager
+                if !app.settings && !app.about && !app.resources.is_open() && !app.voice_manager && !app.instrument_manager
                     && app.pending.is_none() && app.error.is_none() && !eframe::egui::Popup::is_any_open(ctx)
                 {
                     app.toggle_midi_recording();

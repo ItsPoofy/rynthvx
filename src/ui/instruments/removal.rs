@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 /// Offer every installed revision of `entry`'s instrument for deletion. A revision
 /// is its folder of models, `<instrument id>/<revision>/`.
-pub(super) fn request(app: &App, ctx: &Context, entry: &Entry) {
+pub(in crate::ui) fn request(app: &App, ctx: &Context, entry: &Entry) {
     let catalog = &app.synthesis.instruments.catalog;
     let folder = |entry: &Entry| entry.main.parent().map_or_else(|| entry.main.clone(), Path::to_path_buf);
     let mut versions: Vec<&Entry> = Vec::new();

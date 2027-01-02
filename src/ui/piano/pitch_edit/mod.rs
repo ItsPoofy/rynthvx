@@ -37,7 +37,7 @@ fn blocked(app: &App, ctx: &Context) -> bool {
         || app.pending.is_some()
         || app.error.is_some()
         || app.settings
-        || app.voice_manager
+        || app.resources.is_open() || app.voice_manager
         || app.about
         || app.rename.is_some()
         || app.time_edit.is_some()
@@ -58,7 +58,9 @@ pub(super) fn interaction(app: &mut App, ui: &Ui, response: &Response, canvas: R
         if app.editor.current_track().is_instrument() {
             crate::ui::instruments::lanes::pencil_cursor(app, ui);
         } else {
-            ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+            if ui.input(|i| i.pointer.secondary_down()) || app.piano_tool.erasing() {
+                crate::ui::edit_cursor::Tool::Eraser.show(ui.ctx());
+            } else { crate::ui::edit_cursor::Tool::Pencil.show(ui.ctx()); }
         }
     }
     let events = ui.input(|i| i.events.clone());
