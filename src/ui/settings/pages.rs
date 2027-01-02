@@ -23,7 +23,7 @@ pub(crate) fn language_row(app: &mut App, ui: &mut Ui) {
                     if ui.selectable_value(&mut app.preferences.language,language,language.name()).changed() {
                         crate::i18n::set_language(language);
                         #[cfg(any(target_os = "macos", target_os = "linux"))]
-                        if let Err(error) = crate::ui::theme::fonts(ui.ctx()) { app.status = error; }
+                        crate::ui::theme::fonts(ui.ctx());
                     }
                 }
             });
