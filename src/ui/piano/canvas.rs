@@ -231,7 +231,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
     super::retakes::show(app, ui, canvas, &groups);
     manual.draw(app, ui, canvas);
-    let group_outlines = scene::headers(app, ui, canvas, &groups);
+    scene::headers(app, ui, canvas, &groups);
     if app.editor.current_track().is_instrument(){crate::ui::instruments::articulation_toolbar(app,ui,canvas);}
     if let Some(origin) = super::gestures::selection_origin(&app.gesture, app, canvas)
         && let Some(p) = ui.input(|i| i.pointer.interact_pos())
@@ -246,31 +246,25 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     {
         lyric(app, ui, canvas, &reference);
     }
-    let viewport_hovered = ui.rect_contains_pointer(all);
+    let instrument = app.editor.current_track().is_instrument();
     crate::ui::scrollbars::horizontal(
         ui,
         "piano-scrollbar",
         Rect::from_min_max(
-            pos2(canvas.left(), canvas.bottom() - 12.0),
-            canvas.max - vec2(12.0, 0.0),
+            pos2(canvas.left() + 3.0, all.bottom() - if instrument { 14.0 } else { 12.0 }),
+            all.max - vec2(8.0, 0.0),
         ),
         &mut app.view.piano,
-        beats(app.editor.project.end()) + 32.0,
-        viewport_hovered,
-        &group_outlines,
+        crate::ui::scrollbars::project_end(ui,&app.editor),
+        instrument,
     );
     crate::ui::scrollbars::vertical(
         ui,
-        Rect::from_min_max(pos2(canvas.right() - 12.0, canvas.top()), canvas.max - vec2(0.0, 12.0)),
+        Rect::from_min_max(pos2(canvas.right() - 12.0, canvas.top()), canvas.max),
         &mut app.view.top_pitch,
         app.view.row_height,
-        viewport_hovered,
-        &group_outlines,
+        instrument,
     );
-    if viewport_hovered {
-        let corner = Rect::from_min_max(canvas.max - Vec2::splat(12.0), canvas.max);
-        crate::ui::scrollbars::backdrop(ui, corner, &group_outlines);
-    }
     if let Some(position) = hover_position {
         hover_playhead(ui,Rect::from_min_max(ruler.min,canvas.max),ruler.bottom(),&app.view.piano,position);
     }

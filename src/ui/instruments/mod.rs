@@ -34,7 +34,7 @@ pub use selector::{popup, waveform_picker};
 
 pub fn label(column: Column) -> &'static str {
     crate::i18n::t(match column {
-        Column::Voice => "Track",
+        Column::Voice => "Instrument",
         Column::Note => "Notes",
         Column::Dictionary => "Mic Mixer",
         Column::Effects => "Effects",

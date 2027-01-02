@@ -176,12 +176,14 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
             &[
                 t("Language Packs"),
                 t("Pronunciation Models"),
+                t("Target Dictionary Folder"),
                 t("+ Add File"),
                 add,
                 rescan,
                 "f0.dnni",
                 "R2 STD",
                 "Synthesizer V Studio Flat",
+                "clf-data2",
             ],
             |ui| models::show(app, ui),
         );
@@ -195,10 +197,27 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
                 "audio2score.dnni",
                 "audio2score-b.bin",
             ],
-            |ui| {
-                crate::ui::extract_notes::model_folder(app, ui);
-            },
+            |ui| transcription(app, ui),
         );
+    }
+}
+
+fn transcription(app: &mut App, ui: &mut Ui) {
+    use layout::{OverrideAction, override_control};
+    super::widgets::section(ui, t("Audio to Notes"));
+    let current = app.preferences.audio2score_model_directory.as_deref();
+    let mut action = None;
+    super::widgets::row(ui, t("Audio2Score Model Folder"), |ui| {
+        action = override_control(ui, current);
+    });
+    match action {
+        Some(OverrideAction::Pick) => {
+            if let Some(path) = pick_folder(current) {
+                app.preferences.audio2score_model_directory = Some(path);
+            }
+        }
+        Some(OverrideAction::Clear) => app.preferences.audio2score_model_directory = None,
+        None => {}
     }
 }
 

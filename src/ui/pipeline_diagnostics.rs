@@ -25,7 +25,7 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui) {
         .pipeline_diagnostics_path()
         .map(std::path::Path::to_path_buf)
     {
-        ui.add(Label::new(path.display().to_string()).wrap());
+        ui.add(Label::new(path.display().to_string()).wrap().selectable(true));
         if ui.button(crate::i18n::t("Open Log Folder")).clicked()
             && let Some(parent) = path.parent()
             && let Err(error) = rynthvx::platform::open_in_file_manager(parent)
@@ -34,7 +34,7 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui) {
         }
     }
     if let Some(error) = app.synthesis.pipeline_diagnostics_error() {
-        ui.colored_label(Color32::LIGHT_RED, error);
+        ui.add(Label::new(RichText::new(error).color(Color32::LIGHT_RED)).selectable(true));
     }
     let dropped = app.synthesis.pipeline_log_dropped_records();
     if dropped > 0 {
@@ -71,7 +71,7 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui) {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for line in app.synthesis.pipeline_log_lines() {
-                    ui.add(Label::new(RichText::new(line).monospace().size(11.0)).wrap());
+                    ui.add(Label::new(RichText::new(line).monospace().size(11.0)).wrap().selectable(true));
                 }
             });
     }
@@ -127,7 +127,7 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui) {
                         |ui| {
                             if let Ok(text) = serde_json::to_string_pretty(detail) {
                                 ui.add(
-                                    Label::new(RichText::new(text).monospace().size(11.0)).wrap(),
+                                    Label::new(RichText::new(text).monospace().size(11.0)).wrap().selectable(true),
                                 );
                             }
                         },
@@ -138,7 +138,7 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui) {
     }
     ui.collapsing(crate::i18n::t("Full Pipeline Snapshot"), |ui| {
         if let Ok(text) = serde_json::to_string_pretty(snapshot.as_ref()) {
-            ui.add(Label::new(RichText::new(text).monospace().size(11.0)).wrap());
+            ui.add(Label::new(RichText::new(text).monospace().size(11.0)).wrap().selectable(true));
         }
     });
     ui.ctx()

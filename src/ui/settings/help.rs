@@ -1,8 +1,16 @@
 use crate::{i18n::t, ui::theme::*};
 use eframe::egui::*;
 
-// Settings tooltips for General, Editor, and Rendering options.
+// Shared settings tooltips, also searched by the Settings search field.
 const ENTRIES: &[(&str, &str)] = &[
+    (
+        "Audio2Score Model Folder",
+        "Choose the folder containing audio2score.dnni and audio2score-b.bin for audio-to-note extraction. Auto finds the installed models.",
+    ),
+    (
+        "Target Dictionary Folder",
+        "Choose the clf-data2 dictionary folder used by pronunciation models. Auto uses the detected editor installation.",
+    ),
     (
         "Horizontal Scroll Speed",
         "Adjust horizontal scrolling in the Piano Roll and Arrangement using Shift + wheel or a horizontal mouse wheel.",
@@ -85,43 +93,55 @@ const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "Double Expression Display Range",
-        "Expand the displayed range of expression controls.",
+        "Double the displayed ranges of voice parameters and their automation lanes, within the selected voice's limits.",
+    ),
+    (
+        "Microtonality",
+        "Enable custom tunings, imported scales and individual note offsets in cents.",
+    ),
+    (
+        "Show OpenUtau Pitch Editing",
+        "Show OpenUtau pitch and vibrato controls for Manual notes, with per-note switches and a group default for new flat notes.",
+    ),
+    (
+        "Paste Note Automation into the Focused Lane",
+        "Paste the copied notes' automation for the focused parameter lane at the playhead.",
     ),
     (
         "Enable Experimental Controls",
-        "Show additional synthesis controls. Results depend on the selected voice and may differ from the official editor.",
+        "Enable microtonal and OpenUtau editing, voice blending, growl, and the synthesis options below.",
     ),
     (
         "Double Vocal Mode Display Range",
-        "Double the displayed range of Vocal Mode controls. Values beyond the normal range may produce unstable results.",
+        "Extend the Vocal Mode sliders and automation range from 150% to 300%.",
     ),
     (
         "Show Negative Vocal Mode Range",
-        "Allow negative values in Vocal Mode controls.",
+        "Allow negative Vocal Mode values down to -150%, or -300% with the doubled range.",
     ),
     (
         "Random Vocal Mode Blending",
-        "Show controls for randomly blending the Vocal Modes available in the selected voice.",
+        "Show seed and amount controls for blending the voice's Vocal Modes in repeatable combinations.",
     ),
     (
         "Separate Pitch, Timbre and Pronunciation Curves",
-        "Edit separate vocal-mode contributions for pitch, timbre and pronunciation on supported R3 voices.",
+        "Edit separate Vocal Mode curves for pitch, timbre and pronunciation on SV2 voices, and timbre on SV1 voices.",
     ),
     (
         "Voice Blending",
-        "Expose controls that combine compatible voices. Compatible models must be installed locally.",
+        "Mix the current voice with up to three installed voices, using separate renders or the main voice's timing and pitch.",
     ),
     (
         "Random Voice Blending",
-        "Expose random blending between the compatible voices selected in the voice controls.",
+        "Generate repeatable mix ratios for the voices selected in Voice Blending.",
     ),
     (
         "Growl",
-        "Expose growl controls that modulate the rendered voice. Strong settings can produce distortion.",
+        "Control growl strength and modulation frequency for the track or group in the Voice and Parameter panels.",
     ),
     (
         "Harmonic, Aspiration and Ring Modulation Controls",
-        "Expose separate harmonic and aspiration adjustments and ring modulation for supported synthesis backends.",
+        "Adjust the levels of voiced harmonics and breath noise separately, and apply ring modulation to the harmonic signal.",
     ),
     (
         "Vibrato on Trilled Notes",
@@ -129,11 +149,11 @@ const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "Enable Local Agent Bridge",
-        "Allow local automation clients to read and edit the open project through the agent bridge. Enable this when using a local assistant or automation tool.",
+        "Allow local automation clients to read and edit the open project through the agent bridge.",
     ),
     (
         "GRU_OVERRIDE_ENABLE",
-        "Ignores learned GRU weights during synthesis. This changes the model's behavior and is intended for diagnostics.",
+        "Run GRU layers using their learned biases with their input and recurrent weights set to zero.",
     ),
     (
         "DNNI_V4_SIGNATURES_ACCEPT_ANY",
@@ -141,19 +161,23 @@ const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "VOCODER_OVERRIDE_ENABLE",
-        "Replace the vocoder used by supported voices with the selected model or donor voice. An incompatible vocoder can fail to render or change the sound.",
+        "Replace the voice's vocoder with a selected model file or installed donor voice.",
     ),
     (
         "Override Instrument Waveform Programs",
-        "Replace an instrument's waveform-generation model with a compatible model file or donor instrument.",
+        "Replace an instrument's waveform generator with a selected model file or installed donor instrument.",
     ),
     (
         "Offline Performance (Experimental)",
-        "Use offline performance generation for supported instruments. This can change articulation and performance prediction.",
+        "Use the installed local performance controller to predict instrument dynamics, articulations, pitch drift and vibrato.",
     ),
     (
         "R2_FLAT_CONTROLS",
-        "Expose the additional phoneme and style controls provided by supported R2 Flat voices.",
+        "Show vocoder selection, harmonic and aspiration output, phoneme mixing, and default Vocal Mode weight controls in the Voice panel.",
+    ),
+    (
+        "Use TIFA + GAME for Audio Transcription",
+        "Extract note pitches and timings with GAME, and align supplied lyrics to the notes with TIFA.",
     ),
 ];
 

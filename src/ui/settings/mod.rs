@@ -172,7 +172,7 @@ pub fn show(app: &mut App, ctx: &Context) {
             );
             let content_rect = Rect::from_min_max(
                 pos2(split + 20.0, header.bottom() + 8.0),
-                rect.max - vec2(16.0, 12.0),
+                rect.max - vec2(4.0, 12.0),
             );
             let mut content = child(ui, content_rect, ("settings-content", page));
             content
@@ -195,19 +195,23 @@ pub fn show(app: &mut App, ctx: &Context) {
                 scroll = scroll.vertical_scroll_offset(0.0);
             }
             scroll.show(&mut content, |ui| {
-                ui.set_width(ui.available_width());
-                if searching {
-                    search::results(app, ui, query.trim());
-                    return;
-                }
-                if page != Page::Shortcuts {
-                    let title = heading::show(ui, page.label());
-                    if page == Page::Resources {
-                        resources::title_actions(app, ui, title.controls);
-                    }
-                    ui.add_space(12.0);
-                }
-                page.show(app, ui);
+                Frame::new()
+                    .inner_margin(Margin { left: 0, right: 20, top: 0, bottom: 0 })
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        if searching {
+                            search::results(app, ui, query.trim());
+                            return;
+                        }
+                        if page != Page::Shortcuts {
+                            let title = heading::show(ui, page.label());
+                            if page == Page::Resources {
+                                resources::title_actions(app, ui, title.controls);
+                            }
+                            ui.add_space(12.0);
+                        }
+                        page.show(app, ui);
+                    });
             });
         });
     ctx.data_mut(|data| data.insert_temp(id, page));

@@ -316,26 +316,6 @@ fn readout(
     chosen
 }
 
-pub fn inspector_header(app: &mut App, ui: &mut Ui, column: Column) {
-    let rect = ui.max_rect();
-    let (state, title, tips) = match column {
-        Column::Voice => (track(app), "Track", ["Previous Track", "Next Track"]),
-        Column::Note => (note(app), "Note", ["Previous Note", "Next Note"]),
-        _ => return,
-    };
-    if let Some(id) = readout(
-        ui,
-        rect,
-        crate::i18n::t(title),
-        state,
-        tips.map(crate::i18n::t),
-        !app.editor.is_editing(),
-        None,
-    ) {
-        move_to(app, ui.ctx(), column, id);
-    }
-}
-
 pub(super) fn group_header(app: &mut App, ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 69.0), Sense::hover());
     ui.painter()

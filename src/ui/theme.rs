@@ -63,15 +63,22 @@ pub fn track_accent(instrument: bool) -> Color32 {
     palette::rgb(if instrument { palette.instrument_accent } else { palette.voice_accent })
 }
 
+fn scroll_opacity(scroll: &mut style::ScrollStyle, instrument: bool) {
+    scroll.active_handle_opacity = if instrument { 0.43 } else { 0.59 };
+    scroll.interact_handle_opacity = if instrument { 0.37 } else { 0.41 };
+}
+
 pub fn set_accent(ui: &mut Ui, instrument: bool) {
     let color = track_accent(instrument);
     let fill = color.lerp_to_gamma(PANEL(), 0.7);
     if ui.ctx().style_of(Theme::Dark).visuals.selection.stroke.color != color {
         ui.ctx().style_mut_of(Theme::Dark, |style| {
+            scroll_opacity(&mut style.spacing.scroll, instrument);
             style.visuals.selection.stroke = Stroke::new(1.0, color);
             style.visuals.selection.bg_fill = fill;
         });
     }
+    scroll_opacity(&mut ui.spacing_mut().scroll, instrument);
     ui.visuals_mut().selection.stroke = Stroke::new(1.0, color);
     ui.visuals_mut().selection.bg_fill = fill;
 }
@@ -113,10 +120,24 @@ pub fn install(ctx: &Context) {
         visuals: Visuals::dark(),
         ..Default::default()
     };
+    style.interaction.selectable_labels = false;
     style.visuals.interact_cursor = Some(CursorIcon::PointingHand);
     style.spacing.item_spacing = vec2(6.0, 6.0);
     style.spacing.button_padding = vec2(7.0, 4.0);
     style.spacing.interact_size.y = 24.0;
+    let scroll = &mut style.spacing.scroll;
+    scroll.floating = true;
+    scroll.floating_width = 4.;
+    scroll.bar_width = 4.;
+    scroll.bar_inner_margin = 2.;
+    scroll.bar_outer_margin = 3.;
+    scroll.floating_allocated_width = 0.;
+    scroll.handle_min_length = 18.;
+    scroll.foreground_color = true;
+    scroll.dormant_background_opacity = 0.;
+    scroll.active_background_opacity = 0.;
+    scroll.interact_background_opacity = 0.;
+    scroll.dormant_handle_opacity = 0.;
     style
         .text_styles
         .insert(TextStyle::Body, FontId::proportional(12.0));
@@ -138,6 +159,7 @@ pub fn apply(ctx: &Context, palette: Palette) {
 
 fn restyle(ctx: &Context) {
     ctx.style_mut_of(Theme::Dark, |style| {
+        scroll_opacity(&mut style.spacing.scroll, false);
         let visuals = &mut style.visuals;
         visuals.panel_fill = PANEL();
         visuals.window_fill = PANEL();

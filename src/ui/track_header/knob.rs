@@ -44,6 +44,13 @@ pub(super) fn show(
             crate::ui::theme::BUTTON().lerp_to_gamma(crate::ui::theme::BUTTON_HOVER(), 0.9)
         },
     );
+    if id.1 == "pan" {
+        painter.rect_filled(
+            Rect::from_center_size(center - vec2(0.0, RADIUS + 2.5), vec2(2.0, 3.0)),
+            0,
+            TEXT(),
+        );
+    }
     let normalized = if next <= baseline {
         ((next - baseline) / (baseline - min).max(1e-6)) * 0.5 + 0.5
     } else {

@@ -156,9 +156,10 @@ pub(super) fn pair(ui: &mut Ui, content: impl FnOnce(&mut Ui, f32)) {
 }
 
 pub(super) fn error(ui: &mut Ui, message: &str) {
-    ui.colored_label(
-        Color32::from_rgb(218, 142, 126),
-        crate::i18n::message(message),
+    ui.add(
+        Label::new(RichText::new(crate::i18n::message(message))
+            .color(Color32::from_rgb(218, 142, 126)))
+            .selectable(true),
     );
 }
 

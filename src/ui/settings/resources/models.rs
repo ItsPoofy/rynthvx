@@ -1,4 +1,9 @@
-use super::layout::{FolderRow, RowAction, folder_row, section, text_button};
+use super::{
+    super::widgets::{description, row},
+    layout::{
+        FolderRow, OverrideAction, RowAction, folder_row, override_control, section, text_button,
+    },
+};
 use crate::{app::App, i18n::t};
 use eframe::egui::*;
 use std::path::{Path, PathBuf};
@@ -35,19 +40,6 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
             ui,
             crate::synthesis::install::pronunciation_models_root(),
         );
-        let manual = app.synthesis.library.dictionary_target();
-        let target = manual.or_else(|| app.synthesis.library.detected_dictionary_target());
-        use crate::ui::resource_manager::paths::{self, Edit};
-        let change_target = match paths::location(ui, t("Target clf-data2 folder"), target, manual.is_none()) {
-            Some(Edit::Browse) => super::pick_folder(target).map(Some),
-            Some(Edit::Clear) => Some(None),
-            None => None,
-        };
-        if let Some(path) = change_target
-            && let Err(error) = app.synthesis.set_dictionary_target(path)
-        {
-            app.error = Some(error);
-        }
         let mut sources = match app.synthesis.library.dictionary_sources().map(<[_]>::to_vec) {
             Ok(sources) => sources,
             Err(error) => {
@@ -76,6 +68,8 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
                 None => {}
             }
         }
+        ui.add_space(6.0);
+        target_folder(app, ui);
         if scanning {
             ui.spinner();
         }
@@ -97,33 +91,58 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     }
 }
 
+fn target_folder(app: &mut App, ui: &mut Ui) {
+    let manual = app.synthesis.library.dictionary_target();
+    let target = manual.or_else(|| app.synthesis.library.detected_dictionary_target());
+    let mut action = None;
+    row(ui, t("Target Dictionary Folder"), |ui| {
+        let control = ui.scope(|ui| override_control(ui, manual));
+        action = control.inner;
+        if let Some(path) = target {
+            control.response.on_hover_text(path.display().to_string());
+        }
+    });
+    let change = match action {
+        Some(OverrideAction::Pick) => super::pick_folder(target).map(Some),
+        Some(OverrideAction::Clear) => Some(None),
+        None => None,
+    };
+    if let Some(path) = change
+        && let Err(error) = app.synthesis.set_dictionary_target(path)
+    {
+        app.error = Some(error);
+    }
+}
+
 fn models(app: &App, ui: &mut Ui) {
     for model in app.synthesis.library.dictionary_models() {
         ui.push_id(&model.id, |ui| {
-            CollapsingHeader::new(model.label()).show(ui, |ui| {
-                if !model.has_target() {
-                    ui.weak(t("No matching clf-data2 target dictionary"));
-                }
-                let languages: Vec<_> = model.required_languages().map(|l| t(l.label())).collect();
-                ui.weak(format!("{} · {}", t("Required voice languages"), languages.join(" · ")));
+            if !section(ui, &model.id, model.label(), false, |_| {}) {
+                return;
+            }
+            row(ui, t("Model File"), |ui| {
                 ui.add(
                     Label::new(
-                        RichText::new(model.path.display().to_string())
-                            .small()
-                            .weak(),
-                    )
-                    .truncate(),
-                );
-                let languages: Vec<_> = model
-                    .required_languages()
-                    .map(|language| t(language.label()))
-                    .collect();
-                ui.weak(format!(
-                    "{} · {}",
-                    t("Required voice languages"),
-                    languages.join(" · ")
-                ));
+                        model.path.file_name().unwrap_or(model.path.as_os_str()).to_string_lossy(),
+                    ).truncate(),
+                )
+                .on_hover_text(model.path.display().to_string());
             });
+            let languages = model.required_languages()
+                .map(|language| t(language.label()))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            row(ui, t("Required Voice Languages"), |ui| {
+                let value = if languages.is_empty() {
+                    t("None")
+                } else {
+                    &languages
+                };
+                ui.add(Label::new(value).truncate()).on_hover_text(value);
+            });
+            if !model.has_target() {
+                description(ui, t("No matching clf-data2 target dictionary"));
+            }
         });
     }
 }

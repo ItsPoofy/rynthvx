@@ -21,12 +21,11 @@ pub fn show(app: &mut App, ui: &mut Ui, seeked: bool) {
             !app.editor.current_track().is_instrument() || *column != Column::Dictionary
         })
         .collect();
-    let captured = resize::captured_columns(ui);
-    let mut columns = captured.clone().unwrap_or_else(|| selected.clone());
-    let panel_width = app.view.panel_width.clamp(140.0, 420.0);
+    let mut columns = selected.clone();
+    let panel_width = 234.0;
     let capacity = ((main.width() - 330.0).max(0.0) / (panel_width + 5.0)).floor() as usize;
     app.view.auto_hidden.clear();
-    while captured.is_none() && columns.len().saturating_sub(1) > capacity {
+    while columns.len().saturating_sub(1) > capacity {
         let remove = columns
             .iter()
             .position(|c| *c != Column::Editor && Some(*c) != app.view.focused_panel)
@@ -81,7 +80,6 @@ pub fn show(app: &mut App, ui: &mut Ui, seeked: bool) {
             }
         x += width + 5.0;
         if index + 1 < columns.len() {
-            let divider = Rect::from_min_size(pos2(x - 5.0, r.top()), vec2(5.0, r.height()));
             let gap_start = r.right();
             if dock == super::state::ToolRailDock::After(*column) {
                 rail = Some(Rect::from_min_size(
@@ -94,14 +92,6 @@ pub fn show(app: &mut App, ui: &mut Ui, seeked: bool) {
                 after: *column,
                 center: (gap_start + x) / 2.0,
             });
-            let response = ui
-                .interact(divider, Id::new(("column-divider", column)), Sense::drag())
-                .on_hover_cursor(CursorIcon::ResizeHorizontal);
-            if let Some(width) =
-                resize::column_width(ui, &response, &columns, index, panel_width, main.width())
-            {
-                app.view.panel_width = width;
-            }
         }
     }
     super::tool_rail::dock(app, ui, rect, rail, &slots);

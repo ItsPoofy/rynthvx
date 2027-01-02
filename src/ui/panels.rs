@@ -17,16 +17,8 @@ pub fn show(app: &mut App, ui: &mut Ui, column: Column) {
     let instrument=app.editor.current_track().is_instrument();
     let rect = ui.max_rect();
     ui.painter().rect_filled(rect, 4, PANEL());
-    let navigation = instrument && matches!(column, Column::Voice | Column::Note);
-    let header_height = if navigation {
-        68.
-    } else {
-        42.0
-    };
-    let header = Rect::from_min_size(rect.min, vec2(rect.width(), header_height));
-    if navigation {
-        super::instruments::inspector::inspector_header(app, &mut child(ui, header, ("instrument-inspector", column)), column);
-    } else {
+    let header = Rect::from_min_size(rect.min, vec2(rect.width(), 42.0));
+    {
         let mut header_ui = child(
             ui,
             header.shrink2(vec2(14.0, 2.0)),
@@ -44,8 +36,7 @@ pub fn show(app: &mut App, ui: &mut Ui, column: Column) {
         });
     }
     {
-        let drag = if navigation { Rect::from_min_max(header.min, pos2((header.right()-76.).max(header.left()), header.bottom())) } else { header };
-        ui.interact(drag,Id::new(("panel-header-drag",column)),Sense::drag())
+        ui.interact(header,Id::new(("panel-header-drag",column)),Sense::drag())
             .dnd_set_drag_payload(DragPayload::Column(column));
     }
     ui.painter()

@@ -193,7 +193,7 @@ impl Directories {
 }
 
 pub(crate) fn error_label(ui: &mut Ui, value: impl Into<String>) {
-    ui.add(Label::new(RichText::new(crate::i18n::message(&value.into())).color(ERROR)).wrap());
+    ui.add(Label::new(RichText::new(crate::i18n::message(&value.into())).color(ERROR)).wrap().selectable(true));
 }
 
 pub(crate) fn show(app: &mut App, ctx: &Context) {
@@ -240,16 +240,13 @@ pub(crate) fn show(app: &mut App, ctx: &Context) {
                 ),
                 "library-contents",
             );
-            content.style_mut().spacing.scroll.floating = false;
             let pinned = size.y >= if panel.filtering { 530. } else { 320. }
                 && (!panel.filtering || size.x >= 690.);
             if pinned {
                 content.spacing_mut().item_spacing.y = 0.;
                 content.set_width(content.available_width().max(1.));
                 content.add_space(19.);
-                let width = (content.available_width()
-                    - content.spacing().scroll.allocated_width())
-                .max(1.);
+                let width = content.available_width().max(1.);
                 content.allocate_ui_with_layout(
                     vec2(width, 0.),
                     Layout::top_down(Align::Min),
@@ -261,7 +258,6 @@ pub(crate) fn show(app: &mut App, ctx: &Context) {
             }
             let mut scroll = ScrollArea::vertical()
                 .id_salt("resources")
-                .scroll_bar_visibility(scroll_area::ScrollBarVisibility::AlwaysVisible)
                 .auto_shrink([false, false]);
             if !panel.first || std::mem::take(&mut panel.reset_scroll) {
                 scroll = scroll.vertical_scroll_offset(0.);

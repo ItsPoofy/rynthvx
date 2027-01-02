@@ -12,6 +12,10 @@ pub use docking::{GAP, Slot, cards_area, edge_rect, resolve, show as dock};
 
 pub const WIDTH: f32 = 42.0;
 
+fn show_voice_lab(app: &App) -> bool {
+    !app.editor.current_track().is_instrument() && app.rocoflex.provider.is_some()
+}
+
 fn show(app: &mut App, ui: &mut Ui) -> Response {
     let rect = ui.max_rect();
 
@@ -78,17 +82,13 @@ fn show(app: &mut App, ui: &mut Ui) -> Response {
         }
     }
 
-    if !instrument {
+    if show_voice_lab(app) {
         let mut lab =
             button(Icon::Retake, crate::i18n::t("VOICE_LAB")).selected(app.voice_finetuning.open);
         if app.voice_finetuning.open {
             lab = lab.background(crate::ui::theme::accent(ui).gamma_multiply(0.58));
         }
-        if content
-            .add_enabled(app.rocoflex.provider.is_some(), lab)
-            .on_disabled_hover_text(crate::i18n::t("ROCOFLEX_UNAVAILABLE"))
-            .clicked()
-        {
+        if content.add(lab).clicked() {
             app.voice_finetuning.open = !app.voice_finetuning.open;
         }
     }

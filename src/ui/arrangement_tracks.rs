@@ -224,7 +224,7 @@ fn group(app: &mut App, ui: &mut Ui, body: Rect, track: &Track, reference: &Grou
     } else {
         Color32::WHITE
     };
-    painter.rect_filled(region, 3, fill);
+    painter.rect_filled(region, 3, fill.gamma_multiply(178.0 / 255.0));
     let content = painter.with_clip_rect(clip);
     let name = track.group_display_name(group).into_owned();
     let linked = linked_groups.contains(&reference.group_id);

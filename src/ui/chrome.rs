@@ -240,7 +240,10 @@ fn view_menu_items(app: &mut App, ui: &mut Ui) {
         ui.checkbox(&mut app.view.fine_tuning_lane, crate::i18n::t("Show Fine Tuning Lane"));
     }
     ui.checkbox(&mut app.preferences.show_other_tracks, crate::i18n::t("Show Notes from Other Tracks"));
-    ui.menu_button(crate::i18n::t("Grid"), |ui| super::grid::choices(ui, &mut app.view));
+    ui.menu_button(crate::i18n::t("Grid"), |ui| {
+        ui.set_width(142.0);
+        super::grid::choices(ui, &mut app.view);
+    });
     ui.checkbox(&mut app.show_time_tracks, crate::i18n::t("Show Tempo and Time Signature Tracks"));
     if ui
         .checkbox(&mut app.view.arrangement_collapsed, crate::i18n::t("Collapse Arrangement"))

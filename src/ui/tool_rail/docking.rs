@@ -14,6 +14,7 @@ pub const GAP: f32 = 5.0;
 #[derive(Clone, Copy)]
 struct RailDrag {
     offset: Vec2,
+    cancelled: bool,
 }
 
 /// A place between two cards the rail can snap into: the column on its left and the gap's
@@ -24,11 +25,7 @@ pub struct Slot {
 }
 
 fn floating_size(app: &App, workspace: Rect) -> Vec2 {
-    let buttons: f32 = if app.editor.current_track().is_instrument() {
-        8.0
-    } else {
-        9.0
-    };
+    let buttons: f32 = if super::show_voice_lab(app) { 9.0 } else { 8.0 };
     vec2(
         super::WIDTH,
         (buttons * 48.0 + 64.0).min(workspace.height()),
@@ -66,7 +63,9 @@ pub fn resolve(dock: ToolRailDock, columns: &[Column]) -> ToolRailDock {
 pub fn cards_area(app: &App, workspace: Rect) -> Rect {
     let reserved = super::WIDTH + GAP;
     match app.view.tool_rail_dock {
-        ToolRailDock::Left => Rect::from_min_max(workspace.min + vec2(reserved, 0.0), workspace.max),
+        ToolRailDock::Left => {
+            Rect::from_min_max(workspace.min + vec2(reserved, 0.0), workspace.max)
+        }
         ToolRailDock::Right | ToolRailDock::After(_) => {
             Rect::from_min_max(workspace.min, workspace.max - vec2(reserved, 0.0))
         }
@@ -79,7 +78,10 @@ fn edge(workspace: Rect, dock: ToolRailDock) -> Rect {
         ToolRailDock::Left => workspace.left(),
         _ => workspace.right() - super::WIDTH,
     };
-    Rect::from_min_size(pos2(x, workspace.top()), vec2(super::WIDTH, workspace.height()))
+    Rect::from_min_size(
+        pos2(x, workspace.top()),
+        vec2(super::WIDTH, workspace.height()),
+    )
 }
 
 /// The dock the pointer at `x` snaps to, with the rect it would take, or floating.
@@ -119,7 +121,7 @@ pub fn show(app: &mut App, ui: &mut Ui, workspace: Rect, docked: Option<Rect>, s
     }) {
         ui.ctx().data_mut(|data| data.remove::<RailDrag>(id));
     }
-    let drag = ui.ctx().data(|data| data.get_temp::<RailDrag>(id));
+    let mut drag = ui.ctx().data(|data| data.get_temp::<RailDrag>(id));
     let size = floating_size(app, workspace);
     let travel = (workspace.size() - size).max(Vec2::ZERO);
     let saved = Rect::from_min_size(
@@ -127,18 +129,8 @@ pub fn show(app: &mut App, ui: &mut Ui, workspace: Rect, docked: Option<Rect>, s
         size,
     );
     let resting = docked.unwrap_or(saved);
-    let floating = drag.is_some() || docked.is_none();
-    let origin = drag
-        .and_then(|drag| {
-            ui.input(|input| input.pointer.interact_pos())
-                .map(|pointer| pointer - drag.offset)
-        })
-        .unwrap_or(resting.min);
-    let rect = if floating {
-        Rect::from_min_size(constrain(origin, size, workspace), size)
-    } else {
-        resting
-    };
+    let floating = docked.is_none();
+    let rect = resting;
     let response = if floating {
         Area::new(Id::new("floating-action-bar"))
             .order(Order::Middle)
@@ -159,13 +151,30 @@ pub fn show(app: &mut App, ui: &mut Ui, workspace: Rect, docked: Option<Rect>, s
     {
         let offset =
             (origin - rect.min).clamp(Vec2::ZERO, (size - Vec2::splat(4.0)).max(Vec2::ZERO));
-        ui.ctx()
-            .data_mut(|data| data.insert_temp(id, RailDrag { offset }));
+        let current = RailDrag {
+            offset,
+            cancelled: false,
+        };
+        ui.ctx().data_mut(|data| data.insert_temp(id, current));
+        drag = Some(current);
     }
-    if response.dragged() || response.drag_stopped() {
+    if ui.input(|input| input.key_pressed(Key::Escape))
+        && let Some(mut current) = drag
+    {
+        current.cancelled = true;
+        ui.ctx().data_mut(|data| data.insert_temp(id, current));
+        drag = Some(current);
+    }
+    if drag.is_some_and(|drag| !drag.cancelled) && (response.dragged() || response.drag_stopped()) {
         let pointer = response.interact_pointer_pos().unwrap_or(rect.center());
         let (target, preview) = snap_target(pointer.x, workspace, slots);
-        if let Some(preview) = preview {
+        let origin = constrain(
+            pointer - drag.map_or(Vec2::ZERO, |drag| drag.offset),
+            size,
+            workspace,
+        );
+        let preview = preview.unwrap_or(Rect::from_min_size(origin, size));
+        {
             let painter = ui.painter();
             painter.rect_filled(preview, 3, accent(ui).gamma_multiply(0.20));
             painter.rect_stroke(preview, 3, Stroke::new(1.0, accent(ui)), StrokeKind::Inside);
@@ -174,7 +183,7 @@ pub fn show(app: &mut App, ui: &mut Ui, workspace: Rect, docked: Option<Rect>, s
             app.view.tool_rail_dock = target;
             for axis in 0..2 {
                 app.view.tool_rail_position[axis] = if travel[axis] > 0.0 {
-                    ((rect.min[axis] - workspace.min[axis]) / travel[axis]).clamp(0.0, 1.0)
+                    ((origin[axis] - workspace.min[axis]) / travel[axis]).clamp(0.0, 1.0)
                 } else {
                     0.0
                 };

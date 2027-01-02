@@ -24,8 +24,6 @@ impl Dropdown {
                 ] {
                     state.bg_stroke = Stroke::NONE;
                 }
-                style.spacing.scroll.floating = false;
-                style.spacing.scroll.bar_inner_margin = 6.0;
             }));
         Self {
             combo,

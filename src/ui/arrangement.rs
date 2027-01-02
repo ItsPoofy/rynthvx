@@ -7,7 +7,7 @@ use super::{
     theme::*,
     timeline::*,
 };
-use crate::{app::App, model::*};
+use crate::app::App;
 use eframe::egui::*;
 
 pub fn show(app: &mut App, ui: &mut Ui) {
@@ -249,32 +249,18 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             header.bottom() + row as f32 * super::time_tracks::ROW_HEIGHT,
         );
     }
-    let viewport_hovered = ui.rect_contains_pointer(rect);
-    let scrollbar_area = body;
-    let scrollbar_corner = scrollbar_area.max - Vec2::splat(12.0);
+    let instrument = app.editor.current_track().is_instrument();
     super::scrollbars::horizontal(
         ui,
         "arrangement-scrollbar",
         Rect::from_min_max(
-            pos2(scrollbar_area.left(), scrollbar_corner.y),
-            pos2(scrollbar_corner.x, scrollbar_area.bottom()),
+            pos2(ruler.left() + 3.0, rect.bottom() - if instrument { 15.0 } else { 10.0 }),
+            rect.max - vec2(2.0, 0.0),
         ),
         &mut app.view.arrangement,
-        beats(app.editor.project.end()) + 32.0,
-        viewport_hovered,
-        &[],
+        crate::ui::scrollbars::project_end(ui,&app.editor),
+        instrument,
     );
-    if viewport_hovered {
-        // Keep the right-hand scrollbar strip visible even before it has a handle.
-        super::scrollbars::backdrop(
-            ui,
-            Rect::from_min_max(
-                pos2(scrollbar_corner.x, scrollbar_area.top()),
-                scrollbar_area.max,
-            ),
-            &[],
-        );
-    }
     if let Some(position) = hover_position {
         hover_playhead(
             ui,
@@ -297,7 +283,6 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         app.synthesis.is_synthesizing(),
         app.editor.current_track().is_instrument(),
     );
-    // The scrollbar fills belong below the card/lane divider and panel outline.
     ui.painter()
         .vline(ruler.left(), rect.y_range(), Stroke::new(1.0, EDGE()));
     super::card::finish(ui, rect);

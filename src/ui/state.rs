@@ -115,7 +115,6 @@ pub struct ViewState {
     pub focused_panel: Option<Column>,
     #[serde(default="panel_order")]
     pub panel_order: Vec<Column>,
-    pub panel_width: f32,
     #[serde(default)]
     pub tool_rail_dock: ToolRailDock,
     #[serde(default = "rail_position")]
@@ -177,7 +176,6 @@ impl Default for ViewState {
             auto_hidden: Default::default(),
             focused_panel: None,
             panel_order: panel_order(),
-            panel_width: 234.0,
             tool_rail_dock: ToolRailDock::Right,
             tool_rail_position: rail_position(),
             arrangement_first: true,
@@ -271,8 +269,6 @@ impl ViewState {
                 .collect::<std::collections::HashSet<_>>()
                 .len()
                 == self.columns.len()
-            && self.panel_width.is_finite()
-            && (120.0..=600.0).contains(&self.panel_width)
             && self.tool_rail_position.iter().all(|value| value.is_finite() && (0.0..=1.0).contains(value))
             && self.arrangement_height.is_finite()
             && (28.0..=1000.0).contains(&self.arrangement_height)
