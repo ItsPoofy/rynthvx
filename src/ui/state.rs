@@ -98,6 +98,8 @@ pub enum ToolRailDock {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct ViewState {
+    #[serde(default)]
+    pub fine_tuning_lane: bool,
     #[serde(skip)]
     pub center_pitch: Option<i32>,
     #[serde(skip)]
@@ -168,6 +170,7 @@ impl ViewState {
 impl Default for ViewState {
     fn default() -> Self {
         Self {
+            fine_tuning_lane: false,
             center_pitch: Some(60), piano_span: None, opening_note: None, sidebar_focus: false,
             auto_grid: false,
             columns: vec![Column::Editor],

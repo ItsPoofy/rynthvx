@@ -69,6 +69,8 @@ pub struct EditorPreferences {
     pub default_rap: bool,
     pub reset_pitch_to_manual: bool,
     pub reset_pitch_from_manual: bool,
+    #[serde(default)]
+    pub microtonality: bool,
     pub play_note_tone: bool,
     pub show_instrument_note_names: bool,
     pub split_lyrics_by_spaces: bool,
@@ -104,6 +106,7 @@ impl Default for EditorPreferences {
             default_rap: false,
             reset_pitch_to_manual: false,
             reset_pitch_from_manual: true,
+            microtonality: false,
             play_note_tone: false,
             show_instrument_note_names: true,
             split_lyrics_by_spaces: false,

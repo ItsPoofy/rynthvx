@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const MIN_OVERLAPLESS_DURATION: i64 = QUARTER / 16;
 
 fn collides(a: &Note, b: &Note, polyphonic: bool) -> bool {
-    a.id != b.id && (!polyphonic || a.pitch == b.pitch)
+    a.id != b.id && (!polyphonic || (a.base() - b.base()).abs() < 0.00001)
 }
 
 fn neighbor_min_duration(orig_duration: i64) -> i64 {

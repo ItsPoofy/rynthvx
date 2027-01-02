@@ -278,6 +278,13 @@ fn normalize_pitch_curves(project: &mut Project) {
 }
 
 pub(crate) fn validate(p: &Project) -> Result<(), String> {
+    for tuning in p
+        .tuning
+        .iter()
+        .chain(p.tracks.iter().filter_map(|track| track.tuning.as_ref()))
+    {
+        tuning.validate()?;
+    }
     let bad = |s: &str| Err(format!("Project validation failed: {s}"));
     identity::validate(p)?;
     if p.tracks.is_empty() {

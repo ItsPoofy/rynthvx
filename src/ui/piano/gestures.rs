@@ -95,8 +95,13 @@ pub(super) fn edge_scroll_active(app: &mut App, ui: &Ui, rect: Rect) {
     }
 }
 
-pub(super) fn pitch_at(app: &App, rect: Rect, y: f32) -> i32 {
-    (app.view.top_pitch - (y - rect.top()) / app.view.row_height).ceil() as i32
+pub(super) fn pitch_at(app: &App, rect: Rect, y: f32) -> f64 {
+    let p = app.view.top_pitch - (y - rect.top()) / app.view.row_height;
+    if app.editor.tuning().is_some() {
+        f64::from(p + 0.5)
+    } else {
+        f64::from(p.ceil())
+    }
 }
 pub(super) fn start_gesture(
     app: &mut App,
@@ -112,6 +117,9 @@ pub(super) fn start_gesture(
     app.editor.track_focus=false;
     if let Some((reference, note)) = super::scene::hit_note(app, groups, rect, origin) {
         app.editor.select_reference(app.editor.track, reference.id);
+        if app.editor.tuning().is_some() {
+            super::keyboard::audition_pitch(app, ui.ctx(), note.transposed(reference.pitch_offset), None);
+        }
         let r = note_rect(
             &note,
             reference.blick_offset,
@@ -182,8 +190,8 @@ pub(super) fn start_gesture(
         .max(0);
         let default_dur = ticks(app.view.step());
         let pitch = pitch_at(app, rect, origin.y);
-        if let Some(id) = app.create_editor_note(at, default_dur, pitch) {
-            super::keyboard::audition_edit(app, ui.ctx(), pitch, None);
+        if let Some((id, sounding)) = app.create_editor_note(at, default_dur, pitch) {
+            super::keyboard::audition_pitch(app, ui.ctx(), sounding, None);
             // Creation can select another group. Only its existing notes
             // belong to the baseline restored on each drag update.
             let baseline_neighbors: Vec<_> = app.editor.notes().iter()
@@ -278,11 +286,56 @@ pub(super) fn update_gesture(app: &mut App, ui: &Ui, rect: Rect) {
                     pitch = 0;
                 }
             }
+            let tuning = app.editor.tuning().cloned();
+            let mut degrees = tuning
+                .as_ref()
+                .map(|t| {
+                    let base = f64::from(*origin_pitch + 0.5) - f64::from(reference.pitch_offset);
+                    if modifiers.command && !modifiers.alt && !modifiers.shift {
+                        0
+                    } else {
+                        t.nearest(base + f64::from((origin.y - p.y) / app.view.row_height))
+                            - t.nearest(base)
+                    }
+                })
+                .unwrap_or(0);
+            if let Some(t) = &tuning
+                && notes.iter().any(|n| {
+                    let base = t.pitch(n.degree(t) + degrees);
+                    let p = base + n.fine() / 100.;
+                    !(0.0..=127.).contains(&base)
+                        || !(0.0..=127.).contains(&p)
+                        || !(0.0..=127.).contains(&(p + f64::from(reference.pitch_offset)))
+                })
+            {
+                degrees = 0;
+            }
             let min_pitch = notes.iter().map(|n| n.pitch).min().unwrap_or(0);
             let max_pitch = notes.iter().map(|n| n.pitch).max().unwrap_or(127);
             pitch = pitch.clamp(-min_pitch, 127 - max_pitch);
+            let mut shift = f64::from(pitch);
             if matches!(kind, NoteDrag::Move) {
-                super::keyboard::audition_edit(app, ui.ctx(), *pressed_pitch + pitch, Some(*pressed_pitch));
+                if let Some(t) = &tuning {
+                    if let Some(n) = notes.iter().min_by(|a, b| {
+                        let distance = |n: &crate::model::Note| {
+                            (n.base() + f64::from(reference.pitch_offset)
+                                - f64::from(*origin_pitch + 0.5))
+                            .abs()
+                        };
+                        distance(a).total_cmp(&distance(b))
+                    }) {
+                        shift = t.pitch(n.degree(t) + degrees) - n.base();
+                        let from = n.sounding() + f64::from(reference.pitch_offset);
+                        super::keyboard::audition_pitch(app, ui.ctx(), from + shift, Some(from));
+                    }
+                } else {
+                    super::keyboard::audition_edit(
+                        app,
+                        ui.ctx(),
+                        *pressed_pitch + pitch,
+                        Some(*pressed_pitch),
+                    );
+                }
             }
             let min_onset = notes.iter().map(|n| n.onset).min().unwrap_or(0);
 
@@ -305,7 +358,12 @@ pub(super) fn update_gesture(app: &mut App, ui: &Ui, rect: Rect) {
                         match kind {
                             NoteDrag::Move => {
                                 n.onset = old.onset + delta;
-                                n.pitch = old.pitch + pitch;
+                                if let Some(t) = &tuning {
+                                    let d = old.degree(t) + degrees;
+                                    n.tune(Some(t), d, old.fine());
+                                } else {
+                                    n.pitch = old.pitch + pitch;
+                                }
                             }
                             NoteDrag::Left => {
                                 n.onset = old.onset + delta;
@@ -316,7 +374,7 @@ pub(super) fn update_gesture(app: &mut App, ui: &Ui, rect: Rect) {
                     }
                 }
                 if let Some(movement) = movement {
-                    movement.apply(group, delta, pitch);
+                    movement.apply(group, delta, shift);
                 }
                 match kind {
                     NoteDrag::Move if prevent_drag => {
@@ -388,14 +446,13 @@ pub(super) fn update_gesture(app: &mut App, ui: &Ui, rect: Rect) {
             let mut selected = initial.clone();
             for n in app.editor.notes() {
                 if let Some((start, end)) = reference.note_range(n) {
-                    let y = rect.top()
-                        + (app.view.top_pitch - (n.pitch + reference.pitch_offset) as f32)
-                            * app.view.row_height;
+                    let (high, low) = n.row(reference.pitch_offset);
+                    let y = rect.top() + (app.view.top_pitch - high) * app.view.row_height;
                     let note = Rect::from_min_max(
                         pos2(x_at(rect, &app.view.piano, beats(start)), y + 1.0),
                         pos2(
                             x_at(rect, &app.view.piano, beats(end)),
-                            y + app.view.row_height - 1.0,
+                            y + app.view.row_height * (high - low) - 1.0,
                         ),
                     );
                     if note.intersects(r) {

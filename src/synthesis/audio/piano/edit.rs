@@ -36,8 +36,8 @@ impl EditTone {
         }
     }
 
-    pub(super) fn start(&mut self, note: u8) {
-        self.step = self.radians * 2_f64.powf((f64::from(note) - 69.) / 12.);
+    pub(super) fn start(&mut self, note: f64) {
+        self.step = self.radians * 2_f64.powf((note - 69.) / 12.);
         if self.level > 0. && self.age < self.release_start {
             self.velocity = (self.level / (PEAK * self.attack)).min(1.);
         } else {

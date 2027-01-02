@@ -128,7 +128,7 @@ pub fn export(mut project: Project, path: &Path, format: &str) -> Result<(), Str
         .file_stem()
         .and_then(|name| name.to_str())
         .unwrap_or("Song");
-    let document = score::document(&project, name)?;
+    let document = score::document(&project, name, format == "musicxml")?;
     if format == "ufdata" {
         let bytes = serde_json::to_vec(&document).map_err(|error| error.to_string())?;
         return storage::atomic_write(path, &bytes);

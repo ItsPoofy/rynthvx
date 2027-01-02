@@ -266,7 +266,10 @@ impl Runtime {
     pub fn project_error(&self) -> Option<&str> {
         self.project_error.as_deref()
     }
-    pub fn audition_note(&self, note: u8) {
+    pub fn set_tuning(&mut self, t: Option<&crate::model::tuning::Tuning>) {
+        self.playback.set_tuning(t);
+    }
+    pub fn audition_note(&self, note: f64) {
         self.playback.audition_note(note);
     }
     pub fn audition_key(&self, note: Option<u8>) {

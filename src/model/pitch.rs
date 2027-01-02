@@ -2,6 +2,7 @@ mod edit;
 mod point;
 mod serialization;
 
+pub(crate) use edit::from_absolute;
 pub use edit::{erase_curves, replace_curve};
 pub use point::PitchPoint;
 

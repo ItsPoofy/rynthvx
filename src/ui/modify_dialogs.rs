@@ -1,3 +1,4 @@
+use super::scale::{transpose::Unit, tuning::ScaleEdit};
 use crate::{
     app::App,
     editor::{
@@ -26,7 +27,10 @@ pub enum ModifyDialog {
     RemoveSilences {
         threshold_index: usize,
     },
+    Scale(Box<ScaleEdit>),
     Transpose {
+        unit: Unit,
+        follow: bool,
         text: String,
         focus: bool,
         error: Option<String>,
@@ -85,9 +89,16 @@ pub fn open_remove_silences(app: &mut App) {
     });
 }
 
+pub(crate) fn open_scale(app: &mut App, scope: crate::editor::tuning::Scope, tuning: crate::model::tuning::Tuning) {
+    prepare_open(app);
+    app.modify_dialog = Some(ModifyDialog::Scale(Box::new(ScaleEdit::new(scope, tuning))));
+}
+
 pub fn open_transpose(app: &mut App) {
     prepare_open(app);
     app.modify_dialog = Some(ModifyDialog::Transpose {
+        unit: Unit::Semitones,
+        follow: true,
         text: "0".into(),
         focus: true,
         error: None,
@@ -114,6 +125,7 @@ pub fn show(app: &mut App, ctx: &Context) {
         ModifyDialog::TracePitch { .. } => "modify-trace-pitch",
         ModifyDialog::SmartQuantize { .. } => "modify-smart-quantize",
         ModifyDialog::RemoveSilences { .. } => "modify-remove-silences",
+        ModifyDialog::Scale(_) => "edit-scale",
         ModifyDialog::Transpose { .. } => "modify-transpose",
     };
 
@@ -220,9 +232,24 @@ pub fn show(app: &mut App, ctx: &Context) {
                     let found = app.editor.count_short_silences(threshold_blicks);
                     ui.small(RichText::new(crate::lformat!("{} short silences detected", found)).color(MUTED()));
                 }
-                ModifyDialog::Transpose { text, focus, error } => {
+                ModifyDialog::Scale(edit) => {
+                    title(ui, crate::i18n::t(edit.title()));
+                    ScrollArea::vertical().max_height((ctx.content_rect().height() - 154.).max(72.)).show(ui, |ui| {
+                        ui.set_width(WIDTH);
+                        edit.controls(ui, &mut app.preferences.custom_tunings);
+                    });
+                }
+                ModifyDialog::Transpose { text, focus, error, unit, follow } => {
                     title(ui, crate::i18n::t("Transpose"));
-                    ui.label(RichText::new(crate::i18n::t("Pitch Shift (semitones)")).color(MUTED()));
+                    if app.microtonality_enabled() && app.piano_tool != piano::Tool::PitchAnchor {
+                        if unit.selector(ui,app.editor.selected.len()==1) {
+                            *text = match unit { Unit::Ratio => "1/1", Unit::Frequency => "440", _ => "0" }.into();
+                            *focus = true;
+                            *error = None;
+                        }
+                    } else {
+                        ui.label(RichText::new(crate::i18n::t("Pitch Shift (semitones)")).color(MUTED()));
+                    }
                     let input_id = Id::new("transpose-semitones-value");
                     if *focus {
                         TextEdit::store_state(ctx, input_id, Default::default());
@@ -247,10 +274,11 @@ pub fn show(app: &mut App, ctx: &Context) {
                         *focus = false;
                         ctx.request_repaint();
                     }
-                    let parsed = text.trim().parse::<i32>();
-                    can_confirm = parsed
-                        .as_ref()
-                        .is_ok_and(|&semitones| (-127..=127).contains(&semitones));
+                    can_confirm = unit.parse(app, text).is_some();
+                    if *unit != Unit::Semitones {
+                        super::panels::controls::checkbox(ui, follow, crate::i18n::t("Move pitch controls with notes"));
+                    }
+                    if input.changed() { *error = None; }
                     if let Some(err) = error {
                         ui.label(RichText::new(err.as_str()).color(Color32::from_rgb(230, 110, 100)));
                     }
@@ -271,12 +299,16 @@ pub fn show(app: &mut App, ctx: &Context) {
 
     if modal.is_top_modal && !modal.any_popup_open {
         cancel |= ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
-        if can_confirm {
+        if can_confirm && !matches!(&dialog, ModifyDialog::Scale(edit) if edit.custom()) {
             submit |= ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
         }
     }
 
     if cancel {
+        if let ModifyDialog::Scale(edit) = &mut dialog && edit.cancel_edit() {
+            app.modify_dialog = Some(dialog);
+            return;
+        }
         ctx.memory_mut(|m| m.surrender_focus(Id::new("transpose-semitones-value")));
         return;
     }
@@ -341,6 +373,15 @@ pub fn show(app: &mut App, ctx: &Context) {
                     .1;
                 let changed = app.editor.remove_short_silences(threshold);
                 app.status = crate::lformat!("Extended {} notes to remove short silences", changed);
+            }
+            ModifyDialog::Scale(mut edit) => {
+                if !edit.submit(app) { app.modify_dialog = Some(ModifyDialog::Scale(edit)); }
+            }
+            ModifyDialog::Transpose { text, unit, follow, .. } if unit != Unit::Semitones => {
+                if let Some((steps,cents,absolute)) = unit.parse(app,&text)
+                    && let Err(e)=app.editor.tune_selection(steps,cents,absolute,follow) {
+                    app.modify_dialog=Some(ModifyDialog::Transpose{text,unit,follow,focus:true,error:Some(e)});
+                }
             }
             ModifyDialog::Transpose { text, .. } => {
                 if let Ok(semitones) = text.trim().parse::<i32>() {

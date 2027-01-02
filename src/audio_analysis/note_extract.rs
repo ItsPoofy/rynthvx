@@ -101,7 +101,7 @@ pub struct ExtractedNote {
     pub onset_seconds: f64,
     pub duration_seconds: f64,
     pub midi_pitch: i32,
-    pub detune_cents: i32,
+    pub detune_cents: f64,
     pub lyric: String,
     pub is_slur: bool,
 }
@@ -311,7 +311,7 @@ pub fn extract_notes_from_audio_with_model_directory(
             onset_seconds: onset,
             duration_seconds: duration,
             midi_pitch: midi,
-            detune_cents,
+            detune_cents: f64::from(detune_cents),
             lyric,
             is_slur,
         });

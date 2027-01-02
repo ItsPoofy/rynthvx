@@ -264,13 +264,9 @@ impl Editor {
         if let Some(group) = self.group_mut() {
             for note in &mut group.notes {
                 if selected.contains(&note.id) {
-                    let detune = note
-                        .extra
-                        .get("detune")
-                        .and_then(|v| v.as_f64())
-                        .unwrap_or(0.0);
+                    let detune = note.fine();
                     if detune != 0.0 {
-                        note.extra.insert("detune".into(), 0.into());
+                        note.set_fine(0.);
                         changed += 1;
                     }
                 }

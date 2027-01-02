@@ -53,6 +53,20 @@ impl Voice {
         self.release_requested = true;
     }
 
+    pub fn bend(&mut self, semitones: f64) {
+        if semitones == 0. {
+            return;
+        }
+        let factor = 2_f32.powf((semitones / 12.) as f32);
+        for p in &mut self.partials[..self.count] {
+            let decay = p.rotation_real.hypot(p.rotation_imaginary);
+            let angle = p.rotation_imaginary.atan2(p.rotation_real) * factor;
+            let (sin, cos) = angle.min(std::f32::consts::PI).sin_cos();
+            p.rotation_real = cos * decay;
+            p.rotation_imaginary = sin * decay;
+        }
+    }
+
     pub fn prune_partials(&mut self) {
         let mut index = 0;
         while index < self.count {

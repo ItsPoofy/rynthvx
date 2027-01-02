@@ -67,7 +67,9 @@ pub fn visible_note_rect(
     row_height: f32,
 ) -> Option<Rect> {
     let (start, end) = reference.note_range(note)?;
-    let y = canvas.top() + (top_pitch - (note.pitch + reference.pitch_offset) as f32) * row_height;
+    let (high, low) = note.row(reference.pitch_offset);
+    let y = canvas.top() + (top_pitch - high) * row_height;
+    let row_height = row_height * (high - low);
     let rect = Rect::from_min_max(
         pos2(x_at(canvas, view, beats(start)), y),
         pos2(x_at(canvas, view, beats(end)), y + row_height),

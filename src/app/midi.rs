@@ -95,11 +95,12 @@ impl App {
     pub(super) fn begin_midi_path(&mut self, path: PathBuf, mode: MidiImportMode, ctx: &Context) {
         let (tx, rx) = mpsc::channel();
         let source = path.clone();
+        let tuned = self.microtonality_enabled() || self.editor.tuning().is_some();
         let repaint = ctx.clone();
         let worker = std::thread::Builder::new()
             .name("midi-import".into())
             .spawn(move || {
-                let _ = tx.send(crate::midi::load(&source));
+                let _ = tx.send(crate::midi::load_with_tuning(&source, tuned));
                 repaint.request_repaint();
             });
         let phase = match worker {

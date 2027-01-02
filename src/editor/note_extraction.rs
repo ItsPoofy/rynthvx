@@ -24,9 +24,8 @@ pub fn build_extracted_vocal_track(
         let onset = time.position_at(item.onset_seconds).max(0);
         let end = time.position_at(item.onset_seconds + item.duration_seconds);
         let mut note = Note::new(onset, (end - onset).max(QUARTER / 16), item.midi_pitch);
-        if item.detune_cents != 0 {
-            note.attributes
-                .insert("detune".into(), item.detune_cents.into());
+        if item.detune_cents != 0. {
+            note.extra.insert("detune".into(), item.detune_cents.into());
         }
         note.lyrics.clone_from(&item.lyric);
         group.notes.push(note);
@@ -68,7 +67,7 @@ impl Editor {
         }
         self.begin(crate::i18n::t("Extract Notes from Audio"));
         let color = self.project.next_track_color();
-        let (mut track, group, reference) = build_extracted_vocal_track(
+        let (mut track, mut group, reference) = build_extracted_vocal_track(
             &self.project.time,
             score,
             self.project.tracks.len(),
@@ -84,6 +83,9 @@ impl Editor {
         self.track_focus = false;
         self.group_focus = false;
         track.groups.push(reference);
+        for n in &mut group.notes {
+            n.regrid(self.project.tuning.as_ref(), true);
+        }
         self.project.library.push(group);
         self.project.tracks.push(track);
         self.finish();

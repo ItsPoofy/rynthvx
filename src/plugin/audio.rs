@@ -32,6 +32,7 @@ pub struct PluginMixSnapshot {
 
 #[derive(Clone)]
 struct SynthVoice {
+    bend: f64,
     active: bool,
     releasing: bool,
     pitch: u8,
@@ -43,6 +44,7 @@ struct SynthVoice {
 impl Default for SynthVoice {
     fn default() -> Self {
         Self {
+            bend: 0.,
             active: false,
             releasing: false,
             pitch: 0,
@@ -54,6 +56,7 @@ impl Default for SynthVoice {
 }
 
 struct RtRenderState {
+    tuning: crate::midi::tuning::State,
     mixer: PluginMixer,
     bus_scratch: [[f32; 2]; MAX_PLUGIN_STEREO_BUSES],
     voices: [SynthVoice; MAX_MIDI_VOICES],
@@ -67,6 +70,7 @@ struct RtRenderState {
 impl Default for RtRenderState {
     fn default() -> Self {
         Self {
+            tuning: Default::default(),
             mixer: PluginMixer::new(),
             bus_scratch: [[0.0; 2]; MAX_PLUGIN_STEREO_BUSES],
             voices: std::array::from_fn(|_| SynthVoice::default()),
@@ -99,6 +103,8 @@ pub struct PluginAudioEngine {
     layout: AtomicU8,
     master_gain_bits: AtomicU32,
     bypassed: AtomicBool,
+    pub(crate) keyboard: crate::midi::tuning::Keyboard,
+    pub(crate) preview_pitch: AtomicU64,
     ui_audition_note: AtomicU8,
     local_playing: AtomicBool,
     local_seek_pending: AtomicBool,
@@ -125,6 +131,8 @@ impl PluginAudioEngine {
             layout: AtomicU8::new(PluginChannelLayout::MasterCombined.code() as u8),
             master_gain_bits: AtomicU32::new(1.0_f32.to_bits()),
             bypassed: AtomicBool::new(false),
+            keyboard: Default::default(),
+            preview_pitch: AtomicU64::new(0),
             ui_audition_note: AtomicU8::new(NO_UI_NOTE),
             local_playing: AtomicBool::new(false),
             local_seek_pending: AtomicBool::new(false),
@@ -310,11 +318,40 @@ impl PluginAudioEngine {
                 release_midi_voice(&mut rt.voices, prev, 0xff);
             }
             if let (Some(note), Some(bank)) = (ui_note, presets.as_deref()) {
-                trigger_midi_voice(&mut rt.voices, &mut rt.next_seed, bank, note, 0xff, 0.8);
+                trigger_midi_voice(
+                    &mut rt.voices,
+                    &mut rt.next_seed,
+                    bank,
+                    note,
+                    0xff,
+                    0.8,
+                    0.,
+                    0.,
+                    host_sr,
+                );
             }
             rt.ui_note = ui_note;
         }
 
+        let preview = self.preview_pitch.swap(0, Ordering::AcqRel);
+        if preview != 0
+            && let Some(bank) = presets.as_deref()
+        {
+            let p = f64::from_bits(preview) - 1.;
+            let key = p.round().clamp(0., 127.) as u8;
+            trigger_midi_voice(
+                &mut rt.voices,
+                &mut rt.next_seed,
+                bank,
+                key,
+                0xfe,
+                0.8,
+                p - f64::from(key),
+                0.,
+                host_sr,
+            );
+            release_midi_voice(&mut rt.voices, key, 0xfe);
+        }
         let mut next_event_idx = 0usize;
         let step_48k = f64::from(LIVE_SAMPLE_RATE) / host_sr;
         let timeline_playing = if transport.playing {
@@ -396,7 +433,10 @@ impl PluginAudioEngine {
                 let channel = ev.status & 0x0f;
                 match ev.status & 0xf0 {
                     0x90 if ev.data2 > 0 => {
-                        if let Some(bank) = presets.as_deref() {
+                        let bend = rt.tuning.cents(channel, ev.data1 & 127) / 100.;
+                        if let Some(bank) = presets.as_deref()
+                            && let Some(base) = self.keyboard.pitch(ev.data1)
+                        {
                             trigger_midi_voice(
                                 &mut rt.voices,
                                 &mut rt.next_seed,
@@ -404,6 +444,9 @@ impl PluginAudioEngine {
                                 ev.data1 & 0x7f,
                                 channel,
                                 ev.velocity.max(0.05),
+                                base - f64::from(ev.data1) + f64::from(ev.tuning) / 100.,
+                                bend,
+                                host_sr,
                             );
                         }
                     }
@@ -415,6 +458,20 @@ impl PluginAudioEngine {
                             if v.channel == channel {
                                 v.releasing = true;
                                 v.voice.release();
+                            }
+                        }
+                    }
+                    0xb0 => {
+                        rt.tuning.control(channel, ev.data1, ev.data2);
+                    }
+                    0xe0 => {
+                        rt.tuning
+                            .bend(channel, ((ev.data2 as i16) << 7) + ev.data1 as i16 - 8192);
+                        for v in &mut rt.voices {
+                            if v.active && !v.releasing && v.channel < 16 {
+                                let bend = rt.tuning.cents(v.channel, v.pitch) / 100.;
+                                v.voice.bend(bend - v.bend);
+                                v.bend = bend;
                             }
                         }
                     }
@@ -471,9 +528,19 @@ fn trigger_midi_voice(
     pitch: u8,
     channel: u8,
     velocity: f32,
+    tuning: f64,
+    bend: f64,
+    rate: f64,
 ) {
     let Some(preset) = presets.get(usize::from(pitch)) else {
         return;
+    };
+    let tuned;
+    let preset = if tuning + bend != 0. && tuning.is_finite() {
+        tuned = NotePreset::tuned((f64::from(pitch) + tuning + bend).clamp(0., 127.), rate);
+        &tuned
+    } else {
+        preset
     };
     *seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
     let slot = voices
@@ -495,6 +562,7 @@ fn trigger_midi_voice(
                 .map_or(0, |(i, _)| i)
         });
     voices[slot] = SynthVoice {
+        bend,
         active: true,
         releasing: false,
         pitch,

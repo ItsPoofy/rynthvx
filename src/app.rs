@@ -727,6 +727,7 @@ impl App {
                 audio_seconds,
             )
         };
+        self.synthesis.set_tuning(self.editor.tuning());
         self.poll_midi_recording();
         let transport_position = self.editor.transport.position;
         let was_recording = self.recording.active();

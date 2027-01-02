@@ -50,11 +50,11 @@ impl NoteMovement {
         }
     }
 
-    pub fn apply(&self, group: &mut Group, delta: i64, pitch: i32) {
+    pub fn apply(&self, group: &mut Group, delta: i64, pitch: f64) {
         group.parameters = self.parameters.clone();
         group.vocal_modes = self.modes.clone();
         group.pitch_controls = self.pitch.clone();
-        if delta == 0 && pitch == 0 {
+        if delta == 0 && pitch == 0. {
             return;
         }
         if delta != 0 {
@@ -89,7 +89,7 @@ impl NoteMovement {
                 PitchControl::Unsupported(_) => continue,
             };
             *position = position.saturating_add(delta);
-            *value += f64::from(pitch);
+            *value += pitch;
             if self.copy {
                 *id = self.copied_pitch_ids[index].clone();
                 group.pitch_controls.push(control);

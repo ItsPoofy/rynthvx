@@ -14,8 +14,11 @@ enum OwnedKind {
     TimeSignature(u8, u8, u8, u8),
     Tempo(u32),
     Lyric(Vec<u8>),
-    NoteOn(u8, u8),
-    NoteOff(u8, u8),
+    Port(u8),
+    Controller(u8, u8, u8),
+    Bend(u8, i16),
+    NoteOn(u8, u8, u8),
+    NoteOff(u8, u8, u8),
 }
 
 struct TimedEvent {
@@ -33,7 +36,13 @@ fn blick_to_tick(blick: i64, ppqn: u16) -> u64 {
 fn sanitize_meta_text(text: &str) -> Vec<u8> {
     let mut bytes: Vec<u8> = text
         .chars()
-        .map(|c| if matches!(c, '\r' | '\n' | '\0') { ' ' } else { c })
+        .map(|c| {
+            if matches!(c, '\r' | '\n' | '\0') {
+                ' '
+            } else {
+                c
+            }
+        })
         .collect::<String>()
         .into_bytes();
     if bytes.len() > super::MAX_TEXT {
@@ -60,15 +69,29 @@ fn encode_events<'a>(events: &'a mut [TimedEvent]) -> MidiTrack<'a> {
             }
             OwnedKind::Tempo(us) => TrackEventKind::Meta(MetaMessage::Tempo(u24::from(*us))),
             OwnedKind::Lyric(bytes) => TrackEventKind::Meta(MetaMessage::Lyric(bytes)),
-            OwnedKind::NoteOn(key, vel) => TrackEventKind::Midi {
-                channel: u4::from(0),
+            OwnedKind::Port(p) => TrackEventKind::Meta(MetaMessage::MidiPort((*p).into())),
+            OwnedKind::Controller(channel, cc, v) => TrackEventKind::Midi {
+                channel: (*channel).into(),
+                message: MidiMessage::Controller {
+                    controller: (*cc).into(),
+                    value: (*v).into(),
+                },
+            },
+            OwnedKind::Bend(channel, value) => TrackEventKind::Midi {
+                channel: (*channel).into(),
+                message: MidiMessage::PitchBend {
+                    bend: midly::PitchBend::from_int(*value),
+                },
+            },
+            OwnedKind::NoteOn(channel, key, vel) => TrackEventKind::Midi {
+                channel: u4::from(*channel),
                 message: MidiMessage::NoteOn {
                     key: u7::from(*key),
                     vel: u7::from(*vel),
                 },
             },
-            OwnedKind::NoteOff(key, vel) => TrackEventKind::Midi {
-                channel: u4::from(0),
+            OwnedKind::NoteOff(channel, key, vel) => TrackEventKind::Midi {
+                channel: u4::from(*channel),
                 message: MidiMessage::NoteOff {
                     key: u7::from(*key),
                     vel: u7::from(*vel),
@@ -102,7 +125,9 @@ fn build_tempo_events(project: &Project) -> Vec<TimedEvent> {
     }
     for tempo in &project.time.tempo {
         let tick = blick_to_tick(tempo.position, EXPORT_PPQN);
-        let micros = (60_000_000.0 / tempo.bpm.max(1.0)).round().clamp(1.0, 16_777_215.0) as u32;
+        let micros = (60_000_000.0 / tempo.bpm.max(1.0))
+            .round()
+            .clamp(1.0, 16_777_215.0) as u32;
         events.push(TimedEvent {
             tick,
             order: 1,
@@ -112,7 +137,12 @@ fn build_tempo_events(project: &Project) -> Vec<TimedEvent> {
     events
 }
 
-fn build_track_events(project: &Project, track: &ProjectTrack) -> Vec<TimedEvent> {
+fn build_track_events(
+    project: &Project,
+    track: &ProjectTrack,
+    mpe: bool,
+    port: usize,
+) -> Result<Vec<TimedEvent>, String> {
     let mut events = Vec::new();
     if !track.name.is_empty() {
         events.push(TimedEvent {
@@ -122,49 +152,171 @@ fn build_track_events(project: &Project, track: &ProjectTrack) -> Vec<TimedEvent
         });
     }
     let vocal = !track.is_instrument();
+    let mut notes = Vec::new();
+    let mut curves = std::collections::HashMap::new();
+    let mut seen = std::collections::HashSet::new();
     for reference in track.visible_references() {
         let Some(group) = project.group(&reference.group_id) else {
             continue;
         };
+        if !group.pitch_controls.is_empty() && seen.insert(group.uuid.as_str()) {
+            index_curves(
+                group,
+                &mut curves,
+                mpe || project.tuning_for(track).is_some(),
+            );
+        }
         for note in &group.notes {
             let Some((start_b, end_b)) = reference.note_range(note) else {
                 continue;
             };
-            let start_tick = blick_to_tick(start_b, EXPORT_PPQN);
-            let end_tick = blick_to_tick(end_b, EXPORT_PPQN).max(start_tick + 1);
-            let pitch = (note.pitch + reference.pitch_offset).clamp(0, 127) as u8;
-            if vocal {
-                let lyric = note.lyrics.trim();
-                if !lyric.is_empty() {
-                    events.push(TimedEvent {
-                        tick: start_tick,
-                        order: 2,
-                        kind: OwnedKind::Lyric(sanitize_meta_text(lyric)),
-                    });
+            notes.push((start_b, end_b, note, reference));
+        }
+    }
+    notes.sort_by_key(|row| row.0);
+    let tuned = mpe || !curves.is_empty() || notes.iter().any(|row| row.2.detune_cents() != 0.);
+    let mut free = [0u64; 16];
+    let range = if mpe || !curves.is_empty() { 48 } else { 2 };
+    if tuned {
+        if port >= 128 {
+            return Err("MIDI port limit exceeded".into());
+        }
+        events.push(TimedEvent {
+            tick: 0,
+            order: 0,
+            kind: OwnedKind::Port(port as u8),
+        });
+        if mpe {
+            rpn(&mut events, 0, 6, 15);
+        }
+    }
+    for (start_b, end_b, note, reference) in notes {
+        let start_tick = blick_to_tick(start_b, EXPORT_PPQN);
+        let end_tick = blick_to_tick(end_b, EXPORT_PPQN).max(start_tick + 1);
+        let value = note.transposed(reference.pitch_offset);
+        let pitch = value.round().clamp(0., 127.) as u8;
+        let mut channel = 0;
+        if tuned {
+            channel = (u8::from(mpe)..16)
+                .find(|&ch| (mpe || ch != 9) && free[ch as usize] <= start_tick)
+                .ok_or("More than 15 simultaneous pitch channels on a MIDI track")?;
+            if free[channel as usize] == 0 {
+                rpn(&mut events, channel, 0, range);
+            }
+            free[channel as usize] = end_tick;
+            let mut bends = std::collections::BTreeMap::from([(start_tick, value)]);
+            if let Some(points) = curves.get(&note.id) {
+                for &(pos, p) in points {
+                    let tick =
+                        blick_to_tick(pos.saturating_add(reference.blick_offset), EXPORT_PPQN);
+                    if (start_tick..end_tick).contains(&tick) {
+                        bends.insert(tick, p + f64::from(reference.pitch_offset));
+                    }
                 }
             }
-            events.push(TimedEvent {
-                tick: start_tick,
-                order: 3,
-                kind: OwnedKind::NoteOn(pitch, 100),
-            });
+            for (tick, p) in bends {
+                let bend = ((p - f64::from(pitch)) * 8192. / f64::from(range)).round();
+                if !(-8192.0..=8192.).contains(&bend) {
+                    return Err("Pitch exceeds MIDI bend range".into());
+                }
+                events.push(TimedEvent {
+                    tick,
+                    order: 2,
+                    kind: OwnedKind::Bend(channel, bend.min(8191.) as i16),
+                });
+            }
             events.push(TimedEvent {
                 tick: end_tick,
                 order: 1,
-                kind: OwnedKind::NoteOff(pitch, 0),
+                kind: OwnedKind::Bend(channel, 0),
             });
         }
+        if vocal {
+            let lyric = note.lyrics.trim();
+            if !lyric.is_empty() {
+                events.push(TimedEvent {
+                    tick: start_tick,
+                    order: 2,
+                    kind: OwnedKind::Lyric(sanitize_meta_text(lyric)),
+                });
+            }
+        }
+        events.push(TimedEvent {
+            tick: start_tick,
+            order: 3,
+            kind: OwnedKind::NoteOn(channel, pitch, 100),
+        });
+        events.push(TimedEvent {
+            tick: end_tick,
+            order: 0,
+            kind: OwnedKind::NoteOff(channel, pitch, 0),
+        });
     }
-    events
+    Ok(events)
+}
+fn index_curves(
+    group: &crate::model::Group,
+    out: &mut std::collections::HashMap<crate::model::EntityId, Vec<(i64, f64)>>,
+    all: bool,
+) {
+    use crate::model::PitchControl;
+    let mut points = Vec::new();
+    for control in &group.pitch_controls {
+        match control {
+            PitchControl::Point(p) if all => points.push((p.pos, p.pitch)),
+            PitchControl::Curve(c) if all || c.extra.contains_key("rvxMidiBend") => {
+                points.extend(c.absolute_points())
+            }
+            _ => {}
+        }
+    }
+    if points.is_empty() {
+        return;
+    }
+    points.sort_by_key(|p| p.0);
+    let mut notes = group.notes.iter().collect::<Vec<_>>();
+    notes.sort_by_key(|n| n.onset);
+    let mut notes = notes.into_iter().peekable();
+    let mut active = Vec::new();
+    for (pos, p) in points {
+        while notes.peek().is_some_and(|n| n.onset <= pos) {
+            active.push(notes.next().unwrap());
+        }
+        active.retain(|n| pos < n.onset.saturating_add(n.duration));
+        if let Some(n) = active.iter().min_by(|a, b| {
+            (a.sounding() - p)
+                .abs()
+                .total_cmp(&(b.sounding() - p).abs())
+        }) {
+            out.entry(n.id).or_default().push((pos, p));
+        }
+    }
+}
+fn rpn(events: &mut Vec<TimedEvent>, ch: u8, param: u8, value: u8) {
+    for (cc, v) in [(101, 0), (100, param), (6, value), (101, 127), (100, 127)] {
+        events.push(TimedEvent {
+            tick: 0,
+            order: 0,
+            kind: OwnedKind::Controller(ch, cc, v),
+        });
+    }
 }
 
 /// Encodes all note tracks and time/tempo events from `project` into Format 1 SMF bytes.
 pub fn encode_project(project: &Project) -> Result<Vec<u8>, String> {
+    encode_tuned(project, false)
+}
+pub fn encode_tuned(project: &Project, mpe: bool) -> Result<Vec<u8>, String> {
     let mut raw_tracks = Vec::new();
     raw_tracks.push(build_tempo_events(project));
     for track in &project.tracks {
         if !track.is_instrumental() {
-            raw_tracks.push(build_track_events(project, track));
+            raw_tracks.push(build_track_events(
+                project,
+                track,
+                mpe,
+                raw_tracks.len() - 1,
+            )?);
         }
     }
     let mut smf = Smf::new(Header::new(

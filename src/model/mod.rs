@@ -7,6 +7,8 @@ mod phoneme_catalog;
 mod performance;
 mod note_defaults;
 pub mod pitch;
+pub mod tuning;
+pub mod scala;
 mod project;
 mod retakes;
 mod time;

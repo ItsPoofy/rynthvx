@@ -213,8 +213,8 @@ impl Editor {
 
     pub fn reset_selected_fine_tuning(&mut self) {
         self.reset_selected_notes("Reset Note Fine Tuning", |note| {
-            if note.extra.get("detune").and_then(serde_json::Value::as_f64).is_some_and(|v| v != 0.0) {
-                note.extra.insert("detune".into(), 0.into());
+            if note.fine() != 0.0 {
+                note.set_fine(0.);
             }
         });
     }

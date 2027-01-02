@@ -1,4 +1,6 @@
 mod background;
+mod tuning;
+pub(crate) use tuning::fine_controls;
 mod background_notes;
 mod canvas;
 mod eraser;

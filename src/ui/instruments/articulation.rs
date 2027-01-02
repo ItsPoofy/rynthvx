@@ -152,9 +152,7 @@ fn connected(app: &App) -> Vec<EntityId> {
             crate::synthesis::instruments::VoiceNote {
                 start: app.editor.project.time.seconds_at(note.onset.saturating_add(offset)),
                 end: app.editor.project.time.seconds_at(note.onset.saturating_add(note.duration).saturating_add(offset)),
-                pitch: f64::from(note.pitch + reference.pitch_offset)
-                    + note.extra.get("detune").and_then(serde_json::Value::as_f64).unwrap_or(0.0) / 100.0
-                    + transpose,
+                pitch: note.transposed(reference.pitch_offset) + transpose,
             }
         })
         .collect();

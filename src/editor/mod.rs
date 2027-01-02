@@ -1,6 +1,7 @@
 mod clipboard;
 pub use clipboard::NotePasteTarget;
 mod commands;
+pub mod tuning;
 mod note_slicing;
 pub(crate) mod note_links;
 mod note_timing;

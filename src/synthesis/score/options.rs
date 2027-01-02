@@ -136,7 +136,11 @@ fn extension_supported(key: &str, value: &Value, family: VoiceFamily) -> Result<
         "accent" => matches!(value.as_str(), Some("" | "1" | "2" | "3" | "4" | "5")),
         "rynthvBlendWeights" => value.is_object(),
         "rynthvLegacyPhonemes" => value.is_string(),
-        "detune" => value.as_f64().is_some_and(f64::is_finite),
+        "rvxDegree" => value.is_i64(),
+        "rvxRow" => value
+            .as_array()
+            .is_some_and(|r| r.len() == 2 && r.iter().all(|v| v.is_number())),
+        "detune" | "rvxGridCents" => value.as_f64().is_some_and(f64::is_finite),
 
         "instantMode" => value.is_boolean(),
         "systemAttributes" => value.is_object(),

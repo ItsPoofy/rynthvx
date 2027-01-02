@@ -432,12 +432,10 @@ pub unsafe fn ingest_input_events(events: *mut IEventList, queue: &VirtualMidiQu
                 if on.velocity <= 0.0 {
                     queue.push_rt_event(VirtualMidiEvent::note_off(sample_offset, ch, pitch, 0.0));
                 } else {
-                    queue.push_rt_event(VirtualMidiEvent::note_on(
-                        sample_offset,
-                        ch,
-                        pitch,
-                        on.velocity,
-                    ));
+                    let mut event =
+                        VirtualMidiEvent::note_on(sample_offset, ch, pitch, on.velocity);
+                    event.tuning = on.tuning;
+                    queue.push_rt_event(event);
                 }
             }
             x if x == EventTypes_::kNoteOffEvent as u32 => {
@@ -457,6 +455,7 @@ pub unsafe fn ingest_input_events(events: *mut IEventList, queue: &VirtualMidiQu
                 let pitch = poly.pitch.clamp(0, 127) as u8;
                 let val = (poly.pressure.clamp(0.0, 1.0) * 127.0).round() as u8;
                 queue.push_rt_event(VirtualMidiEvent {
+                    tuning: 0.,
                     sample_offset,
                     status: 0xA0 | ch,
                     data1: pitch,
@@ -516,6 +515,7 @@ pub unsafe fn ingest_parameter_changes(
                     ));
                 } else if ctrl == 128 {
                     queue.push_rt_event(VirtualMidiEvent {
+                        tuning: 0.,
                         sample_offset,
                         status: 0xD0 | ch,
                         data1: (norm * 127.0).round() as u8,
@@ -525,6 +525,7 @@ pub unsafe fn ingest_parameter_changes(
                 } else if ctrl == 129 {
                     let raw14 = (norm * 16383.0).round() as u16;
                     queue.push_rt_event(VirtualMidiEvent {
+                        tuning: 0.,
                         sample_offset,
                         status: 0xE0 | ch,
                         data1: (raw14 & 0x7f) as u8,

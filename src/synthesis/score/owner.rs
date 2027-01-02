@@ -242,7 +242,9 @@ impl ExplicitScore {
                 .filter(|pitch| (0..=127).contains(pitch))
                 .ok_or_else(|| {
                     VoiceError::new(format!("Note {} pitch is outside MIDI range", note.id))
-                })? as f32 + transpose + note.extensions.get("detune").and_then(serde_json::Value::as_f64).unwrap_or(0.0) as f32/100.0;
+                })? as f32
+                + transpose
+                + crate::model::tuning::detune_cents(&note.extensions) as f32 / 100.0;
             if !pitch.is_finite() || !(0.0..=127.0).contains(&pitch) {
                 return Err(VoiceError::new(format!("Note {} transposed pitch is outside MIDI range",note.id)));
             }

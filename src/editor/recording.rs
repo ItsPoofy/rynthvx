@@ -65,6 +65,24 @@ impl Editor {
         {
             return Err("The MIDI recording track is no longer available.".into());
         }
+        if let Some(tuning) = self
+            .project
+            .tracks
+            .iter()
+            .find(|t| t.id == track)
+            .and_then(|t| self.project.tuning_for(t))
+        {
+            notes.retain_mut(|n| {
+                let Some(p) = tuning.key(n.pitch) else {
+                    return false;
+                };
+                n.tune(Some(tuning), tuning.nearest(p), n.fine());
+                (0.0..=127.).contains(&n.sounding())
+            });
+            if notes.is_empty() {
+                return Err("No recorded keys are mapped in this tuning".into());
+            }
+        }
         self.finish();
         self.begin("Record MIDI");
         self.track = track;
@@ -133,6 +151,16 @@ impl Editor {
                 }
             });
             group.notes.extend(tails);
+        }
+        for n in &mut notes {
+            if let Some(raw) = n.extra.remove("rvxRecordedBends")
+                && let Ok(mut points) = serde_json::from_value::<Vec<(i64, f64)>>(raw)
+            {
+                for (_, c) in &mut points {
+                    *c += n.grid_offset();
+                }
+                crate::midi::tuning::append_bends(&mut group.pitch_controls, n, &points);
+            }
         }
         group.notes.extend(notes);
         group.notes.sort_by_key(|note| note.onset);

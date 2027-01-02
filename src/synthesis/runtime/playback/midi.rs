@@ -67,6 +67,7 @@ pub(super) fn connect(
     let notes = Arc::new([AtomicU64::new(0), AtomicU64::new(0)]);
     let shown_notes = Arc::clone(&notes);
     let mut channels = [0_u16; 128];
+    let mut tuning = crate::midi::tuning::State::default();
     let connection = input
         .connect(
             &port,
@@ -95,13 +96,30 @@ pub(super) fn connect(
                 };
                 let note = note & 0x7f;
                 let channel = 1_u16 << (status & 0x0f);
+                let ch = status & 15;
+                match status & 0xf0 {
+                    0xe0 => {
+                        tuning.bend(ch, ((velocity as i16) << 7) + note as i16 - 8192);
+                        let key = held.load(Ordering::Acquire);
+                        if key < 128 {
+                            let active = channels[key as usize].trailing_zeros() as u8;
+                            if active < 16 {
+                                piano.bend(tuning.cents(active, key));
+                            }
+                        }
+                    }
+                    0xb0 => {
+                        tuning.control(ch, note, velocity);
+                    }
+                    _ => {}
+                }
                 match status & 0xf0 {
                     0x90 if velocity > 0 => {
                         channels[usize::from(note)] |= channel;
                         notes[usize::from(note / 64)]
                             .fetch_or(1_u64 << (note % 64), Ordering::AcqRel);
                         held.store(note, Ordering::Release);
-                        piano.set_note(Some(note));
+                        piano.set_bent_note(Some(note), tuning.cents(ch, note));
                         let _ = tx.send(Command::Audition);
                         repaint.request_repaint();
                     }
@@ -118,7 +136,10 @@ pub(super) fn connect(
                                 .rposition(|&held| held != 0)
                                 .map(|note| note as u8);
                             held.store(next.unwrap_or(NO_NOTE), Ordering::Release);
-                            piano.set_note(next);
+                            let cents = next.map_or(0., |key| {
+                                tuning.cents(channels[key as usize].trailing_zeros() as u8, key)
+                            });
+                            piano.set_bent_note(next, cents);
                         }
                         repaint.request_repaint();
                     }
@@ -135,7 +156,10 @@ pub(super) fn connect(
                             .rposition(|&held| held != 0)
                             .map(|note| note as u8);
                         held.store(next.unwrap_or(NO_NOTE), Ordering::Release);
-                        piano.set_note(next);
+                        let cents = next.map_or(0., |key| {
+                            tuning.cents(channels[key as usize].trailing_zeros() as u8, key)
+                        });
+                        piano.set_bent_note(next, cents);
                         repaint.request_repaint();
                     }
                     _ => {}

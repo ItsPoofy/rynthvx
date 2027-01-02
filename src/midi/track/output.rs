@@ -44,6 +44,12 @@ impl Track {
                 onset,
                 duration: end - onset,
                 pitch: i32::from(note.pitch),
+                detune: note.detune,
+                bends: note
+                    .bends
+                    .into_iter()
+                    .map(|(tick, c)| Ok((scale_tick(tick, ppqn)? - onset, c)))
+                    .collect::<Result<_, String>>()?,
                 lyrics: note.lyrics,
             });
         }
@@ -141,7 +147,9 @@ impl Track {
             details.push("Contains non-UTF-8 text; unrecognized characters are shown as the replacement character".into());
         }
         if diagnostics.performance {
-            details.push("Pedals, controllers, pitch bend, and aftertouch are not converted to voice parameters".into());
+            details.push(
+                "Pedals, controllers and aftertouch are not converted to voice parameters".into(),
+            );
         }
         if diagnostics.smpte_offset {
             details.push("SMPTE playback start offset ignored; MIDI note relative timing retained".into());

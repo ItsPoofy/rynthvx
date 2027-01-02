@@ -246,7 +246,10 @@ pub fn draw_notes(app: &App, ui: &Ui, canvas: Rect, groups: &[SceneGroup]) {
             let note_clip = r.intersect(painter.clip_rect());
             if app.editor.current_track().is_instrument() {
                 let symbols_start = if app.preferences.editor.show_instrument_note_names {
-                    let label = crate::ui::pitch_name(note.pitch + g.reference.pitch_offset);
+                    let label = app.editor.tuning().map_or_else(
+                        || crate::ui::pitch_name(note.pitch + g.reference.pitch_offset),
+                        |s| s.label(s.nearest(note.base() + f64::from(g.reference.pitch_offset))),
+                    );
                     super::note_label::paint(
                         &painter.with_clip_rect(note_clip),
                         r,

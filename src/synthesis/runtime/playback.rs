@@ -51,6 +51,7 @@ pub(super) struct Playback {
     latest: Arc<AtomicU64>,
     has_session: std::sync::atomic::AtomicBool,
     piano: PianoControl,
+    tuning: Option<crate::model::tuning::Tuning>,
     looping: LoopControl,
     midi: Option<midi::Connection>,
     midi_recording: Arc<Mutex<bool>>,
@@ -101,6 +102,7 @@ impl Playback {
             latest,
             has_session: std::sync::atomic::AtomicBool::new(false),
             piano,
+            tuning: None,
             looping,
             midi: None,
             midi_recording: Arc::default(),
@@ -321,7 +323,23 @@ impl Playback {
         self.start_audition();
     }
 
-    pub fn audition_note(&self, note: u8) {
+    pub fn set_tuning(&mut self, t: Option<&crate::model::tuning::Tuning>) {
+        if self.tuning.as_ref() == t {
+            return;
+        }
+        self.tuning = t.cloned();
+        self.piano.set_tuning(t);
+        if let Some(host) = &self.plugin_host {
+            host.audio.keyboard.update(t);
+        }
+    }
+    pub fn audition_note(&self, note: f64) {
+        if let Some(host) = &self.plugin_host {
+            host.audio
+                .preview_pitch
+                .store((note + 1.).to_bits(), Ordering::Release);
+            return;
+        }
         self.piano.preview_note(note);
         self.start_audition();
     }

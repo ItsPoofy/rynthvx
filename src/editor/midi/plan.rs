@@ -20,6 +20,7 @@ pub(super) struct Lane {
     pub start: i64,
     pub end: i64,
     pub notes: Vec<Note>,
+    pub controls: Vec<crate::model::pitch::PitchControl>,
 }
 
 struct PlannedLane<'a> {
@@ -164,11 +165,16 @@ fn partition(notes: &[MidiNote], budget: usize) -> Result<Vec<PlannedLane<'_>>, 
 
 impl PlannedLane<'_> {
     fn materialize(self, kind: MidiTrackKind) -> Lane {
+        let mut controls = Vec::new();
         let notes = self
             .notes
             .into_iter()
             .map(|note| {
                 let mut imported = Note::new(note.onset - self.start, note.duration, note.pitch);
+                if note.detune != 0. {
+                    imported.set_fine(note.detune)
+                }
+                crate::midi::tuning::append_bends(&mut controls, &imported, &note.bends);
                 if let Some(lyrics) = &note.lyrics
                     && !lyrics.trim().is_empty()
                 {
@@ -178,6 +184,7 @@ impl PlannedLane<'_> {
             })
             .collect();
         Lane {
+            controls,
             kind,
             name: self.name,
             start: self.start,

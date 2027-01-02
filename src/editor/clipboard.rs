@@ -157,6 +157,10 @@ impl Editor {
             self.finish();
             return Ok(count);
         }
+        let mut data = data;
+        for note in &mut data.notes {
+            note.regrid(self.tuning(), false);
+        }
         let plan = PastePlan::prepare(self, &data, at, target)?;
         self.finish();
         self.begin("Paste Notes");

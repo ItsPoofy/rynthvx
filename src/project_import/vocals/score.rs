@@ -10,6 +10,8 @@ fn tick(blick: i64) -> i64 {
 #[serde(rename_all = "camelCase")]
 struct SingingNote<'a> {
     key: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detune: Option<f64>,
     tick_on: i64,
     tick_off: i64,
     lyric: &'a str,
@@ -87,7 +89,7 @@ impl Pitch {
     }
 }
 
-pub(super) fn document(project: &Project, name: &str) -> Result<Value, String> {
+pub(super) fn document(project: &Project, name: &str, musicxml: bool) -> Result<Value, String> {
     let mut tracks = Vec::new();
     for track in &project.tracks {
         let mut pitch = Pitch::default();
@@ -114,6 +116,7 @@ pub(super) fn document(project: &Project, name: &str) -> Result<Value, String> {
                     .join(" ");
                 notes.push(SingingNote {
                     key,
+                    detune: musicxml.then(|| note.detune_cents()),
                     tick_on: tick(start),
                     tick_off: tick(end).max(tick(start) + 1),
                     lyric: &note.lyrics,

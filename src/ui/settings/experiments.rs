@@ -10,6 +10,7 @@ pub(super) fn show(app:&mut App,ui:&mut Ui) {
     let before=settings;
     toggle(ui,crate::i18n::t("Enable Experimental Controls"),&mut settings.enabled);
     if settings.enabled {
+        toggle(ui, crate::i18n::t("Microtonality"), &mut app.preferences.editor.microtonality);
         section(ui, crate::i18n::t("Edit"));
         toggle(
             ui,

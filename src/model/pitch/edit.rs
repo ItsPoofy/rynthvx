@@ -49,7 +49,7 @@ pub fn erase_curves(controls: &mut Vec<PitchControl>, start: i64, end: i64) -> b
     changed
 }
 
-fn from_absolute(points: &[(i64, f64)]) -> Option<PitchCurve> {
+pub(crate) fn from_absolute(points: &[(i64, f64)]) -> Option<PitchCurve> {
     if points.iter().any(|p| !p.1.is_finite()) {
         return None;
     }

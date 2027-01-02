@@ -59,6 +59,11 @@ impl Editor {
             if ids.contains(&note.id) {
                 let left_duration = local - note.onset;
                 let mut right = Note::new(local, note.duration - left_duration, note.pitch);
+                for key in ["detune", "rvxDegree", "rvxGridCents", "rvxRow"] {
+                    if let Some(value) = note.extra.get(key) {
+                        right.extra.insert(key.into(), value.clone());
+                    }
+                }
                 right.lyrics = "-".into();
                 right.musical_type.clone_from(&note.musical_type);
                 note.duration = left_duration;
@@ -127,7 +132,7 @@ mod tests {
             (right.lyrics.as_str(), right.musical_type.as_str()),
             ("-", "rap")
         );
-        assert_eq!(right.extra["detune"], 0);
+        assert_eq!(right.extra["detune"], 12);
         assert!(right.phonemes.is_empty() && !right.attributes.contains_key("strength"));
         assert_ne!((right.id, &right.uuid), (left.id, &left.uuid));
         assert_eq!(editor.selected, BTreeSet::from([right.id]));

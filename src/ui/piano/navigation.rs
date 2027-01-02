@@ -67,7 +67,7 @@ fn reveal_lyric_bounds(
     }
     // Leave enough room to type before reaching the right scrollbar. Long
     // notes cannot fit completely, so keep their leading text edge visible.
-    let padding = (16.0 / f64::from(view.piano.beat_width)).min(width * 0.25);
+    let padding = (12.0 / f64::from(view.piano.beat_width)).min(width * 0.25);
     let right = end.min(start + width - 2.0 * padding) + padding;
     if start < view.piano.start {
         view.piano.start = (start - padding).max(view.piano.min_start);

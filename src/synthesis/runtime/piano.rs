@@ -55,6 +55,7 @@ impl Runtime {
                     if end > start {
                         notes.push(PianoNote {
                             pitch: pitch as u8,
+                            speed: 2_f64.powf(note.detune_cents() / 1200.),
                             start,
                             end,
                             gains: Arc::clone(gains),

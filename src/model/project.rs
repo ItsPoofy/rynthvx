@@ -241,6 +241,14 @@ pub struct RocoflexTrack {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Track {
+    #[serde(default, rename = "rvxTuning", skip_serializing_if = "Option::is_none")]
+    pub tuning: Option<super::tuning::Tuning>,
+    #[serde(
+        default,
+        rename = "rvxBypass",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub bypass_tuning: bool,
     #[serde(default, rename="rynthvInstrument", skip_serializing_if="Option::is_none")]
     pub instrument: Option<super::InstrumentTrack>,
     #[serde(skip, default = "new_id")]
@@ -288,6 +296,8 @@ impl Track {
             groups: self.groups.clone(),
             mixer: self.mixer.clone(),
             rocoflex: self.rocoflex.clone(),
+            tuning: self.tuning.clone(),
+            bypass_tuning: self.bypass_tuning,
             alternate_track_source: self.alternate_track_source.clone(),
             lyric_source: self.lyric_source.clone(),
             instrumental: self.instrumental.clone(),
@@ -323,6 +333,8 @@ impl Track {
             instrumental: None,
             instrument: None,
             rocoflex: None,
+            tuning: None,
+            bypass_tuning: false,
             alternate_track_source: None,
             lyric_source: None,
         }
@@ -365,6 +377,8 @@ impl Track {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
+    #[serde(default, rename = "rvxTuning", skip_serializing_if = "Option::is_none")]
+    pub tuning: Option<super::tuning::Tuning>,
     pub version: i32,
     #[serde(default = "fresh_uuid")]
     pub uuid: String,
@@ -390,6 +404,7 @@ impl Default for Project {
             version: RVP_VERSION,
             uuid: uuid::Uuid::new_v4().to_string(),
             time: TimeAxis::default(),
+            tuning: None,
             library: Vec::new(),
             tracks: vec![Track::new(0)],
             source_track_order: Vec::new(),

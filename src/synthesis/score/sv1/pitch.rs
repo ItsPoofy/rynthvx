@@ -128,11 +128,7 @@ impl LegacyPitch {
                 let width = read(name)?.unwrap_or_default() * ticks_per_second;
                 Ok::<_, VoiceError>((width * 0.3).max(QUARTER as f64 / 256.0))
             };
-            let detune = note
-                .extensions
-                .get("detune")
-                .and_then(serde_json::Value::as_f64)
-                .unwrap_or(0.0);
+            let detune = crate::model::tuning::detune_cents(&note.extensions);
             notes.push(PitchNote {
                 start: note.onset.0,
                 end,

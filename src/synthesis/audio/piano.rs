@@ -8,7 +8,7 @@ pub(crate) mod score;
 use preset::NotePreset;
 use std::sync::{
     Arc,
-    atomic::{AtomicU64, AtomicU8, Ordering},
+    atomic::{AtomicU64, Ordering},
 };
 use voice::Voice;
 
@@ -23,25 +23,41 @@ pub struct PianoControl {
 
 #[derive(Default)]
 struct ControlState {
+    keyboard: crate::midi::tuning::Keyboard,
+    cents: AtomicU64,
+    bend: AtomicU64,
     event: AtomicU64,
     consumed: AtomicU64,
     strikes: audition::Queue,
-    edit: AtomicU8,
+    edit: AtomicU64,
 }
 
 impl PianoControl {
     pub(crate) fn strike(&self, note: u8) { self.state.strikes.push(note); }
 
-    pub(crate) fn preview_note(&self, note: u8) {
-        self.state.edit.store(note.min(127) + 1, Ordering::Release);
+    pub(crate) fn preview_note(&self, note: f64) {
+        self.state
+            .edit
+            .store((note + 1.).to_bits(), Ordering::Release);
     }
 
     pub(crate) fn stop_strikes(&self) {
         self.state.strikes.stop();
-        self.state.edit.store(u8::MAX, Ordering::Release);
+        self.state.edit.store(u64::MAX, Ordering::Release);
     }
 
+    pub(crate) fn set_tuning(&self, t: Option<&crate::model::tuning::Tuning>) {
+        self.state.keyboard.update(t)
+    }
     pub fn set_note(&self, note: Option<u8>) {
+        self.set_bent_note(note, 0.)
+    }
+    pub(crate) fn bend(&self, cents: f64) {
+        self.state.bend.store(cents.to_bits(), Ordering::Release);
+    }
+    pub(crate) fn set_bent_note(&self, note: Option<u8>, cents: f64) {
+        self.bend(cents);
+        self.state.cents.store(cents.to_bits(), Ordering::Release);
         if let Some(note) = note {
             let _ = self
                 .state
@@ -65,6 +81,8 @@ pub(super) struct PianoSynth {
     keys: audition::Keys,
     edit: edit::EditTone,
     voices: [Voice; VOICES],
+    sample_rate: f64,
+    current_bend: f64,
     serial: u64,
     pressed: Option<usize>,
     attack_frames: u32,
@@ -80,12 +98,14 @@ impl PianoSynth {
         let serial = control.state.consumed.load(Ordering::Acquire);
         Self {
             control,
+            sample_rate,
             keys: audition::Keys::new(sample_rate),
             edit: edit::EditTone::new(sample_rate),
             presets: (0..=127)
                 .map(|note| NotePreset::new(note, sample_rate))
                 .collect(),
             voices: std::array::from_fn(|_| Voice::default()),
+            current_bend: 0.,
             serial,
             pressed: None,
             attack_frames: (sample_rate * 0.002).round().max(1.0) as u32,
@@ -99,8 +119,8 @@ impl PianoSynth {
         if self.control.state.edit.load(Ordering::Acquire) != 0 {
             match self.control.state.edit.swap(0, Ordering::AcqRel) {
                 0 => {}
-                u8::MAX => self.edit.stop(),
-                key => self.edit.start(key-1),
+                u64::MAX => self.edit.stop(),
+                key => self.edit.start(f64::from_bits(key) - 1.),
             }
         }
         for voice in &mut self.voices {
@@ -125,10 +145,27 @@ impl PianoSynth {
                         .max_by_key(|(_, voice)| voice.age())
                         .map_or(0, |(index, _)| index)
                 });
-            self.voices[index] =
-                Voice::strike(&self.presets[(event & 0x7f) as usize], event as u32);
-            self.pressed = Some(index);
+            let key = (event & 127) as u8;
+            if let Some(base) = self.control.state.keyboard.pitch(key) {
+                self.current_bend =
+                    f64::from_bits(self.control.state.cents.load(Ordering::Acquire));
+                let pitch = base + self.current_bend / 100.;
+                let tuned;
+                let preset = if pitch == f64::from(key) {
+                    &self.presets[key as usize]
+                } else {
+                    tuned = NotePreset::tuned(pitch.clamp(0., 127.), self.sample_rate);
+                    &tuned
+                };
+                self.voices[index] = Voice::strike(preset, event as u32);
+                self.pressed = Some(index);
+            }
             self.control.state.consumed.store(serial, Ordering::Release);
+        }
+        if let Some(i) = self.pressed {
+            let cents = f64::from_bits(self.control.state.bend.load(Ordering::Acquire));
+            self.voices[i].bend((cents - self.current_bend) / 100.);
+            self.current_bend = cents;
         }
         if event & HELD == 0
             && let Some(pressed) = self.pressed.take()

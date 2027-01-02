@@ -4,7 +4,7 @@ use crate::{
 };
 use eframe::egui::*;
 
-pub fn draw(app: &App, ui: &Ui, canvas: Rect) {
+pub fn draw(app: &App, ui: &mut Ui, canvas: Rect) {
     let top_pitch = app.view.top_pitch;
     let row_height = app.view.row_height;
     let scale = super::scale_guide::effective(app);
@@ -14,6 +14,9 @@ pub fn draw(app: &App, ui: &Ui, canvas: Rect) {
     let painter = ui
         .painter()
         .with_clip_rect(canvas.intersect(ui.clip_rect()));
+    if super::tuning::rows(app, ui, canvas, false) {
+        return;
+    }
     let count = (canvas.height() / row_height).ceil() as i32 + 2;
     let pixel = 1.0 / ui.ctx().pixels_per_point();
     let audition = super::keyboard::audition_notes(app);

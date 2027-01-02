@@ -7,6 +7,13 @@ use crate::{
 use eframe::egui::*;
 
 pub(super) fn menu(app: &mut App, ui: &mut Ui, ctx: &Context) {
+    if app.microtonality_enabled() {
+        if item(ui,crate::i18n::t("Project Tuning..."),"",!app.editor.is_editing()) {
+            let scale=app.editor.project.tuning.clone().unwrap_or_default();
+            crate::ui::modify_dialogs::open_scale(app,crate::editor::tuning::Scope::Project,scale);
+        }
+        ui.separator();
+    }
     section_header(ui, "Tracks");
     let mut muted = app.editor.current_track_muted();
     if checkbox_item(ui, &mut muted, crate::i18n::t("Current Track: Mute"), "", true) {

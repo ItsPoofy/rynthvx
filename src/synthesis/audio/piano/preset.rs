@@ -19,7 +19,11 @@ pub(crate) struct NotePreset {
 
 impl NotePreset {
     pub fn new(note: u8, sample_rate: f64) -> Self {
-        let frequency = 440.0 * 2.0_f64.powf((f64::from(note) - 69.0) / 12.0);
+        Self::tuned(f64::from(note), sample_rate)
+    }
+
+    pub fn tuned(note: f64, sample_rate: f64) -> Self {
+        let frequency = 440.0 * 2.0_f64.powf((note - 69.0) / 12.0);
         let decay_seconds = (4.8 * (220.0 / frequency).powf(0.32)).clamp(0.8, 9.0);
         let inharmonicity = (0.000_025 + 0.000_07 * (frequency / 440.0).powf(1.1)).min(0.003);
         let mut result = Self {

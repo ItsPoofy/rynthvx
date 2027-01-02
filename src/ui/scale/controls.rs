@@ -27,6 +27,7 @@ pub fn panel(app: &mut App, ui: &mut Ui) {
         ui.visuals_mut().widgets.inactive.bg_fill = BORDER();
         crate::ui::theme::set_widget_corner_radius(ui, 4);
         controls(app, ui, true);
+        super::tuning::track(app, ui);
     });
 }
 
@@ -41,7 +42,7 @@ pub fn instrument(app: &mut App, ui: &mut Ui) {
             tonic = tonic_selector(&mut columns[0], &current, width);
             columns[1].label(crate::i18n::t("Mode"));
             let width = columns[1].available_width();
-            scale = scale_selector(&mut columns[1], &current, width);
+            scale = scale_selector(app, &mut columns[1], &current, width);
         })
     });
     if let Some(tonic) = tonic {
@@ -50,6 +51,7 @@ pub fn instrument(app: &mut App, ui: &mut Ui) {
     if let Some(scale) = scale {
         update(app, "type", scale.native_name());
     }
+    super::tuning::track(app, ui);
 }
 
 fn controls(app: &mut App, ui: &mut Ui, vertical: bool) {
@@ -64,6 +66,7 @@ fn controls(app: &mut App, ui: &mut Ui, vertical: bool) {
         }
         let remaining = ui.available_width();
         scale = scale_selector(
+            app,
             ui,
             &current,
             if vertical {
@@ -116,21 +119,60 @@ fn tonic_selector(ui: &mut Ui, current: &Selection, width: f32) -> Option<Tonic>
     result
 }
 
-fn scale_selector(ui: &mut Ui, current: &Selection, width: f32) -> Option<Scale> {
+fn scale_selector(app: &mut App, ui: &mut Ui, current: &Selection, width: f32) -> Option<Scale> {
     let mut result = None;
+    let mut import = false;
+    let mut tuning = None;
+    let tuning_name = app.editor.tuning().map(|tuning| tuning.name.clone());
     crate::ui::theme::dropdown("scale-mode")
         .width(width)
         .truncate()
-        .selected_text(current.scale_label.as_str())
+        .selected_text(tuning_name.as_deref().unwrap_or(&current.scale_label))
         .show_ui(ui, |ui| {
             fit_choices(ui, Scale::ALL.into_iter().map(Scale::label));
+            if app.microtonality_enabled() {
+                ui.weak(crate::i18n::t("Scale Highlighting"));
+            }
             for value in Scale::ALL {
                 if crate::ui::choice_row(ui, value.label(), current.scale == Some(value)).clicked()
                 {
                     result = Some(value);
                 }
             }
-        });
+            if app.microtonality_enabled() {
+                if !app.preferences.custom_tunings.is_empty() {
+                    ui.separator();
+                    ui.weak(crate::i18n::t("Custom Tunings"));
+                    for preset in &app.preferences.custom_tunings {
+                        if crate::ui::choice_row(
+                            ui,
+                            &preset.name,
+                            app.editor.tuning() == Some(preset),
+                        )
+                        .clicked()
+                        {
+                            tuning = Some(preset.clone());
+                            ui.close();
+                        }
+                    }
+                }
+                ui.separator();
+                if ui.button(crate::i18n::t("Import...")).clicked() {
+                    import = true;
+                    ui.close();
+                }
+            }
+        })
+        .response
+        .on_hover_text(crate::i18n::t(
+            "Select a scale for note highlighting or a saved tuning to set note pitches.",
+        ));
+    if let Some(tuning) = tuning {
+        let scope = super::files::active_scope(app);
+        crate::ui::modify_dialogs::open_scale(app, scope, tuning);
+    } else if import {
+        super::files::import(app);
+    }
     result
 }
 

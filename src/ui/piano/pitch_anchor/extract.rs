@@ -164,8 +164,7 @@ pub fn sample_pitch_deviation_segments(
         let local_end = note.onset.saturating_add(note.duration);
         let global_start = reference.blick_offset.saturating_add(local_start);
         let global_end = reference.blick_offset.saturating_add(local_end);
-        let detune = note.extra.get("detune").and_then(|v| v.as_f64()).unwrap_or(0.0);
-        let base_midi = f64::from(note.pitch + reference.pitch_offset) + detune / 100.0;
+        let base_midi = note.transposed(reference.pitch_offset);
         let mut pts = Vec::new();
 
         for piece in &pieces {
@@ -384,8 +383,7 @@ fn sample_instrument_pitch_deviation_segments(
     for note in selected_notes {
         let global_start = reference.blick_offset.saturating_add(note.onset);
         let global_end = global_start.saturating_add(note.duration);
-        let detune = note.extra.get("detune").and_then(|v| v.as_f64()).unwrap_or(0.0);
-        let base_midi = f64::from(note.pitch + reference.pitch_offset) + detune / 100.0;
+        let base_midi = note.transposed(reference.pitch_offset);
         let first = ((time_axis.seconds_at(global_start) - output.origin) * 200.0)
             .floor()
             .max(0.0) as usize;

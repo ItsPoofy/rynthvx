@@ -49,6 +49,9 @@ pub(super) fn effective(app: &App) -> ScaleGuide {
 }
 
 pub(super) fn draw_tonic_lines(app: &App, ui: &Ui, canvas: Rect) {
+    if app.editor.tuning().is_some() {
+        return;
+    }
     let scale = effective(app);
     if !scale.enabled {
         return;

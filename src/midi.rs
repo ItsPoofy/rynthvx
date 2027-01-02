@@ -4,6 +4,7 @@ pub mod recording;
 mod instruments;
 mod time;
 mod track;
+pub mod tuning;
 
 use crate::model::TimeAxis;
 use midly::{Format, Timing};
@@ -52,11 +53,17 @@ pub struct MidiNote {
     pub onset: i64,
     pub duration: i64,
     pub pitch: i32,
+    pub detune: f64,
+    pub bends: Vec<(i64, f64)>,
     pub lyrics: Option<String>,
 }
 
 pub fn load(path: &Path) -> Result<MidiFile, String> {
-    parse_bytes(&read_bytes(path)?)
+    load_with_tuning(path, true)
+}
+
+pub(crate) fn load_with_tuning(path: &Path, tuned: bool) -> Result<MidiFile, String> {
+    parse_with_tuning(&read_bytes(path)?, tuned)
 }
 
 pub(crate) fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
@@ -80,6 +87,9 @@ pub(crate) fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
 }
 
 pub(crate) fn parse_bytes(bytes: &[u8]) -> Result<MidiFile, String> {
+    parse_with_tuning(bytes, true)
+}
+fn parse_with_tuning(bytes: &[u8], tuned: bool) -> Result<MidiFile, String> {
     let (header, source_tracks) =
         midly::parse(bytes).map_err(|e| format!("Invalid or incomplete MIDI file: {e}"))?;
     if header.format == Format::Sequential {
@@ -105,7 +115,15 @@ pub(crate) fn parse_bytes(bytes: &[u8]) -> Result<MidiFile, String> {
             return Err(format!("MIDI supports at most {MAX_TRACKS} source tracks"));
         }
         let events = source.map_err(|e| format!("Invalid MIDI track {}: {e}", index + 1))?;
-        let parsed = track::parse(index, events, ppqn, &mut budget, &mut time, &mut warnings)?;
+        let parsed = track::parse(
+            index,
+            events,
+            ppqn,
+            tuned,
+            &mut budget,
+            &mut time,
+            &mut warnings,
+        )?;
         if tracks.len() + parsed.len() > MAX_ENTRIES {
             return Err(format!(
                 "Splitting MIDI channels exceeds {MAX_ENTRIES} tracks"

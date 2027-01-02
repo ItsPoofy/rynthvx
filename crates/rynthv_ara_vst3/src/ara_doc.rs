@@ -1033,7 +1033,10 @@ fn build_content_reader_for_source(
                 .filter_map(|n| {
                     let start = (n.onset_seconds + shift_seconds).max(0.0);
                     in_range(start, n.duration_seconds).then(|| {
-                        let freq = 440.0 * 2.0_f64.powf((f64::from(n.midi_pitch) - 69.0) / 12.0);
+                        let freq = 440.0
+                            * 2.0_f64.powf(
+                                (f64::from(n.midi_pitch) + n.detune_cents / 100.0 - 69.0) / 12.0,
+                            );
                         ARAContentNote {
                             frequency: freq as f32,
                             pitchNumber: n.midi_pitch,

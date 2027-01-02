@@ -36,8 +36,7 @@ pub(super) fn for_group(app: &App, reference: &GroupRef, notes: &[Note]) -> Vec<
             crate::synthesis::instruments::VoiceNote {
                 start: app.editor.project.time.seconds_at(note.onset + reference.blick_offset),
                 end: app.editor.project.time.seconds_at(note.onset + note.duration + reference.blick_offset),
-                pitch: f64::from(note.pitch + reference.pitch_offset)
-                    + note.extra.get("detune").and_then(serde_json::Value::as_f64).unwrap_or(0.0) / 100.0
+                pitch: note.transposed(reference.pitch_offset)
                     + crate::synthesis::instruments::tuning_transposition(reference).unwrap_or(0.0),
             }
         })

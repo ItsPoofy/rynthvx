@@ -75,7 +75,7 @@ impl Editor {
                 }
             }
             if let Some((delta, movement)) = movement {
-                movement.apply(group, delta, 0);
+                movement.apply(group, delta, 0.);
             }
         }
         self.finish();

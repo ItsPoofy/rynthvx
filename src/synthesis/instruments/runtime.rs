@@ -1368,7 +1368,7 @@ impl Instruments {
                         "vibrato_phase":n.attributes.get("pF0Vbr").cloned(),
                         "vibrato_envelope":super::vibrato::envelope(group.parameters.get("vibratoEnv"),n,length.max(1) as usize),
                         "dynamics_curve":super::note_dynamics::frames(n,length.max(1) as usize),
-                        "pitch":(n.pitch+reference.pitch_offset) as f64+n.extra.get("detune").and_then(Value::as_f64).unwrap_or(0.0)/100.0+transpose,
+                        "pitch":n.transposed(reference.pitch_offset)+transpose,
                         "pitch_seed":take.and_then(|t|t.get("seedPitch")).and_then(Value::as_u64).unwrap_or(0),
                         "timbre_seed":take.and_then(|t|t.get("seedTimbre")).and_then(Value::as_u64).unwrap_or(0)
                     }))

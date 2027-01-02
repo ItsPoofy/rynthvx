@@ -69,7 +69,7 @@ pub(crate) const ALL: &[Shortcut] = &[
     unassigned!("trace-pitch", "Edit", "Trace Pitch into Control Points"),
     unassigned!("import-audio", "File", "Import Audio..."),
     unassigned!("export-midi", "File", "Export as MIDI..."),
-    unassigned!("export-ust", "File", "Export current group as UST..."),
+    unassigned!("export-ust", "File", "Export Current Group as UST..."),
     unassigned!("export-audio", "File", "Export Audio"),
     unassigned!("add-voice", "Project", "Add Voice Track..."),
     unassigned!("add-instrument", "Project", "Add Instrument Track..."),

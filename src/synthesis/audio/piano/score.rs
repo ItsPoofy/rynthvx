@@ -4,6 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 pub(crate) struct PianoNote {
     pub pitch: u8,
+    pub speed: f64,
     pub start: usize,
     pub end: usize,
     pub gains: Arc<TrackGains>,
@@ -50,7 +51,7 @@ impl PianoScore {
                 if gains == [0.0; 2] {
                     continue;
                 }
-                let local = position - note.start as f64;
+                let local = (position - note.start as f64) * note.speed;
                 let samples = cache::get(note.pitch)?;
                 let first = local as usize;
                 let Some(&a) = samples.get(first) else {

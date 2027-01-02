@@ -13,7 +13,7 @@ impl App {
         self.editor.finish();
         let default_name = self.default_export_stem();
         let Some(path) = rfd::FileDialog::new()
-            .set_title(crate::i18n::t("Export as Midi..."))
+            .set_title(crate::i18n::t("Export as MIDI..."))
             .set_file_name(format!("{default_name}.mid"))
             .add_filter("MIDI (*.mid)", &["mid", "midi"])
             .save_file()
@@ -57,7 +57,7 @@ impl App {
             })
             .unwrap_or_else(|| self.default_export_stem());
         let Some(path) = rfd::FileDialog::new()
-            .set_title(crate::i18n::t("Export current group as UST..."))
+            .set_title(crate::i18n::t("Export Current Group as UST..."))
             .set_file_name(format!("{default_name}.ust"))
             .add_filter("UTAU Sequence Text (*.ust)", &["ust"])
             .save_file()

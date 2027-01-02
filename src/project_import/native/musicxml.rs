@@ -427,6 +427,7 @@ pub(super) fn write(s: &Score, lane: &Lane) -> Result<Vec<u8>> {
                     ("A", 1),
                     ("B", 0),
                 ][n.key.rem_euclid(12) as usize];
+                let alter = f64::from(alter) + n.detune / 100.;
                 write!(
                     out,
                     "<note><pitch><step>{step}</step><alter>{alter}</alter><octave>{}</octave></pitch><duration>{}</duration>",

@@ -14,20 +14,28 @@ use std::collections::BTreeSet;
 
 pub fn note_rect(note: &Note, offset: i64, pitch_offset: i32, rect: Rect, app: &App) -> Rect {
     let x = x_at(rect, &app.view.piano, beats(note.onset + offset));
-    let y = rect.top()
-        + (app.view.top_pitch - (note.pitch + pitch_offset) as f32) * app.view.row_height;
+    let (high, low) = note.row(pitch_offset);
+    let y = rect.top() + (app.view.top_pitch - high) * app.view.row_height;
+    let height = (high - low) * app.view.row_height;
+    let inset = (height * 0.2).min(1.0);
     Rect::from_min_size(
-        pos2(x, y + 1.0),
+        pos2(x, y + inset),
         vec2(
             (beats(note.duration) * app.view.piano.beat_width as f64) as f32,
-            app.view.row_height - 2.0,
+            height - inset * 2.,
         ),
     )
 }
 /// Piano ruler height.
 const RULER_HEIGHT: f32 = 32.0;
 pub fn show(app: &mut App, ui: &mut Ui) {
-    let all = ui.max_rect();
+    let mut all = ui.max_rect();
+    let lane = if app.microtonality_enabled() && app.view.fine_tuning_lane
+        && !app.editor.current_track().is_instrumental() && all.height() >= 180. {
+        let bottom = all.bottom();
+        all.max.y -= 80.;
+        Some(Rect::from_min_max(all.left_bottom(), pos2(all.right(), bottom)))
+    } else { None };
     if ui.is_enabled() && ui.rect_contains_pointer(all) && ui.input(|i| i.pointer.any_pressed()) {
         app.editor.group_focus=false;
         app.editor.track_focus=false;
@@ -95,6 +103,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         app.preferences.follow_playhead_continuous,
     );
     super::navigation::reveal_lyric_focus(app, canvas);
+    if let Some(rect) = lane {
+        super::tuning::lane(app, ui, rect, canvas.left());
+    }
     super::background::draw(app, ui, canvas);
     super::keyboard::show(app, ui, all, canvas);
     super::scale_guide::draw_tonic_lines(app, ui, canvas);
@@ -267,7 +278,6 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         &app.view.piano,
         app.playhead_position(),
     );
-    // Paint the keyboard divider after scrollbar backdrops, just as in arrangement.
     ui.painter()
         .vline(canvas.left(), all.y_range(), Stroke::new(1.0, EDGE()));
 }
@@ -328,8 +338,8 @@ fn interaction(
             app.editor.begin(crate::i18n::t("Create Notes"));
             let at = ticks(app.view.snap_beat(beat_at(canvas, &app.view.piano, p.x))).max(0);
             let pitch = pitch_at(app, canvas, p.y);
-            if app.create_editor_note(at, QUARTER, pitch).is_some() {
-                super::keyboard::audition_edit(app, ui.ctx(), pitch, None);
+            if let Some((_, sounding)) = app.create_editor_note(at, QUARTER, pitch) {
+                super::keyboard::audition_pitch(app, ui.ctx(), sounding, None);
             } else {
                 app.status = crate::i18n::t("Create notes within the note group, or insert a new note group in the arrangement").into();
             }

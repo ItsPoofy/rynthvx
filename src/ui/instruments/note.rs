@@ -9,6 +9,11 @@ mod cards;
 mod takes;
 use cards::show as cards;
 pub fn show(app: &mut App, ui: &mut Ui) {
+    if app.microtonality_enabled() {
+        super::section(ui, crate::i18n::t("Fine Tuning"), |ui| {
+            crate::ui::piano::fine_controls(app, ui)
+        });
+    }
     super::section(ui, crate::i18n::t("AI Retakes"), |ui| {
         let enabled = !app.editor.selected.is_empty()
             && app.editor.active_ref().is_some()

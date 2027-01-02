@@ -61,6 +61,10 @@ impl Editor {
             }
             let mut group = Group::new(&track.name);
             group.notes = lane.notes;
+            group.pitch_controls = lane.controls;
+            for n in &mut group.notes {
+                n.regrid(self.project.tuning.as_ref(), false);
+            }
             if lane.kind == MidiTrackKind::Instrument {
                 for note in &mut group.notes {
                     note.lyrics.clear();

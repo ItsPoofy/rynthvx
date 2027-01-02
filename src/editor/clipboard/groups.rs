@@ -193,6 +193,9 @@ impl Editor {
             }
             let copy_group = !linked || existing.is_none();
             if copy_group {
+                for n in &mut copy.notes {
+                    n.regrid(self.project.tuning_for(&tracks[target]), false);
+                }
                 copy.uuid = uuid::Uuid::new_v4().to_string();
                 crate::editor::note_links::renew(&mut copy.notes);
                 for control in &mut copy.pitch_controls {

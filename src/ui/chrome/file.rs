@@ -77,8 +77,13 @@ fn export_menu(app: &mut App, ui: &mut Ui) {
         if item(ui, crate::i18n::t("Render Panel (Export as Audio)"), "", true) {
             app.open_render_panel();
         }
-        if item(ui, crate::i18n::t("Export as Midi..."), "", true) {
+        if item(ui, crate::i18n::t("Export as MIDI..."), "", true) {
             app.export_midi();
+        }
+        if app.microtonality_enabled() {
+            if item(ui, crate::i18n::t("Export as MPE MIDI..."), "", true) {
+                crate::ui::scale::files::export_mpe(app);
+            }
         }
         ui.menu_button(crate::i18n::t("Vocal Project"), |ui| {
             for &(label, format, extension) in rynthvx::project_import::vocals::FORMATS {
@@ -88,7 +93,7 @@ fn export_menu(app: &mut App, ui: &mut Ui) {
             }
         });
         let can_ust = app.can_export_current_group_ust();
-        if item(ui, crate::i18n::t("Export current group as UST..."), "", can_ust) {
+        if item(ui, crate::i18n::t("Export Current Group as UST..."), "", can_ust) {
             app.export_current_group_ust();
         }
     });

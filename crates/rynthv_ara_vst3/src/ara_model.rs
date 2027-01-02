@@ -446,7 +446,7 @@ pub struct AraArchiveNote {
     pub onset_seconds: f64,
     pub duration_seconds: f64,
     pub midi_pitch: i32,
-    pub detune_cents: i32,
+    pub detune_cents: f64,
     pub lyric: String,
     pub is_slur: bool,
 }
@@ -778,11 +778,7 @@ impl AraDocumentState {
                             onset_seconds: onset_mod.max(0.0),
                             duration_seconds: dur,
                             midi_pitch: n.pitch,
-                            detune_cents: n
-                                .attributes
-                                .get("detune")
-                                .and_then(serde_json::Value::as_i64)
-                                .unwrap_or(0) as i32,
+                            detune_cents: n.detune_cents(),
                             lyric: n.lyrics.clone(),
                             is_slur: n.lyrics == "-",
                         })
@@ -1053,7 +1049,7 @@ fn extract_notes_dsp_fallback(audio: &RenderedAudio) -> Vec<ExtractedNote> {
                         onset_seconds: st,
                         duration_seconds: en - st,
                         midi_pitch: cp,
-                        detune_cents: 0,
+                        detune_cents: 0.,
                         lyric: "la".into(),
                         is_slur: false,
                     });
@@ -1074,7 +1070,7 @@ fn extract_notes_dsp_fallback(audio: &RenderedAudio) -> Vec<ExtractedNote> {
             onset_seconds: st,
             duration_seconds: en - st,
             midi_pitch: cp,
-            detune_cents: 0,
+            detune_cents: 0.,
             lyric: "la".into(),
             is_slur: false,
         });

@@ -1,4 +1,7 @@
 pub mod controls;
+pub(crate) mod tuning;
+pub(crate) mod files;
+pub(crate) mod transpose;
 
 use serde::{Deserialize, Serialize};
 

@@ -67,9 +67,7 @@ fn clear_expression(project: &mut Project) {
             for key in ["dynamic", "articulations", "articulationsFixed"] {
                 note.attributes.remove(key);
             }
-            for key in ["dynamics", "detune"] {
-                note.extra.remove(key);
-            }
+            note.extra.remove("dynamics");
         }
     }
 }

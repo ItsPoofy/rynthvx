@@ -263,7 +263,7 @@ fn assemble(csv: &str, words: &[Word], time: &TimeAxis, start: f64, duration: f6
     let mut notes = spans.iter().map(|n| {
         let onset = edge(n.begin);
         ExtractedNote { onset_seconds: onset, duration_seconds: edge(n.end)-onset, midi_pitch: n.pitch,
-            detune_cents: 0, lyric: String::new(), is_slur: false }
+            detune_cents: 0., lyric: String::new(), is_slur: false }
     }).collect::<Vec<_>>();
     align_lyrics(&spans, &mut notes, words, language)?;
     Ok(ExtractedScore { notes, pitch_curve_cents: Vec::new(), detected_language: language })

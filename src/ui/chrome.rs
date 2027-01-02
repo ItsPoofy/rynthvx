@@ -236,6 +236,9 @@ fn edit_menu_items(app: &mut App, ui: &mut Ui, ctx: &Context) {
 }
 
 fn view_menu_items(app: &mut App, ui: &mut Ui) {
+    if app.microtonality_enabled() {
+        ui.checkbox(&mut app.view.fine_tuning_lane, crate::i18n::t("Show Fine Tuning Lane"));
+    }
     ui.checkbox(&mut app.preferences.show_other_tracks, crate::i18n::t("Show Notes from Other Tracks"));
     ui.menu_button(crate::i18n::t("Grid"), |ui| super::grid::choices(ui, &mut app.view));
     ui.checkbox(&mut app.show_time_tracks, crate::i18n::t("Show Tempo and Time Signature Tracks"));

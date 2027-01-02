@@ -43,9 +43,9 @@ fn card_is_open(ctx: &Context) -> bool {
 
 #[derive(Default)]
 pub struct KeyboardAudition {
-    edit_pitch: Option<u8>,
+    edit_pitch: Option<f64>,
     captured: bool,
-    note: Option<u8>,
+    note: Option<f64>,
     visible: bool,
 }
 
@@ -79,10 +79,16 @@ pub fn cancel_audition(app: &mut App) {
     set_note(app, None);
 }
 
-pub(super) fn set_note(app: &mut App, note: Option<u8>) {
+pub(super) fn set_note(app: &mut App, note: Option<f64>) {
     if app.piano_audition.note != note {
         app.piano_audition.note = note;
-        app.synthesis.audition_key(note);
+        if app.editor.tuning().is_some() {
+            if let Some(pitch) = note {
+                app.synthesis.audition_note(pitch);
+            }
+        } else {
+            app.synthesis.audition_key(note.map(|pitch| pitch as u8));
+        }
     }
 }
 
@@ -91,7 +97,8 @@ fn modal_open(app: &App) -> bool {
         || app.pending.is_some()
         || app.error.is_some()
         || app.settings
-        || app.resources.is_open() || app.voice_manager
+        || app.resources.is_open()
+        || app.voice_manager
         || app.about
         || app.rename.is_some()
         || app.time_edit.is_some()
@@ -108,6 +115,7 @@ fn blocked(app: &App, ctx: &Context) -> bool {
 
 pub(super) fn show(app: &mut App, ui: &mut Ui, all: Rect, canvas: Rect) {
     app.piano_audition.visible = true;
+    let tuned = app.editor.tuning().is_some();
     let layout = KeyboardLayout::new(all, canvas, app.view.top_pitch, app.view.row_height);
     let visible = layout.rect.intersect(ui.clip_rect());
     let response = ui.interact(
@@ -148,7 +156,17 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, all: Rect, canvas: Rect) {
     let enabled = ui.is_enabled() && focused && !blocked(app, ui.ctx());
     let note = pointer
         .filter(|&point| visible.contains(point))
-        .and_then(|point| layout.hit(point));
+        .and_then(|point| {
+            if let Some(tuning) = app.editor.tuning() {
+                let pitch = f64::from(
+                    app.view.top_pitch - (point.y - layout.rect.top()) / app.view.row_height,
+                );
+                let pitch = tuning.pitch(tuning.nearest(pitch));
+                (0.0..=127.0).contains(&pitch).then_some(pitch)
+            } else {
+                layout.hit(point).map(f64::from)
+            }
+        });
     if enabled && pressed && response.contains_pointer() && note.is_some() {
         app.piano_audition.captured = true;
 
@@ -158,31 +176,45 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, all: Rect, canvas: Rect) {
         if !enabled || !held {
             cancel_audition(app);
         } else {
-
             set_note(app, note);
         }
     }
     let accent = TrackColors::new(app.editor.current_track()).accent;
-    layout.draw(
-        ui,
-        audition_notes(app),
-        super::scale_guide::effective(app),
-        accent,
-        app.view.key_labels,
-    );
+    if tuned {
+        super::tuning::rows(app, ui, layout.rect, true);
+    } else {
+        layout.draw(
+            ui,
+            audition_notes(app),
+            super::scale_guide::effective(app),
+            accent,
+            app.view.key_labels,
+        );
+    }
     show_key_labels_card(app, ui, visible, accent, focused, just_opened_card);
-    if enabled && note.is_some() {
-        response
-            .on_hover_cursor(CursorIcon::PointingHand);
+    if enabled && let Some(pitch) = note {
+        let response = response.on_hover_cursor(CursorIcon::PointingHand);
+        if let Some(tuning) = app.editor.tuning() {
+            response.on_hover_text(format!(
+                "{}   {:.3} Hz",
+                tuning.label(tuning.nearest(pitch)),
+                440. * 2_f64.powf((pitch - 69.) / 12.),
+            ));
+        }
     }
 }
 
 pub(super) fn audition_notes(app: &App) -> [u64; 2] {
     let mut notes = app.synthesis.midi_notes();
     if let Some(note) = app.piano_audition.note {
+        let note = note.round().clamp(0., 127.) as u8;
         notes[usize::from(note / 64)] |= 1_u64 << (note % 64);
     }
     notes
+}
+
+pub(super) fn tuned_key_active(app: &App, pitch: f64) -> bool {
+    app.piano_audition.note == Some(pitch)
 }
 
 pub(super) fn is_auditioned(notes: [u64; 2], pitch: i32) -> bool {
@@ -193,10 +225,8 @@ pub(super) fn key_labels_rows(app: &mut App, ui: &mut Ui, accent: Color32) -> bo
     let mut changed = false;
     for mode in KeyLabels::ALL {
         let selected = app.view.key_labels == mode;
-        let (rect, response) = ui.allocate_exact_size(
-            vec2(ui.available_width().max(128.0), 26.0),
-            Sense::click(),
-        );
+        let (rect, response) =
+            ui.allocate_exact_size(vec2(ui.available_width().max(128.0), 26.0), Sense::click());
         if response.hovered() {
             ui.painter()
                 .rect_filled(rect, 4.0, crate::ui::theme::BUTTON_HOVER());
@@ -257,12 +287,14 @@ fn show_key_labels_card(
         return;
     }
     let content = ui.ctx().content_rect();
-    let x = (state.anchor.x - (1.0 - slide) * 20.0)
-        .clamp(content.left() + 4.0, (content.right() - 160.0).max(content.left() + 4.0));
-    let y = state
-        .anchor
-        .y
-        .clamp(content.top() + 8.0, (content.bottom() - 126.0).max(content.top() + 8.0));
+    let x = (state.anchor.x - (1.0 - slide) * 20.0).clamp(
+        content.left() + 4.0,
+        (content.right() - 160.0).max(content.left() + 4.0),
+    );
+    let y = state.anchor.y.clamp(
+        content.top() + 8.0,
+        (content.bottom() - 126.0).max(content.top() + 8.0),
+    );
     let area = Area::new(card_id().with("area"))
         .order(Order::Foreground)
         .fixed_pos(pos2(x, y))
@@ -312,15 +344,23 @@ fn show_key_labels_card(
 }
 
 pub(super) fn audition_edit(app: &mut App, ctx: &Context, pitch: i32, from: Option<i32>) {
-    if app.editor.transport.playing || app.recording.active() || blocked(app, ctx) {
+    audition_pitch(
+        app,
+        ctx,
+        f64::from(pitch.clamp(0, 127)),
+        from.map(f64::from),
+    );
+}
+pub(super) fn audition_pitch(app: &mut App, ctx: &Context, key: f64, from: Option<f64>) {
+    if app.editor.transport.playing
+        || app.recording.active()
+        || blocked(app, ctx)
+        || (from.is_some() && !app.preferences.editor.play_note_tone)
+    {
         return;
     }
-    if from.is_some() && !app.preferences.editor.play_note_tone {
-        return;
-    }
-    let key = pitch.clamp(0, 127) as u8;
-    let previous = app.piano_audition.edit_pitch.map(i32::from).or(from);
-    if previous == Some(i32::from(key)) {
+    let previous = app.piano_audition.edit_pitch.or(from);
+    if previous == Some(key) {
         return;
     }
     app.piano_audition.edit_pitch = Some(key);

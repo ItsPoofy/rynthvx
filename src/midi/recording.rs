@@ -26,10 +26,32 @@ impl Quantization {
 
 #[derive(Clone, Copy, Debug)]
 pub enum Message {
-    NoteOn { channel: u8, note: u8, velocity: u8 },
-    NoteOff { channel: u8, note: u8 },
-    Sustain { channel: u8, down: bool },
-    AllNotesOff { channel: u8 },
+    NoteOn {
+        channel: u8,
+        note: u8,
+        velocity: u8,
+        cents: f64,
+    },
+    Bend {
+        channel: u8,
+        value: i16,
+    },
+    Control {
+        channel: u8,
+        cc: u8,
+        value: u8,
+    },
+    NoteOff {
+        channel: u8,
+        note: u8,
+    },
+    Sustain {
+        channel: u8,
+        down: bool,
+    },
+    AllNotesOff {
+        channel: u8,
+    },
 }
 
 impl Message {
@@ -46,10 +68,20 @@ impl Message {
                 channel,
                 note: first,
                 velocity: second,
+                cents: 0.,
             }),
             0x80 | 0x90 => Some(Self::NoteOff {
                 channel,
                 note: first,
+            }),
+            0xe0 => Some(Self::Bend {
+                channel,
+                value: ((second as i16) << 7) + first as i16 - 8192,
+            }),
+            0xb0 if matches!(first, 6 | 38 | 100 | 101) => Some(Self::Control {
+                channel,
+                cc: first,
+                value: second,
             }),
             0xb0 if first == 64 => Some(Self::Sustain {
                 channel,
@@ -69,12 +101,16 @@ pub struct Event {
 }
 
 struct Held {
+    cents: f64,
+    tuning: f64,
+    bends: Vec<(i64, f64)>,
     onset: i64,
     velocity: u8,
     released: bool,
 }
 
 pub struct Capture {
+    tuning: super::tuning::State,
     time: TimeAxis,
     started: Instant,
     clock_seconds: f64,
@@ -95,6 +131,7 @@ impl Capture {
         started: Instant,
     ) -> Self {
         Self {
+            tuning: Default::default(),
             clock_seconds: time.seconds_at(start),
             clock_at: started,
             time,
@@ -122,7 +159,22 @@ impl Capture {
         });
         self.advance_at(self.time.position_at(seconds).max(0), event.at);
         match event.message {
+            Message::Control { channel, cc, value } => {
+                self.tuning.control(channel, cc, value);
+            }
+            Message::Bend { channel, value } => {
+                self.tuning.bend(channel, value);
+                for (&(ch, key), held) in &mut self.held {
+                    if ch == channel || self.tuning.member(ch) == Some(channel) {
+                        held.bends.push((
+                            self.position - held.onset,
+                            held.tuning + self.tuning.cents(ch, key),
+                        ));
+                    }
+                }
+            }
             Message::NoteOn {
+                cents,
                 channel,
                 note,
                 velocity,
@@ -131,6 +183,9 @@ impl Capture {
                 self.held.insert(
                     (channel, note),
                     Held {
+                        cents: cents + self.tuning.cents(channel, note),
+                        tuning: cents,
+                        bends: vec![],
                         onset: self.position,
                         velocity,
                         released: false,
@@ -188,6 +243,10 @@ impl Capture {
                 for (key, mut note) in held {
                     self.notes.push(recorded_note(key.1, &note, end));
                     note.onset = start;
+                    if let Some((_, last)) = note.bends.last() {
+                        note.cents = *last;
+                    }
+                    note.bends.clear();
                     self.held.insert(key, note);
                 }
             } else {
@@ -237,6 +296,13 @@ fn recorded_note(pitch: u8, held: &Held, end: i64) -> Note {
         end.saturating_sub(held.onset).max(1),
         i32::from(pitch),
     );
+    if held.cents != 0. {
+        note.set_fine(held.cents)
+    }
+    if !held.bends.is_empty() {
+        note.extra
+            .insert("rvxRecordedBends".into(), serde_json::json!(held.bends));
+    }
     note.extra
         .insert("midiVelocity".into(), held.velocity.into());
     note

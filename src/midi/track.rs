@@ -14,6 +14,8 @@ struct Note {
     onset: u64,
     end: Option<u64>,
     pitch: u8,
+    detune: f64,
+    bends: Vec<(u64, f64)>,
     channel: Channel,
     lyrics: Option<String>,
 }
@@ -39,12 +41,15 @@ struct Track {
     used_programs: BTreeMap<Channel, BTreeSet<u8>>,
     lyrics: BTreeMap<u64, Vec<String>>,
     diagnostics: Diagnostics,
+    tuning: BTreeMap<u8, super::tuning::State>,
+    bend_count: usize,
 }
 
 pub(super) fn parse(
     index: usize,
     events: EventIter<'_>,
     ppqn: u16,
+    tuned: bool,
     budget: &mut Budget,
     time: &mut TimeEvents,
     warnings: &mut Vec<String>,
@@ -65,6 +70,15 @@ pub(super) fn parse(
             .ok_or("MIDI track time is out of range")?;
         match event.kind {
             TrackEventKind::Midi { channel, message } => {
+                if !tuned
+                    && matches!(
+                        message,
+                        MidiMessage::PitchBend { .. } | MidiMessage::Controller { .. }
+                    )
+                {
+                    track.diagnostics.performance = true;
+                    continue;
+                }
                 track.message(
                     Channel {
                         port,
@@ -112,7 +126,12 @@ pub(super) fn parse(
                 }
                 _ => {}
             },
-            TrackEventKind::SysEx(_) | TrackEventKind::Escape(_) => {}
+            TrackEventKind::SysEx(data) => {
+                if tuned {
+                    track.tuning.entry(port).or_default().sysex(data)?;
+                }
+            }
+            TrackEventKind::Escape(_) => {}
         }
     }
     track.finish(index, position, ended, ppqn, warnings)
@@ -126,6 +145,7 @@ impl Track {
         position: u64,
         budget: &mut Budget,
     ) -> Result<(), String> {
+        let state = self.tuning.entry(channel.port).or_default();
         match message {
             MidiMessage::NoteOn { key, vel } if vel.as_int() != 0 => {
                 budget.note()?;
@@ -135,14 +155,22 @@ impl Track {
                     .or_default()
                     .push_back(self.notes.len());
                 self.used_programs
-                    .entry(channel)
+                    .entry(Channel {
+                        port: channel.port,
+                        number: state.member(channel.number).unwrap_or(channel.number),
+                    })
                     .or_default()
                     .insert(self.programs.get(&channel).copied().unwrap_or(0));
                 self.notes.push(Note {
                     onset: position,
                     end: None,
                     pitch,
-                    channel,
+                    detune: state.cents(channel.number, pitch),
+                    bends: Vec::new(),
+                    channel: Channel {
+                        port: channel.port,
+                        number: state.member(channel.number).unwrap_or(channel.number),
+                    },
                     lyrics: None,
                 });
             }
@@ -153,6 +181,9 @@ impl Track {
                 {
 
                     self.notes[note].end = Some(position);
+                    if active.is_empty() {
+                        self.active.remove(&key);
+                    }
                 } else {
                     self.diagnostics.unmatched_off += 1;
                 }
@@ -160,11 +191,44 @@ impl Track {
             MidiMessage::ProgramChange { program } => {
                 self.programs.insert(channel, program.as_int());
             }
-            MidiMessage::Controller { .. }
-            | MidiMessage::PitchBend { .. }
-            | MidiMessage::Aftertouch { .. }
-            | MidiMessage::ChannelAftertouch { .. } => {
-
+            MidiMessage::PitchBend { bend } => {
+                state.bend(channel.number, bend.as_int());
+                for (&(ch, key), active) in self.active.range(
+                    (
+                        Channel {
+                            port: channel.port,
+                            number: 0,
+                        },
+                        0,
+                    )
+                        ..=(
+                            Channel {
+                                port: channel.port,
+                                number: 15,
+                            },
+                            127,
+                        ),
+                ) {
+                    if ch != channel && state.member(ch.number) != Some(channel.number) {
+                        continue;
+                    }
+                    for &index in active {
+                        self.bend_count += 1;
+                        if self.bend_count > super::MAX_EVENTS {
+                            return Err("Too many MIDI pitch points".into());
+                        }
+                        self.notes[index]
+                            .bends
+                            .push((position, state.cents(ch.number, key)));
+                    }
+                }
+            }
+            MidiMessage::Controller { controller, value } => {
+                if !state.control(channel.number, controller.as_int(), value.as_int()) {
+                    self.diagnostics.performance = true;
+                }
+            }
+            MidiMessage::Aftertouch { .. } | MidiMessage::ChannelAftertouch { .. } => {
                 self.diagnostics.performance = true;
             }
         }

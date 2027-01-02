@@ -80,7 +80,7 @@ pub(super) fn apply(group: &Group, notes: &mut [Value]) -> Result<(), String> {
             let mut best = -1e30_f32;
             let mut selected = 0;
             for (index, note) in written.iter().enumerate() {
-                let pitch = note.pitch as f32 + detune_cents(note) as f32 / 100.0;
+                let pitch = note.pitch as f32 + note.detune_cents() as f32 / 100.0;
                 let score = score(control, note.onset, note.onset + note.duration, pitch);
                 if score > best {
                     best = score;
@@ -97,7 +97,7 @@ pub(super) fn apply(group: &Group, notes: &mut [Value]) -> Result<(), String> {
         if original_length > 2_000_000 {
             return Err("Instrument pitch timeline is too large".into());
         }
-        let base = f64::from(note.pitch) + detune(note);
+        let base = note.sounding();
         let length = lengths[index];
         let mut targets = vec![None; original_length + 200];
         if length == 0 {
@@ -139,7 +139,7 @@ pub(super) fn apply(group: &Group, notes: &mut [Value]) -> Result<(), String> {
             {
                 // Isolated controls fill only frames not supplied by a curve.
                 target.get_or_insert(
-                    point.pitch as f32 - (note.pitch as f32 + detune_cents(note) as f32 / 100.0),
+                    point.pitch as f32 - (note.pitch as f32 + note.detune_cents() as f32 / 100.0),
                 );
             }
         }
@@ -151,17 +151,6 @@ pub(super) fn apply(group: &Group, notes: &mut [Value]) -> Result<(), String> {
     // Reference pitch offset and track tuning are already present in input.pitch.
     // Keeping these targets relative preserves each ensemble player's spread.
     Ok(())
-}
-
-fn detune(note: &Note) -> f64 {
-    detune_cents(note) / 100.0
-}
-
-fn detune_cents(note: &Note) -> f64 {
-    note.extra
-        .get("detune")
-        .and_then(Value::as_f64)
-        .unwrap_or(0.0)
 }
 
 /// Sums the negative distance of every written curve point rather than

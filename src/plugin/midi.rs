@@ -25,6 +25,7 @@ pub struct VirtualMidiEvent {
     pub data1: u8,
     pub data2: u8,
     pub velocity: f32,
+    pub tuning: f32,
 }
 
 impl VirtualMidiEvent {
@@ -35,6 +36,7 @@ impl VirtualMidiEvent {
             status: 0x90 | (channel & 0x0f),
             data1: pitch & 0x7f,
             data2: vel7.max(1),
+            tuning: 0.,
             velocity: velocity.clamp(0.0, 1.0),
         }
     }
@@ -46,6 +48,7 @@ impl VirtualMidiEvent {
             status: 0x80 | (channel & 0x0f),
             data1: pitch & 0x7f,
             data2: vel7,
+            tuning: 0.,
             velocity: 0.0,
         }
     }
@@ -56,6 +59,7 @@ impl VirtualMidiEvent {
             status: 0xb0 | (channel & 0x0f),
             data1: controller & 0x7f,
             data2: value & 0x7f,
+            tuning: 0.,
             velocity: 0.0,
         }
     }
@@ -67,7 +71,7 @@ impl VirtualMidiEvent {
 
 /// Lock-tolerant virtual MIDI & CC queue bridged between DAW `process()` and RynthV editor.
 pub struct VirtualMidiQueue {
-    editor_events: Mutex<VecDeque<(u32, [u8; 3])>>,
+    editor_events: Mutex<VecDeque<(u32, [u8; 3], f32)>>,
     audio_events: Mutex<VecDeque<VirtualMidiEvent>>,
     held_notes: [AtomicU64; 2],
     latest_note: AtomicU8,
@@ -117,7 +121,7 @@ impl VirtualMidiQueue {
             if queue.len() >= MAX_QUEUED_EVENTS {
                 queue.pop_front();
             }
-            queue.push_back((event.sample_offset, event.to_bytes()));
+            queue.push_back((event.sample_offset, event.to_bytes(), event.tuning));
         }
     }
 
@@ -137,7 +141,7 @@ impl VirtualMidiQueue {
                 if queue.len() >= MAX_QUEUED_EVENTS {
                     queue.pop_front();
                 }
-                queue.push_back((0, [0xb0 | channel, controller as u8, value]));
+                queue.push_back((0, [0xb0 | channel, controller as u8, value], 0.));
             }
         }
     }
@@ -179,8 +183,13 @@ impl VirtualMidiQueue {
         let _ = time;
         let now = Instant::now();
         raw.into_iter()
-            .filter_map(|(offset, bytes)| {
-                let message = Message::parse(&bytes)?;
+            .filter_map(|(offset, bytes, tuning)| {
+                let mut message = Message::parse(&bytes)?;
+                if let Message::NoteOn { cents, .. } = &mut message
+                    && tuning.is_finite()
+                {
+                    *cents = f64::from(tuning);
+                }
                 let seconds = playing.then_some(base_seconds + f64::from(offset) / sr);
                 Some(Event {
                     at: now,

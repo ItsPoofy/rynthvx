@@ -2,13 +2,34 @@ use super::App;
 use crate::model::{EntityId, NoteMode};
 
 impl App {
+    pub(crate) fn microtonality_enabled(&self) -> bool {
+        self.preferences.editor.microtonality && self.synthesis.library.settings.experiments.enabled
+    }
+
     pub(crate) fn create_editor_note(
         &mut self,
         at: i64,
         duration: i64,
-        pitch: i32,
-    ) -> Option<EntityId> {
-        let id = self.editor.add_note(at, duration, pitch)?;
+        pitch: f64,
+    ) -> Option<(EntityId, f64)> {
+        let id = self.editor.add_note(at, duration, pitch.round() as i32)?;
+        let mut sounding = pitch.clamp(0., 127.);
+        if let Some(scale) = self.editor.tuning().cloned() {
+            let offset = f64::from(self.editor.active_ref()?.pitch_offset);
+            let degree = scale.nearest(pitch - offset);
+            sounding = scale.pitch(degree) + offset;
+            if !(0.0..=127.).contains(&sounding) || !(0.0..=127.).contains(&scale.pitch(degree)) {
+                self.editor.cancel();
+                return None;
+            }
+            let note = self
+                .editor
+                .group_mut()?
+                .notes
+                .iter_mut()
+                .find(|n| n.id == id)?;
+            note.tune(Some(&scale), degree, 0.);
+        }
         if !self.editor.current_track().is_instrument() {
             let defaults = &self.preferences.editor;
             let mode = self.editor.default_note_mode().unwrap_or(if defaults.default_rap {
@@ -25,6 +46,6 @@ impl App {
             note.lyrics.clone_from(&defaults.default_lyrics);
             note.musical_type = mode.id().into();
         }
-        Some(id)
+        Some((id, sounding))
     }
 }

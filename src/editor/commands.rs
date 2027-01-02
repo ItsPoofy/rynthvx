@@ -47,12 +47,14 @@ impl Editor {
         self.finish();
     }
     pub fn transpose(&mut self, amount: i32) {
+        let tuning = self.tuning().cloned();
         self.begin("Transpose");
         let selected = self.selected.clone();
         if let Some(group) = self.group_mut() {
             for n in &mut group.notes {
                 if selected.contains(&n.id) {
-                    n.pitch = (n.pitch + amount).clamp(0, 127);
+                    n.pitch = n.pitch.saturating_add(amount).clamp(0, 127);
+                    n.regrid(tuning.as_ref(), false);
                 }
             }
         }

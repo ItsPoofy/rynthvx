@@ -302,6 +302,15 @@ pub(super) fn transpose_semitones(app: &mut App, semitones: i32) {
     }
     if anchors(app) {
         piano::anchor_transpose(app, f64::from(semitones));
+    } else if let Some(scale) = app.editor.tuning() {
+        let steps = if semitones.unsigned_abs() == 12 {
+            semitones.signum() * scale.size()
+        } else {
+            semitones
+        };
+        if let Err(error) = app.editor.tune_selection(steps, 0., false, true) {
+            app.error = Some(error);
+        }
     } else {
         app.editor.transpose(semitones);
     }
