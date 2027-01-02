@@ -34,6 +34,16 @@ impl App {
             .ok()
             .flatten()
     }
+    pub(crate) fn supports_manual_pitch(&self) -> bool {
+        self.voice_selection()
+            .and_then(|voice| self.synthesis.library.entry(&voice))
+            .and_then(|entry| entry.family)
+            .is_some_and(|family| family.supports_sv1_manual_pitch())
+    }
+    pub(crate) fn openutau_controls_available(&self) -> bool {
+        let settings = self.synthesis.library.settings.experiments;
+        settings.active(settings.openutau_editing) && self.supports_manual_pitch()
+    }
     pub fn voice_inventory(&self) -> Option<&VoiceInventory> {
         self.synthesis.inventory(&self.voice_selection()?)
     }

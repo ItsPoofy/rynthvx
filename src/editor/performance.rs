@@ -1,6 +1,7 @@
 mod rap;
 mod defaults;
 mod sv1;
+mod openutau;
 
 use super::{Editor, SelectionState};
 use crate::model::{EntityId, Note, NoteMode, NotePerformance};

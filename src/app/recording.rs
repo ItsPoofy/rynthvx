@@ -169,6 +169,16 @@ impl App {
             return;
         }
         let count = take.notes.len();
+        let manual_supported = self.editor.project.tracks.iter()
+            .find(|track| track.id == session.track)
+            .and_then(|track| {
+                let reference = track.references().find(|r| Some(r.id) == session.reference)
+                    .unwrap_or(&track.main_ref);
+                self.synthesis.resolve_voice(track, reference).ok().flatten()
+            })
+            .and_then(|voice| self.synthesis.library.entry(&voice))
+            .and_then(|entry| entry.family)
+            .is_some_and(|family| family.supports_sv1_manual_pitch());
         if let Err(error) = self.editor.insert_recording(
             session.track,
             session.reference,
@@ -176,6 +186,7 @@ impl App {
             session.end,
             take.notes,
             session.overwrite,
+            manual_supported,
         ) {
             self.error = Some(error);
             return;

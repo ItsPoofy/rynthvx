@@ -1,5 +1,5 @@
 use super::Editor;
-use crate::model::{EntityId, GroupRef, Note};
+use crate::model::{EntityId, GroupRef, Note, Sv1NoteMode};
 use std::collections::BTreeSet;
 
 impl Editor {
@@ -63,6 +63,11 @@ impl Editor {
                     if let Some(value) = note.extra.get(key) {
                         right.extra.insert(key.into(), value.clone());
                     }
+                }
+                Sv1NoteMode::from_note(note).apply(&mut right);
+                if crate::model::manual_pitch::ManualPitch::enabled(&note.extra)
+                    && Sv1NoteMode::from_note(note) == Sv1NoteMode::Manual {
+                    crate::model::manual_pitch::ManualPitch::initialize(&mut right);
                 }
                 right.lyrics = "-".into();
                 right.musical_type.clone_from(&note.musical_type);

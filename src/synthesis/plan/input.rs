@@ -326,6 +326,8 @@ fn group_extensions(extra: &Extra) -> Extra {
     let mut options = synthesis_extensions(extra);
 
     options.remove("musicalScale");
+    options.remove("rvxFlatManualNotes");
+    options.remove("rvxOpenUtauDefault");
     options.remove("rynthvDefaultNoteMode");
     options
 }
@@ -376,4 +378,45 @@ fn project_extensions(extra: &Extra) -> Extra {
         }
     }
     options
+}
+
+#[cfg(test)]
+mod manual_pitch_tests {
+    use super::*;
+    use crate::model::{Note, Project, QUARTER, Sv1NoteMode, manual_pitch::ManualPitch};
+    use crate::synthesis::score::sv1::pitch::LegacyPitch;
+
+    #[test]
+    fn flat_default_is_editor_only_and_notes_survive_reload() {
+        let mut project=Project::default();
+        let input=|project:&Project|{
+            let track=&project.tracks[0];
+            OwnerInput::new(project,track,&track.main_ref,&track.main_group,None)
+        };
+        let before=input(&project);
+        project.tracks[0].main_group.extra.insert("rvxFlatManualNotes".into(),true.into());
+        assert_eq!(before,input(&project));
+        for i in 0..2 {
+            let mut note=Note::new(i*QUARTER,QUARTER,60+i as i32*2);
+            Sv1NoteMode::Manual.apply(&mut note);
+            ManualPitch::initialize(&mut note);
+            let saved=serde_json::to_value(&note).unwrap();
+            project.tracks[0].main_group.notes.push(serde_json::from_value(saved).unwrap());
+        }
+        let mut data=input(&project);
+        let regular = LegacyPitch::new(&data).unwrap().unwrap();
+        let mut plain = data.clone();
+        for note in &mut plain.notes {
+            note.extensions.remove(crate::model::manual_pitch::KEY);
+        }
+        let reference = LegacyPitch::new(&plain).unwrap().unwrap();
+        data.experiments.settings.openutau_editing = true;
+        let pitch=LegacyPitch::new(&data).unwrap().unwrap();
+        for t in 0..200 {
+            let tick=t*QUARTER/100;
+            let seconds=data.tempo.seconds_at(GlobalBlick(tick));
+            assert_eq!(regular.sample(tick, seconds, None), reference.sample(tick, seconds, None));
+            assert_eq!(pitch.sample(tick,seconds,None),Some(if t<100 {60.}else{62.}));
+        }
+    }
 }

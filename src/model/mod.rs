@@ -6,6 +6,7 @@ mod language;
 mod phoneme_catalog;
 mod performance;
 mod note_defaults;
+pub(crate) mod manual_pitch;
 pub mod pitch;
 pub mod tuning;
 pub mod scala;

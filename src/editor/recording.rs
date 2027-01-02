@@ -52,6 +52,7 @@ impl Editor {
         end: i64,
         mut notes: Vec<Note>,
         overwrite: bool,
+        manual_supported: bool,
     ) -> Result<(), String> {
         if notes.is_empty() {
             return Ok(());
@@ -109,6 +110,7 @@ impl Editor {
         }
         let instrument = self.current_track().is_instrument();
         let default_mode = self.default_note_mode();
+        let openutau_editing = self.group().is_some_and(|group| group.default_openutau());
         let default_sv1_mode = self.group().and_then(|group| group.default_sv1_note_mode());
         let reference = self.active_ref().unwrap().clone();
         for note in &mut notes {
@@ -120,8 +122,11 @@ impl Editor {
                     .insert("articulationsFixed".into(), false.into());
             } else if let Some(mode) = default_mode {
                 note.musical_type = mode.id().into();
-                if default_sv1_mode == Some(crate::model::Sv1NoteMode::Manual) {
+                if manual_supported && default_sv1_mode == Some(crate::model::Sv1NoteMode::Manual) {
                     crate::model::Sv1NoteMode::Manual.apply(note);
+                    if openutau_editing {
+                        crate::model::manual_pitch::ManualPitch::initialize(note);
+                    }
                 }
             }
         }

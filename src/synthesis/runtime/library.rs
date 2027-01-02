@@ -313,6 +313,7 @@ impl Runtime {
         settings.experiments=experiments;
         let mut previous = self.library.settings.experiments;
         previous.extended_expression = experiments.extended_expression;
+        previous.openutau_editing = experiments.openutau_editing;
         let display_only = previous == experiments;
         if self.library.update(settings) {
             experiments.publish_ui();

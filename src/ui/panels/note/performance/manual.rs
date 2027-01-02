@@ -1,3 +1,4 @@
+mod openutau;
 use crate::{
     app::App,
     synthesis::sv1_defaults::{self, Sv1Default},
@@ -7,16 +8,21 @@ use eframe::egui::*;
 
 pub(super) fn show(app: &mut App, ui: &mut Ui) {
     super::super::section(ui, crate::i18n::t("Pitch Transition"), |ui| {
+        if openutau::show(app, ui, false) {
+            return;
+        }
         control(app, ui, sv1_defaults::PITCH_OFFSET);
         for setting in sv1_defaults::PITCH_TRANSITION {
             control(app, ui, setting);
         }
     });
     super::super::section(ui, crate::i18n::t("Vibrato"), |ui| {
-        for setting in sv1_defaults::VIBRATO {
-            control(app, ui, setting);
+        if !openutau::show(app, ui, true) {
+            for setting in sv1_defaults::VIBRATO {
+                control(app, ui, setting);
+            }
+            control(app, ui, sv1_defaults::VIBRATO_PHASE);
         }
-        control(app, ui, sv1_defaults::VIBRATO_PHASE);
         jitter(app, ui);
     });
 }
@@ -28,7 +34,14 @@ pub(super) fn jitter(app: &mut App, ui: &mut Ui) {
 }
 
 fn control(app: &mut App, ui: &mut Ui, setting: Sv1Default) {
-    let selection = app.editor.sv1_note_control(setting);
+    let setting = if app.editor.openutau_selection() == Some(true) {
+        setting.manual_range()
+    } else {
+        setting
+    };
+    let selection = app
+        .editor
+        .sv1_note_control(setting, app.editor.openutau_selection() == Some(true));
     let selected = selection.as_ref().ok().and_then(Option::as_ref);
     let (current, inherited) = selected
         .copied()

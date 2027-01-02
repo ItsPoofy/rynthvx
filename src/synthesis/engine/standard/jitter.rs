@@ -18,7 +18,7 @@ pub(super) struct JitterControls {
 }
 
 impl JitterControls {
-    pub(super) fn new(input: &OwnerInput) -> Result<Self> {
+    pub(super) fn new(input: &OwnerInput, legacy_pitch: bool) -> Result<Self> {
         let mut notes = Vec::new();
         for note in &input.notes {
             if note
@@ -43,6 +43,9 @@ impl JitterControls {
                 amount: crate::synthesis::sv1_defaults::note_jitter(
                     &note.attributes,
                     &note.extensions,
+                    legacy_pitch && crate::model::manual_pitch::ManualPitch::enabled(&note.extensions)
+                        && note.musical_type != "rap"
+                        && note.extensions.get("instantMode").and_then(|v| v.as_bool()) == Some(false),
                 )
                 .map_err(VoiceError::new)?,
             });

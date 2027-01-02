@@ -15,7 +15,7 @@ use crate::{
     synthesis::voice::VoiceFamily,
     ui::theme::*,
 };
-use eframe::egui::*;
+use eframe::{egui::*, emath::GuiRounding};
 
 pub(super) fn mode(app: &mut App, ui: &mut Ui) {
     let selection = app.editor.performance_selection();
@@ -73,67 +73,18 @@ pub(super) fn mode(app: &mut App, ui: &mut Ui) {
             (Sv1NoteMode::Rap, crate::i18n::t("Rap")),
         ]
     };
-    let clicked = ui
-        .add_enabled_ui(enabled, |ui| {
-            let (rect, _) =
-                ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
-            ui.painter().rect_filled(rect, 3, BACKGROUND());
-            let mut clicked = None;
-            for (index, &(value, label)) in choices.iter().enumerate() {
-                let half = Rect::from_min_max(
-                    pos2(
-                        rect.left() + rect.width() * index as f32 / choices.len() as f32,
-                        rect.top(),
-                    ),
-                    pos2(
-                        rect.left() + rect.width() * (index + 1) as f32 / choices.len() as f32,
-                        rect.bottom(),
-                    ),
-                )
-                .shrink(3.0);
-                let supported = value != Sv1NoteMode::Rap || rap_supported;
-                let mut button_ui = ui.new_child(UiBuilder::new().max_rect(half));
-                if !supported {
-                    button_ui.disable();
-                }
-                let response =
-                    button_ui.interact(half, ui.id().with(("mode", index)), Sense::click());
-                if mode == Some(value) || response.hovered() {
-                    ui.painter().rect_filled(
-                        half,
-                        3,
-                        if response.hovered() {
-                            BUTTON_HOVER()
-                        } else {
-                            BUTTON()
-                        },
-                    );
-                }
-                ui.painter().text(
-                    half.center(),
-                    Align2::CENTER_CENTER,
-                    label,
-                    FontId::proportional(12.0),
-                    if !supported {
-                        MUTED().gamma_multiply(0.5)
-                    } else if mode == Some(value) {
-                        TEXT()
-                    } else {
-                        MUTED()
-                    },
-                );
-                if response.clicked() {
-                    clicked = Some(value);
-                }
-                if !supported {
-                    response.on_disabled_hover_text(crate::i18n::t(
-                        "Rap mode is not supported for this voice",
-                    ));
-                }
-            }
-            clicked
+    let buttons: Vec<_> = choices
+        .iter()
+        .map(|&(value, label)| {
+            let disabled = (value == Sv1NoteMode::Rap && !rap_supported)
+                .then_some("Rap mode is not supported for this voice");
+            (label, mode == Some(value), disabled)
         })
-        .inner;
+        .collect();
+    let clicked = ui
+        .add_enabled_ui(enabled, |ui| segments(ui, "mode", &buttons))
+        .inner
+        .map(|index| choices[index].0);
     if let Some(mode) = clicked {
         app.commit_lyric();
         if manual_supported {
@@ -147,6 +98,26 @@ pub(super) fn mode(app: &mut App, ui: &mut Ui) {
         } else {
             app.editor.set_note_mode(mode.musical_mode());
         }
+    }
+    if app.openutau_controls_available()
+        && clicked.or(mode) == Some(Sv1NoteMode::Manual)
+    {
+        let active = if group_default {
+            app.editor.group().map(|group| group.default_openutau())
+        } else {
+            app.editor.openutau_selection()
+        };
+        let mut checked = active.unwrap_or(false);
+        let response = ui.add_enabled_ui(enabled, |ui| {
+            crate::ui::panels::controls::checkbox(
+                ui, &mut checked, crate::i18n::t("OpenUtau Pitch Editing"),
+            )
+        }).inner;
+        if response.changed() {
+            app.commit_lyric();
+            app.editor.set_openutau(checked);
+        }
+        if active.is_none() { ui.weak(crate::i18n::t("Multiple Values")); }
     }
     if selected.is_some() && mode.is_none() {
         ui.weak(crate::i18n::t("Multiple Modes"));
@@ -166,13 +137,16 @@ pub(super) fn manual_controls(app: &mut App, ui: &mut Ui) -> bool {
 
 fn segments(ui: &mut Ui, id: &str, buttons: &[(&str, bool, Option<&str>)]) -> Option<usize> {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
-    ui.painter().rect_filled(rect, 3, BACKGROUND());
-    let width = rect.width() / buttons.len() as f32;
+    let scale = ui.pixels_per_point();
+    let rect = rect.round_to_pixels(scale);
+    let inner = rect.shrink(3.0_f32.round_to_pixels(scale));
+    ui.painter().rect_filled(rect, 6, BACKGROUND());
+    let width = inner.width() / buttons.len() as f32;
     let mut clicked = None;
     for (index, &(label, active, disabled)) in buttons.iter().enumerate() {
-        let left = rect.left() + width * index as f32;
-        let area = Rect::from_min_max(pos2(left, rect.top()), pos2(left + width, rect.bottom()))
-            .shrink(3.0);
+        let left = inner.left() + width * index as f32;
+        let area = Rect::from_min_max(pos2(left, inner.top()), pos2(left + width, inner.bottom()))
+            .round_to_pixels(scale);
         let mut child = ui.new_child(UiBuilder::new().max_rect(area));
         if disabled.is_some() {
             child.disable();
@@ -346,10 +320,7 @@ fn uses_native_voice(app: &App) -> bool {
 }
 
 pub(super) fn supports_manual(app: &App) -> bool {
-    app.voice_selection()
-        .and_then(|voice| app.synthesis.library.entry(&voice))
-        .and_then(|entry| entry.family)
-        .is_some_and(VoiceFamily::supports_sv1_manual_pitch)
+    app.supports_manual_pitch()
 }
 
 fn supports_rap(app: &App) -> bool {

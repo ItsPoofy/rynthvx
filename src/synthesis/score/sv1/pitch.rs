@@ -1,3 +1,4 @@
+use crate::model::manual_pitch::{Bend, ManualPitch, Vibrato};
 use std::sync::Arc;
 
 use crate::{
@@ -15,12 +16,15 @@ pub(crate) struct LegacyPitch {
     notes: Vec<PitchNote>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct PitchNote {
+    bend: Option<(Bend, Vec<f64>)>,
+    envelope: Option<(Vibrato, f64)>,
     start: i64,
     end: i64,
     pitch: f64,
     instant: bool,
+    openutau: bool,
     offset: f64,
     offset_seconds: f64,
     left: f64,
@@ -129,11 +133,32 @@ impl LegacyPitch {
                 Ok::<_, VoiceError>((width * 0.3).max(QUARTER as f64 / 256.0))
             };
             let detune = crate::model::tuning::detune_cents(&note.extensions);
+            let manual = if !ManualPitch::enabled(&note.extensions) || instant || note.musical_type == "rap" {
+                ManualPitch::default()
+            } else {
+                ManualPitch::read(&note.extensions).map_err(VoiceError::new)?
+            };
+            let relative_tick = |ms: f64| {
+                distance(
+                    input.tempo.position_at(start_seconds + ms / 1000.).0,
+                    position,
+                )
+            };
+            let bend = manual.bend.map(|bend| {
+                let ticks = bend.points.iter().map(|p| relative_tick(p.ms)).collect();
+                (bend, ticks)
+            });
+            let envelope = manual
+                .vibrato
+                .map(|v| (v, relative_tick(v.period) / note.duration as f64));
             notes.push(PitchNote {
+                bend,
+                envelope,
                 start: note.onset.0,
                 end,
                 pitch: f64::from(note.pitch) + detune / 100.0,
                 instant,
+                openutau: ManualPitch::enabled(&note.extensions) && !instant && note.musical_type != "rap",
                 offset: read("tF0Offset")?.unwrap_or(0.0) * ticks_per_second,
                 offset_seconds: read("tF0Offset")?.unwrap_or(0.0),
                 left: window("tF0Left")?,
@@ -156,6 +181,14 @@ impl LegacyPitch {
         notes.sort_by_key(|note| note.start);
         let mut prefix_end = f64::NEG_INFINITY;
         for index in 0..notes.len() {
+            let previous = index
+                .checked_sub(1)
+                .map(|i| &notes[i])
+                .filter(|p| p.end == notes[index].start);
+            let snapped = previous.map_or(0., |p| (p.pitch - notes[index].pitch) * 100.);
+            if let Some((bend, _)) = &mut notes[index].bend {
+                bend.resolve(snapped);
+            }
             let end = notes[index].end_seconds
                 + notes.get(index + 1).map_or(0.0, |next| next.offset_seconds);
             prefix_end = prefix_end.max(end);
@@ -233,6 +266,39 @@ impl LegacyPitch {
                 )
             }
         };
+        // OpenUtau sums overlapping pitch bends relative to the underlying note steps.
+        let baseline = if !between && note.openutau {
+            let incoming = note.bend.as_ref();
+            let outgoing = next
+                .filter(|n| n.start == note.end && n.openutau)
+                .and_then(|n| n.bend.as_ref().map(|b| (n, b)));
+            if incoming.is_some() || outgoing.is_some() {
+                let mut pitch = note.pitch;
+                if let Some((bend, ticks)) = incoming {
+                    pitch += bend.sample(
+                        ticks,
+                        distance(note.end, note.start),
+                        distance(tick, note.start),
+                    ) / 100.;
+                } else if let Some(p) = previous.filter(|p| p.end == note.start) {
+                    pitch += transition(p, note, tick) - note.pitch;
+                }
+                if let Some((n, (bend, ticks))) = outgoing {
+                    let x = distance(tick, n.start);
+                    if x >= ticks[0] {
+                        pitch += n.pitch + bend.sample(ticks, distance(n.end, n.start), x) / 100.
+                            - note.pitch;
+                    }
+                } else if let Some(n) = next.filter(|n| n.start == note.end) {
+                    pitch += transition(note, n, tick) - note.pitch;
+                }
+                pitch
+            } else {
+                baseline
+            }
+        } else {
+            baseline
+        };
         let automatic = deviation
             .map(|deviation| baseline + deviation / 100.0)
             .or(prediction);
@@ -245,20 +311,30 @@ impl LegacyPitch {
             .map_or(1.0, |curve| f64::from(curve.sample(tick, 1.0)));
         // Allow vibrato to extend up to the next transition offset.
         // Later active vibrato overwrites earlier notes, including across ties.
-        let vibrato = (0..after)
-            .rev()
-            // Stop once no earlier tail can reach this frame. Sampling a song
-            // without active vibrato must not scan every preceding note.
-            .take_while(|&index| self.notes[index].vibrato_prefix_end > seconds)
-            .find_map(|index| {
-                let note = &self.notes[index];
-                note.vibrato.sample(
-                    seconds - note.start_seconds,
-                    note.vibrato_end_seconds - seconds,
-                    envelope,
-                )
-            })
-            .unwrap_or(0.0);
+        let vibrato = if let Some((v, period)) = note.envelope {
+            v.sample(
+                distance(tick, note.start) / distance(note.end, note.start),
+                period,
+            ) * envelope
+        } else {
+            (0..after)
+                .rev()
+                // Stop once no earlier tail can reach this frame. Sampling a song
+                // without active vibrato must not scan every preceding note.
+                .take_while(|&index| self.notes[index].vibrato_prefix_end > seconds)
+                .find_map(|index| {
+                    let note = &self.notes[index];
+                    if note.envelope.is_some() {
+                        return None;
+                    }
+                    note.vibrato.sample(
+                        seconds - note.start_seconds,
+                        note.vibrato_end_seconds - seconds,
+                        envelope,
+                    )
+                })
+                .unwrap_or(0.0)
+        };
         let manual = baseline + vibrato;
         Some(blend(manual, automatic.unwrap_or(baseline), weight))
     }

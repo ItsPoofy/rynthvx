@@ -48,7 +48,7 @@ impl StandardRenderer {
             {
                 errors.insert(note.id, error.to_string());
             }
-            if let Err(error) = crate::synthesis::sv1_defaults::note_jitter(&note.attributes, &note.extensions) {
+            if let Err(error) = crate::synthesis::sv1_defaults::note_jitter(&note.attributes, &note.extensions, false) {
                 errors.insert(note.id, error.to_string());
             }
             let start=note.onset.0.saturating_add(input.content_offset.0);

@@ -11,6 +11,7 @@ pub(super) fn show(app:&mut App,ui:&mut Ui) {
     toggle(ui,crate::i18n::t("Enable Experimental Controls"),&mut settings.enabled);
     if settings.enabled {
         toggle(ui, crate::i18n::t("Microtonality"), &mut app.preferences.editor.microtonality);
+        toggle(ui, crate::i18n::t("Show OpenUtau Pitch Editing"), &mut settings.openutau_editing);
         section(ui, crate::i18n::t("Edit"));
         toggle(
             ui,

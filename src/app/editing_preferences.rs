@@ -37,6 +37,8 @@ impl App {
             } else {
                 NoteMode::Singing
             });
+            let manual_supported = self.supports_manual_pitch();
+            let flat = manual_supported && self.editor.group().is_some_and(|group| group.default_openutau());
             let note = self
                 .editor
                 .group_mut()?
@@ -45,6 +47,12 @@ impl App {
                 .find(|note| note.id == id)?;
             note.lyrics.clone_from(&defaults.default_lyrics);
             note.musical_type = mode.id().into();
+            if !manual_supported {
+                note.extra.remove("instantMode");
+            }
+            if flat {
+                crate::model::manual_pitch::ManualPitch::initialize(note);
+            }
         }
         Some((id, sounding))
     }

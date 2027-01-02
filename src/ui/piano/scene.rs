@@ -17,7 +17,7 @@ pub struct SceneGroup {
     pub reference: GroupRef,
     pub notes: Vec<Note>,
     pub(super) pitch_windows: PitchWindows,
-    issues: BTreeMap<u64, String>,
+    pub(super) issues: BTreeMap<u64, String>,
     label_end: i64,
 }
 

@@ -14,6 +14,25 @@ pub struct Sv1Default {
 }
 
 impl Sv1Default {
+    pub fn manual_range(mut self) -> Self {
+        let (min, max) = match self.key {
+            "tF0Offset" => (-1.0, 1.0),
+            "tF0Left" | "tF0Right" => (0.0, 2.0),
+            "dF0Left" | "dF0Right" => (-12.0, 12.0),
+            "tF0VbrStart" => (0.0, 10.0),
+            "tF0VbrLeft" | "tF0VbrRight" => (0.0, 5.0),
+            "dF0Vbr" => (0.0, 6.0),
+            "fF0Vbr" => (0.5, 20.0),
+            "pF0Vbr" => (-1.0, 1.0),
+            _ => return self,
+        };
+        self.min = min;
+        self.max = max;
+        self.step = 0.001;
+        self.decimals = 3;
+        self
+    }
+
     pub fn contains(&self, value: f64) -> bool {
         value.is_finite() && (self.min..=self.max).contains(&value)
     }
@@ -120,7 +139,15 @@ pub fn initial(key: &str) -> Option<f64> {
 pub fn note_jitter(
     attributes: &crate::model::Extra,
     extensions: &crate::model::Extra,
+    openutau: bool,
 ) -> Result<f64, String> {
+    if openutau && !attributes.contains_key(JITTER.key)
+        && extensions.get(crate::model::manual_pitch::KEY)
+            .and_then(|pitch| pitch.pointer("/vibrato/length"))
+            .and_then(serde_json::Value::as_f64) == Some(0.0)
+    {
+        return Ok(0.0);
+    }
     let generated = extensions.get("systemAttributes").filter(|_| {
         extensions
             .get("instantMode")

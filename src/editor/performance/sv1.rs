@@ -14,7 +14,9 @@ impl Editor {
                 .map(|note| {
                     let previous = Sv1NoteMode::from_note(note);
                     let changes_manual = previous != mode
-                        && (previous == Sv1NoteMode::Manual || mode == Sv1NoteMode::Manual);
+                        && (previous == Sv1NoteMode::Manual || mode == Sv1NoteMode::Manual)
+                        && !note.extra.contains_key(crate::model::manual_pitch::KEY)
+                        && !(mode == Sv1NoteMode::Manual && self.group().is_some_and(|g| g.default_openutau()));
                     (
                         note.clone(),
                         self.selected.contains(&note.id) && !note.muted() && changes_manual,
@@ -33,7 +35,7 @@ impl Editor {
             .then_some(first)
     }
 
-    pub fn set_sv1_note_mode(&mut self, mode: Sv1NoteMode) -> bool {
+    pub fn set_sv1_note_mode(&mut self, mode: Sv1NoteMode, openutau: bool) -> bool {
         if self.is_editing() {
             return false;
         }
@@ -52,11 +54,15 @@ impl Editor {
         if notes.is_empty() {
             return false;
         }
+        let openutau = openutau && self.group().is_some_and(|g| g.default_openutau());
         self.begin("Change Note Mode");
         if let Some(group) = self.project.group_mut(&group) {
             for note in &mut group.notes {
                 if notes.contains(&note.id) {
                     mode.apply(note);
+                    if openutau && mode == Sv1NoteMode::Manual {
+                        crate::model::manual_pitch::ManualPitch::initialize(note);
+                    }
                 }
             }
         }
@@ -86,6 +92,7 @@ impl Editor {
     pub fn sv1_note_control(
         &self,
         control: crate::synthesis::sv1_defaults::Sv1Default,
+        openutau: bool,
     ) -> Result<Option<(Option<f64>, f64)>, String> {
         let inherited = if control.key == crate::synthesis::sv1_defaults::JITTER.key {
             control.initial
@@ -103,6 +110,7 @@ impl Editor {
                 values.push(crate::synthesis::sv1_defaults::note_jitter(
                     &note.attributes,
                     &note.extra,
+                    openutau && Sv1NoteMode::from_note(note) == Sv1NoteMode::Manual,
                 )?);
                 continue;
             }
@@ -179,5 +187,37 @@ impl Editor {
         }
         self.finish();
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Note, Parameter, Project, QUARTER, manual_pitch::KEY};
+
+    #[test]
+    fn openutau_round_trip_keeps_manual_edits_and_shared_pitch_separate() {
+        let mut project = Project::default();
+        let group = &mut project.tracks[0].main_group;
+        let note = Note::new(0, QUARTER, 60);
+        let id = note.id;
+        group.notes.push(note);
+        group.automation_mut(&Parameter::Pitch).insert(0, 23.0);
+        let automation = group.parameters.clone();
+        let mut editor = Editor::new(project);
+        editor.selected.insert(id);
+        assert!(editor.set_sv1_note_mode(Sv1NoteMode::Manual, true));
+        editor.group_mut().unwrap().notes[0]
+            .extra
+            .get_mut(KEY)
+            .unwrap()["bend"]["points"][0]["cents"] = 37.0.into();
+        let saved = editor.notes()[0].extra[KEY].clone();
+        for mode in [Sv1NoteMode::Singing, Sv1NoteMode::Rap, Sv1NoteMode::Manual] {
+            assert!(editor.set_sv1_note_mode(mode, true));
+            assert_eq!(editor.sv1_note_mode(), Some(mode));
+            assert_eq!(editor.notes()[0].extra[KEY], saved);
+            assert_eq!(editor.group().unwrap().parameters, automation);
+            assert!(editor.group().unwrap().pitch_controls.is_empty());
+        }
     }
 }

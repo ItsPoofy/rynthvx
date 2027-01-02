@@ -13,7 +13,7 @@ impl Controls {
             return Err(VoiceError::new("STD synthesis currently supports drawn pitch curves; neural pitch control points are unavailable"));
         }
         for curve in input.automation.values(){curve.validate().map_err(VoiceError::new)?;}
-        Ok(Self {jitter:super::jitter::JitterControls::new(input)?,parameters:VoiceParameters::from_input(&input.voice)?,automation:PreparedAutomation::new(input),
+        Ok(Self {jitter:super::jitter::JitterControls::new(input, legacy_pitch)?,parameters:VoiceParameters::from_input(&input.voice)?,automation:PreparedAutomation::new(input),
             pitch:PreparedPitchControls::new(input, legacy_pitch)?,transpose:crate::synthesis::parameters::transpose(&input.voice)?})
     }
     pub fn value(&self,key:&str,seconds:f64,default:f32)->f32 {self.automation.as_ref().map_or(default,|curve|curve.value(key,seconds,default))}

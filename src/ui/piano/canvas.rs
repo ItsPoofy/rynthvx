@@ -141,8 +141,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     );
     crate::ui::render_progress::paint_ruler(app, ui, ruler, &app.view.piano);
     let mut groups = scene::snapshot(app, ui.ctx());
+    let manual = super::manual::interact(app, ui, canvas, &response, &groups);
     let scene_key = (app.editor.revision, app.editor.track, app.editor.reference);
-    if !app.editor.current_track().is_instrumental()
+    if !manual.captured
+        && !app.editor.current_track().is_instrumental()
         && app.group_gesture.is_none()
         && !app.view_pan.is_active()
     {
@@ -228,6 +230,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         super::pitch_anchor::draw(app, ui, canvas);
     }
     super::retakes::show(app, ui, canvas, &groups);
+    manual.draw(app, ui, canvas);
     let group_outlines = scene::headers(app, ui, canvas, &groups);
     if app.editor.current_track().is_instrument(){crate::ui::instruments::articulation_toolbar(app,ui,canvas);}
     if let Some(origin) = super::gestures::selection_origin(&app.gesture, app, canvas)

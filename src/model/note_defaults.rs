@@ -38,6 +38,10 @@ impl Sv1NoteMode {
 }
 
 impl Group {
+    pub fn default_openutau(&self) -> bool {
+        self.extra.get("rvxOpenUtauDefault").and_then(serde_json::Value::as_bool).unwrap_or(false)
+    }
+
     pub fn default_note_mode(&self) -> Option<NoteMode> {
         self.default_sv1_note_mode().map(Sv1NoteMode::musical_mode)
     }

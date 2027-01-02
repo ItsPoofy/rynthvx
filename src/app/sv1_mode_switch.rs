@@ -20,7 +20,7 @@ impl App {
         }
         let ranges = self.editor.sv1_mode_pitch_ranges(mode);
         if ranges.is_empty() {
-            self.editor.set_sv1_note_mode(mode);
+            self.editor.set_sv1_note_mode(mode, self.supports_manual_pitch());
             return;
         }
         let reset = if mode == Sv1NoteMode::Manual {
@@ -104,12 +104,14 @@ impl App {
 }
 
 fn apply_mode(app: &mut App, mode: Sv1NoteMode) {
+    let openutau = app.supports_manual_pitch() && app.editor.group().is_some_and(|g| g.default_openutau());
     let selected = app.editor.selected.clone();
     let reference = app.editor.active_ref().cloned();
     if let (Some(group), Some(reference)) = (app.editor.group_mut(), reference) {
         for note in &mut group.notes {
             if selected.contains(&note.id) && reference.note_range(note).is_some() {
                 mode.apply(note);
+                if openutau { crate::model::manual_pitch::ManualPitch::initialize(note); }
             }
         }
     }

@@ -9,6 +9,7 @@ mod gestures;
 mod instrument_articulations;
 mod keyboard;
 mod lyrics;
+mod manual;
 mod navigation;
 mod note_label;
 mod phonemes;
